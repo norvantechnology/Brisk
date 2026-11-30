@@ -1,0 +1,48 @@
+import { runPaymentBreakdownTests } from './unit/payment-breakdown.test';
+import { runPaymentDetailsTests } from './unit/payment-details.test';
+
+async function main() {
+  const startTime = Date.now();
+  console.log('====================================================');
+  console.log('   BRISK AUTOMATED PAYMENT TEST SUITE              ');
+  console.log('   Tax Compliance, Custom Pricing & Checkout Tests  ');
+  console.log('====================================================');
+
+  let passed = 0;
+  let failed = 0;
+
+  try {
+    runPaymentBreakdownTests();
+    passed += 11;
+  } catch (err: any) {
+    console.error('❌ Payment Breakdown Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    runPaymentDetailsTests();
+    passed += 5;
+  } catch (err: any) {
+    console.error('❌ Payment Details Test Failed:', err.message);
+    failed += 1;
+  }
+
+  const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+  console.log('\n====================================================');
+  console.log(`   TEST SUMMARY: ${passed} Passed, ${failed} Failed (${duration}s)`);
+  if (failed === 0) {
+    console.log('   STATUS: ALL PAYMENT TEST CASES PASSED SUCCESSFULLY ✔');
+  } else {
+    console.log('   STATUS: SOME TESTS FAILED ✖');
+  }
+  console.log('====================================================\n');
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error('Fatal test runner error:', err);
+  process.exit(1);
+});

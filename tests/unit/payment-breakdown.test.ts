@@ -1,0 +1,226 @@
+import assert from 'assert';
+import { computeInvoiceBreakdown } from '../../src/modules/jobs/jobs.service';
+
+/**
+ * BRISK Payment Calculation Test Suite
+ * Validates Irish Tax (Revenue.ie), Custom Category/Subcategory Pricing,
+ * UK Standard Tax, Discounts, and Checkout Breakdown Consistency.
+ */
+export const runPaymentBreakdownTests = () => {
+  console.log('\n--- Running Payment Breakdown Tests (computeInvoiceBreakdown) ---');
+
+  // Test 1: Standard Service Job (Labour Only, Default 10% Fee, Irish VAT)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      materialsTotal: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+
+    assert.strictEqual(res.serviceCharge, 100, 'Service charge should be 100');
+    assert.strictEqual(res.traderNet, 100, 'Trader net should be 100');
+    assert.strictEqual(res.twoThirdsRuleTriggered, false, 'Two thirds rule should not trigger');
+    assert.strictEqual(res.traderVatRate, 0.135, 'Trader VAT rate should be 13.5%');
+    assert.strictEqual(res.traderVatAmount, 13.5, 'Trader VAT should be 13.50 EUR');
+    assert.strictEqual(res.platformFee, 10, 'Platform fee (10%) should be 10.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 2.3, 'Platform fee VAT (23%) should be 2.30 EUR');
+    assert.strictEqual(res.tax, 15.8, 'Total tax should be 15.80 EUR (13.50 + 2.30)');
+    assert.strictEqual(res.totalAmount, 125.8, 'Total customer amount should be 125.80 EUR');
+    console.log('  ✔ Test 1: Standard Service Job (10% Fee, 13.5% Trader VAT, 23% Platform VAT) passed');
+  })();
+
+  // Test 2: Custom Subcategory Pricing (Percentage Override: 5% Window Cleaning)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      materialsTotal: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'PERCENTAGE',
+        percentage: 5,
+      },
+    });
+
+    assert.strictEqual(res.platformFee, 5, 'Platform fee should be 5% of 100 = 5.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 1.15, 'Platform VAT should be 23% of 5 = 1.15 EUR');
+    assert.strictEqual(res.totalAmount, 119.65, 'Total should be 100 + 13.50 + 5.00 + 1.15 = 119.65 EUR');
+    console.log('  ✔ Test 2: Custom Percentage Pricing (5% Subcategory Override) passed');
+  })();
+
+  // Test 3: Custom Category Pricing (Fixed Amount: Skip Hire / Waste Removal Flat €10 Fee)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 250,
+      traderOfferDiscount: 0,
+      materialsTotal: 50,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'FIXED',
+        fixedEur: 10,
+        fixedGbp: 10,
+      },
+    });
+
+    assert.strictEqual(res.traderNet, 300, 'Trader net should be 250 + 50 = 300 EUR');
+    assert.strictEqual(res.platformFee, 10, 'Platform fee should be fixed 10.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 2.3, 'Platform VAT should be 2.30 EUR');
+    assert.strictEqual(res.twoThirdsRuleTriggered, false, '50/300 is 16.7% <= 66.7%');
+    assert.strictEqual(res.traderVatAmount, 40.5, 'Trader VAT (13.5% on 300) should be 40.50 EUR');
+    assert.strictEqual(res.totalAmount, 352.8, 'Total customer amount should be 300 + 40.50 + 10 + 2.30 = 352.80 EUR');
+    console.log('  ✔ Test 3: Custom Fixed Pricing (Flat €10 Fee regardless of job value) passed');
+  })();
+
+  // Test 4: Irish Revenue Two-Thirds Rule Triggered (Materials > 67% -> 23% Standard VAT)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      materialsTotal: 300, // 300 / 400 = 75% > 66.67%
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+
+    assert.strictEqual(res.traderNet, 400, 'Trader net should be 400 EUR');
+    assert.strictEqual(res.twoThirdsRuleTriggered, true, 'Two thirds rule MUST trigger');
+    assert.strictEqual(res.traderVatRate, 0.23, 'Trader VAT rate should bump up to 23%');
+    assert.strictEqual(res.traderVatAmount, 92, 'Trader VAT should be 23% of 400 = 92.00 EUR');
+    assert.strictEqual(res.platformFee, 40, 'Platform fee (10% of 400) should be 40.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 9.2, 'Platform VAT (23% of 40) should be 9.20 EUR');
+    assert.strictEqual(res.totalAmount, 541.2, 'Total amount should be 400 + 92 + 40 + 9.20 = 541.20 EUR');
+    console.log('  ✔ Test 4: Revenue.ie Two-Thirds Rule (Materials > 67% -> 23% VAT) passed');
+  })();
+
+  // Test 5: Non-VAT Registered Trader (Zero Trader VAT)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 150,
+      traderOfferDiscount: 0,
+      materialsTotal: 0,
+      isTraderVatRegistered: false,
+      currencyCode: 'EUR',
+    });
+
+    assert.strictEqual(res.traderVatRate, 0, 'Trader VAT rate should be 0');
+    assert.strictEqual(res.traderVatAmount, 0, 'Trader VAT amount should be 0');
+    assert.strictEqual(res.platformFee, 15, 'Platform fee should be 15.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 3.45, 'Platform VAT (23% of 15) should be 3.45 EUR');
+    assert.strictEqual(res.totalAmount, 168.45, 'Total should be 150 + 0 + 15 + 3.45 = 168.45 EUR');
+    console.log('  ✔ Test 5: Non-VAT Registered Trader (0% Trader VAT + 23% Platform VAT) passed');
+  })();
+
+  // Test 6: Trader Offer Discount Applied to Labour Only
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 20, // 20 EUR off labour
+      materialsTotal: 50,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+
+    // Discounted labour = 100 - 20 = 80; Trader net = 80 + 50 = 130
+    assert.strictEqual(res.traderOfferDiscount, 20, 'Trader discount should be 20 EUR');
+    assert.strictEqual(res.traderNet, 130, 'Trader net should be 80 + 50 = 130 EUR');
+    assert.strictEqual(res.platformFee, 13, 'Platform fee (10% of 130) should be 13.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 2.99, 'Platform VAT (23% of 13) should be 2.99 EUR');
+    assert.strictEqual(res.traderVatAmount, 17.55, 'Trader VAT (13.5% of 130) should be 17.55 EUR');
+    assert.strictEqual(res.totalAmount, 163.54, 'Total should be 130 + 17.55 + 13 + 2.99 = 163.54 EUR');
+    console.log('  ✔ Test 6: Trader Discount on Base Labour Only passed');
+  })();
+
+  // Test 7: Promo Code Deduction at Customer Checkout
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      promoDiscount: 15, // 15 EUR promo code discount
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+
+    // Base total = 100 + 13.50 + 10 + 2.30 = 125.80; Minus 15.00 promo = 110.80
+    assert.strictEqual(res.promoDiscount, 15, 'Promo discount should be recorded as 15 EUR');
+    assert.strictEqual(res.totalAmount, 110.8, 'Customer total should be 125.80 - 15 = 110.80 EUR');
+    console.log('  ✔ Test 7: Customer Checkout Promo Code Deduction passed');
+  })();
+
+  // Test 8: Site Visit Fee Purpose (No platform fee markup)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 20,
+      traderOfferDiscount: 0,
+      siteVisitFee: 20,
+      purpose: 'SITE_VISIT_FEE',
+      currencyCode: 'EUR',
+    });
+
+    assert.strictEqual(res.purpose, 'SITE_VISIT_FEE', 'Purpose should be SITE_VISIT_FEE');
+    assert.strictEqual(res.platformFee, 0, 'Platform fee markup MUST be 0 for site visits');
+    assert.strictEqual(res.platformFeeVat, 0, 'Platform fee VAT MUST be 0 for site visits');
+    assert.strictEqual(res.serviceCharge, 0, 'Service charge row must be 0');
+    assert.strictEqual(res.siteVisitFee, 20, 'Site visit fee should be 20 EUR');
+    console.log('  ✔ Test 8: Site Visit Fee Invoice (Zero platform fee markup) passed');
+  })();
+
+  // Test 9: UK / GBP Currency Job (20% UK VAT)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      materialsTotal: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'GBP',
+    });
+
+    assert.strictEqual(res.currencyCode, 'GBP', 'Currency should be GBP');
+    assert.strictEqual(res.traderVatRate, 0.2, 'UK Trader VAT rate should be 20%');
+    assert.strictEqual(res.traderVatAmount, 20, 'UK Trader VAT should be 20.00 GBP');
+    assert.strictEqual(res.platformFee, 10, 'Platform fee (10%) should be 10.00 GBP');
+    assert.strictEqual(res.platformFeeVat, 2, 'UK Platform VAT (20%) should be 2.00 GBP');
+    assert.strictEqual(res.totalAmount, 132, 'Total should be 100 + 20 + 10 + 2 = 132.00 GBP');
+    console.log('  ✔ Test 9: UK / GBP Currency (20% UK VAT Rate) passed');
+  })();
+
+  // Test 10: Fixed Platform Fee in GBP (£8.50)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 200,
+      traderOfferDiscount: 0,
+      materialsTotal: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'GBP',
+      pricingRule: {
+        type: 'FIXED',
+        fixedEur: 10,
+        fixedGbp: 8.5,
+      },
+    });
+
+    assert.strictEqual(res.platformFee, 8.5, 'Fixed GBP platform fee should be 8.50 GBP');
+    assert.strictEqual(res.platformFeeVat, 1.7, 'Platform VAT (20% of 8.5) should be 1.70 GBP');
+    assert.strictEqual(res.totalAmount, 250.2, 'Total should be 200 + 40 + 8.50 + 1.70 = 250.20 GBP');
+    console.log('  ✔ Test 10: Fixed GBP Fee (£8.50 + 20% VAT) passed');
+  })();
+
+  // Test 11: Boundary & Clamping Edge Cases
+  (() => {
+    // Discount exceeds service charge
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 50,
+      traderOfferDiscount: 100, // Should be clamped to 50
+      materialsTotal: 0,
+      isTraderVatRegistered: false,
+      currencyCode: 'EUR',
+    });
+
+    assert.strictEqual(res.traderOfferDiscount, 50, 'Discount must be clamped to serviceCharge');
+    assert.strictEqual(res.traderNet, 0, 'Trader net must not go below 0');
+    assert.strictEqual(res.totalAmount, 0, 'Total amount must not be negative');
+    console.log('  ✔ Test 11: Boundary & Clamping Edge Cases passed');
+  })();
+};
