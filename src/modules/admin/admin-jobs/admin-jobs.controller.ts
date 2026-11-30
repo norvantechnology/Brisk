@@ -122,3 +122,21 @@ export const setJobArchived = async (req: AuthenticatedAdminRequest, res: Respon
     next(error);
   }
 };
+
+export const cleanupTestData = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const data = await service.cleanupTestJobsAndOffers(adminActor(req));
+    sendResponse({
+      res,
+      statusCode: 200,
+      message: 'All old test jobs and offers cleaned up successfully.',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

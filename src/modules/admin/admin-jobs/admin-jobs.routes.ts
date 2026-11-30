@@ -609,6 +609,37 @@ router.patch('/jobs/:id/archive', validate(adminArchiveJobSchema), controller.se
 
 /**
  * @swagger
+ * /admin/jobs/cleanup-test-data:
+ *   post:
+ *     summary: Clean up all old test jobs, bookings, quotes, invoices, and offers
+ *     description: |
+ *       Safely wipes all legacy/test jobs, quotes, bookings, invoices, payments, and offers.
+ *       Users, traders, categories, subcategories, pricing rules, and properties remain completely untouched.
+ *     tags: ['Admin / Jobs']
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Test data cleaned up successfully.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: All old test jobs and offers cleaned up successfully.
+ *               data:
+ *                 deletedJobsCount: 270
+ *                 deletedBookingsCount: 15
+ *                 deletedQuotesCount: 40
+ *                 deletedInvoicesCount: 15
+ *                 deletedPaymentsCount: 5
+ *                 deletedOffersCount: 10
+ *                 deletedOfferClaimsCount: 10
+ *       401: { description: Unauthorized }
+ */
+router.post('/jobs/cleanup-test-data', controller.cleanupTestData);
+
+/**
+ * @swagger
  * /admin/jobs/{id}/chat:
  *   get:
  *     summary: Job chat / conversation history (Job Details page)

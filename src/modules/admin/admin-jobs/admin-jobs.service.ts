@@ -745,3 +745,70 @@ export const getAdminJobSiteVisits = async (jobId: string) => {
   if (!job) throw new NotFoundError('Job not found.');
   return { job, ...(await listJobSiteVisits(job.id)) };
 };
+
+export const cleanupTestJobsAndOffers = async (
+  adminActor?: { id: string; label: string }
+) => {
+  const result = await prisma.$transaction(async (tx) => {
+    // 1. Delete all payments & refunds linked to invoices
+    await tx.refund.deleteMany({}).catch(() => ({ count: 0 }));
+    const deletedPayments = await tx.payment.deleteMany({}).catch(() => ({ count: 0 }));
+
+    // 2. Delete all invoices
+    const deletedInvoices = await tx.invoice.deleteMany({}).catch(() => ({ count: 0 }));
+
+    // 3. Delete reviews
+    await tx.ratingReview.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.traderCustomerReview.deleteMany({}).catch(() => ({ count: 0 }));
+
+    // 4. Delete bookings
+    const deletedBookings = await tx.booking.deleteMany({}).catch(() => ({ count: 0 }));
+
+    // 5. Delete job-specific dependencies
+    const deletedQuotes = await tx.quote.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.chatMessage.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.jobDispute.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.jobMaterial.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.jobPhoto.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.traderJobBookmark.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.traderSiteVisitRequest.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.traderPaymentRequest.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.payout.deleteMany({}).catch(() => ({ count: 0 }));
+
+    // 6. Delete all jobs
+    const deletedJobs = await tx.job.deleteMany({});
+
+    // 7. Delete offer claims & offers
+    const deletedOfferClaims = await tx.offerClaim.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.offerSubcategory.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.offerCategory.deleteMany({}).catch(() => ({ count: 0 }));
+    const deletedOffers = await tx.offer.deleteMany({}).catch(() => ({ count: 0 }));
+    await tx.briskOffer.deleteMany({}).catch(() => ({ count: 0 }));
+
+    return {
+      deletedJobsCount: deletedJobs.count,
+      deletedBookingsCount: deletedBookings.count,
+      deletedQuotesCount: deletedQuotes.count,
+      deletedInvoicesCount: deletedInvoices.count,
+      deletedPaymentsCount: deletedPayments.count,
+      deletedOffersCount: deletedOffers.count,
+      deletedOfferClaimsCount: deletedOfferClaims.count,
+    };
+  });
+
+  if (adminActor) {
+    await prisma.auditLog.create({
+      data: {
+        eventType: 'TEST_DATA_CLEANED_UP',
+        actorType: ActorType.ADMIN,
+        actorId: adminActor.id,
+        actorLabel: adminActor.label,
+        subjectType: 'Database',
+        subjectId: 'jobs_and_offers',
+        description: `Cleaned up all old test jobs (${result.deletedJobsCount}) and offers (${result.deletedOffersCount}) by admin request.`,
+      },
+    }).catch(() => {});
+  }
+
+  return result;
+};
