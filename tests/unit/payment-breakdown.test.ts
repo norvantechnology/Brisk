@@ -274,4 +274,88 @@ export const runPaymentBreakdownTests = () => {
     assert.strictEqual(res.totalAmount, 56.75, 'Total should be 50 + 6.75 = 56.75 EUR');
     console.log('  ✔ Test 13: Standalone Solar Site Visit (Normal 13.5% VAT) passed');
   })();
+
+  // Test 14: Regression - Window Cleaning (€123 @ 5%) pre-accept & post-accept consistency
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 123,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'PERCENTAGE',
+        percentage: 5,
+      },
+    });
+
+    assert.strictEqual(res.serviceCharge, 123, 'Service charge should be 123.00 EUR');
+    assert.strictEqual(res.platformFee, 6.15, 'Platform fee (5% of 123) must stay 6.15 EUR');
+    assert.strictEqual(res.tax, 18.02, 'Total VAT (16.61 + 1.41) must be 18.02 EUR');
+    assert.strictEqual(res.totalAmount, 147.17, 'Total paid must stay 147.17 EUR (not revert to 154.74)');
+    console.log('  ✔ Test 14: Regression Window Cleaning (€123 @ 5% = €6.15 fee, €147.17 total) passed');
+  })();
+
+  // Test 15: Regression - Man with a Van (€200 @ Fixed €5) pre-accept & post-accept consistency
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 200,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'FIXED',
+        fixedEur: 5,
+        fixedGbp: 5,
+      },
+    });
+
+    assert.strictEqual(res.serviceCharge, 200, 'Service charge should be 200.00 EUR');
+    assert.strictEqual(res.platformFee, 5, 'Platform fee must stay fixed at 5.00 EUR');
+    assert.strictEqual(res.tax, 28.15, 'Total VAT (27.00 + 1.15) must be 28.15 EUR');
+    assert.strictEqual(res.totalAmount, 233.15, 'Total paid must stay 233.15 EUR (not revert to 251.60)');
+    console.log('  ✔ Test 15: Regression Man with a Van (€200 @ Fixed €5 = €233.15 total) passed');
+  })();
+
+  // Test 16: Skip Hire (€10 / £10 Fixed) in both EUR & GBP
+  (() => {
+    const eurRes = computeInvoiceBreakdown({
+      serviceCharge: 250,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: { type: 'FIXED', fixedEur: 10, fixedGbp: 10 },
+    });
+    assert.strictEqual(eurRes.platformFee, 10, 'Skip Hire EUR fee must be 10.00 EUR');
+    assert.strictEqual(eurRes.platformFeeVat, 2.3, 'Skip Hire EUR platform VAT must be 2.30 EUR');
+
+    const gbpRes = computeInvoiceBreakdown({
+      serviceCharge: 250,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'GBP',
+      pricingRule: { type: 'FIXED', fixedEur: 10, fixedGbp: 10 },
+    });
+    assert.strictEqual(gbpRes.platformFee, 10, 'Skip Hire GBP fee must be 10.00 GBP');
+    assert.strictEqual(gbpRes.platformFeeVat, 2, 'Skip Hire GBP platform VAT (20%) must be 2.00 GBP');
+    console.log('  ✔ Test 16: Skip Hire Fixed €10 / £10 in EUR & GBP passed');
+  })();
+
+  // Test 17: Custom Subcategory Pricing + Trader Offer Discount + Promo Code Combined
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 200,
+      traderOfferDiscount: 20, // Labour after discount = 180
+      promoDiscount: 10,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: { type: 'PERCENTAGE', percentage: 5 },
+    });
+
+    assert.strictEqual(res.traderNet, 180, 'Trader net after discount should be 180 EUR');
+    assert.strictEqual(res.platformFee, 9, 'Platform fee (5% of 180) should be 9.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 2.07, 'Platform VAT (23% of 9) should be 2.07 EUR');
+    assert.strictEqual(res.traderVatAmount, 24.3, 'Trader VAT (13.5% of 180) should be 24.30 EUR');
+    assert.strictEqual(res.totalAmount, 205.37, 'Total = 180 + 24.30 + 9 + 2.07 - 10 = 205.37 EUR');
+    console.log('  ✔ Test 17: Custom 5% + Trader Discount + Promo Code combined passed');
+  })();
 };

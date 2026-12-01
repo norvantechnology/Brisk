@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Live Production Payment & Pricing API Integration Test Suite
 .DESCRIPTION
@@ -80,11 +80,26 @@ Assert-Test -Name "Subcategories pricing list endpoint responds with items array
     $subcats.success -eq $true -and $subcats.data.items.Count -gt 0
 }
 
-# 4. Specific Rule Verification (Window Cleaning 5%)
-Write-Host "`n[Suite 4: Specific Rule Verification]" -ForegroundColor Yellow
+# 4. Specific Rule Verification (Window Cleaning 5%, Man with a Van €5, Skip Hire €10, Solar 0% VAT)
+Write-Host "`n[Suite 4: Specific Subcategory Rule Verification]" -ForegroundColor Yellow
 $windowCleaning = $overview.data.subcategories | Where-Object { $_.name -like "*window cleaning*" } | Select-Object -First 1
 Assert-Test -Name "Window Cleaning custom pricing is active with 5% percentage" -Condition {
     $null -ne $windowCleaning -and $windowCleaning.customPricing.percentage -eq 5
+}
+
+$manWithVan = $overview.data.subcategories | Where-Object { $_.name -like "*Man with a Van*" } | Select-Object -First 1
+Assert-Test -Name "Man with a Van custom pricing is active with Fixed EUR 5 / GBP 5" -Condition {
+    $null -ne $manWithVan -and $manWithVan.customPricing.type -eq "FIXED" -and $manWithVan.customPricing.fixedEur -eq 5 -and $manWithVan.customPricing.fixedGbp -eq 5
+}
+
+$skipHire = $overview.data.subcategories | Where-Object { $_.name -like "*Skip Hire*" } | Select-Object -First 1
+Assert-Test -Name "Skip Hire custom pricing is active with Fixed EUR 10 / GBP 10" -Condition {
+    $null -ne $skipHire -and $skipHire.customPricing.type -eq "FIXED" -and $skipHire.customPricing.fixedEur -eq 10 -and $skipHire.customPricing.fixedGbp -eq 10
+}
+
+$solarPv = Invoke-RestMethod -Uri "$baseUrl/admin/pricing/subcategories/dd2f6b95-2c7c-4779-9c08-0c117ee777c0" -Method Get -Headers $headers
+Assert-Test -Name "Solar PV Panel Installation has 0% Job VAT and standard 10% platform fee" -Condition {
+    $solarPv.data.effectivePricing.customVatRate -eq 0 -and $solarPv.data.effectivePricing.percentage -eq 10
 }
 
 # 5. Dynamic Category Override & Revert Lifecycle
