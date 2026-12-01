@@ -1938,22 +1938,26 @@ export const listJobsQueue = async (
   const limit = parseLimit(query.limit);
   const search = query.search?.trim();
 
-  const openJobWhere: Prisma.JobWhereInput = {
-    status: JobStatus.PUBLISHED,
-    OR: [{ traderId: null }, { traderId: trader.id }],
-    ...(search
-      ? {
-        AND: [
-          {
-            OR: [
-              { title: { contains: search, mode: 'insensitive' } },
-              { jobRef: { contains: search, mode: 'insensitive' } },
-              { city: { contains: search, mode: 'insensitive' } },
-            ],
-          },
+  const searchWhere: Prisma.JobWhereInput = search
+    ? {
+        OR: [
+          { title: { contains: search, mode: 'insensitive' } },
+          { jobRef: { contains: search, mode: 'insensitive' } },
+          { city: { contains: search, mode: 'insensitive' } },
         ],
       }
-      : {}),
+    : {};
+
+  const openJobWhere: Prisma.JobWhereInput = {
+    status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED] },
+    OR: [{ traderId: null }, { traderId: trader.id }],
+    ...searchWhere,
+  };
+
+  const acceptedQuoteJobWhere: Prisma.JobWhereInput = {
+    status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED, JobStatus.PAYMENT_PENDING] },
+    OR: [{ traderId: null }, { traderId: trader.id }],
+    ...searchWhere,
   };
 
   const jobSelect = {
@@ -2009,7 +2013,7 @@ export const listJobsQueue = async (
       where: {
         traderId: trader.id,
         status: QuoteStatus.ACCEPTED,
-        job: openJobWhere,
+        job: acceptedQuoteJobWhere,
       },
       orderBy: [{ updatedAt: 'desc' }],
       select: quoteSelect,
