@@ -55,9 +55,9 @@ const buildProfileCompletion = (input: {
   isVerified: boolean;
 }) => {
   const checks: Array<{ key: string; label: string; done: boolean }> = [
-    { key: 'profile_photo', label: 'Profile Photo', done: input.hasPhoto },
+    { key: 'profile_photo', label: 'ProfilePhoto', done: input.hasPhoto },
     { key: 'identity', label: 'Identity', done: input.hasIdentity },
-    { key: 'bank_details', label: 'Bank Details', done: input.hasBank },
+    { key: 'bank_details', label: 'BankDetails', done: input.hasBank },
     { key: 'categories', label: 'Categories', done: input.hasCategory },
     { key: 'documents', label: 'Documents', done: input.hasRequiredDocs },
     { key: 'verification', label: 'Verification', done: input.isVerified },
