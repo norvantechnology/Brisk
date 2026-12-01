@@ -1967,8 +1967,16 @@ export const listJobsQueue = async (
   };
 
   const acceptedQuoteJobWhere: Prisma.JobWhereInput = {
-    status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED, JobStatus.PAYMENT_PENDING] },
-    OR: [{ traderId: null }, { traderId: trader.id }],
+    OR: [
+      {
+        status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED, JobStatus.PAYMENT_PENDING] },
+        OR: [{ traderId: null }, { traderId: trader.id }],
+      },
+      {
+        status: { in: [JobStatus.SCHEDULED, JobStatus.ACCEPTED] },
+        traderId: null,
+      },
+    ],
     ...searchWhere,
   };
 

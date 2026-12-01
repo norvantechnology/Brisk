@@ -184,7 +184,7 @@ export const getJobQuoteDetail = async (
     quote.status === QuoteStatus.ACCEPTED
       ? isInvoicePaid || isJobCompleted
         ? 'COMPLETED'
-        : 'ACCEPT QUOTE'
+        : 'PAYMENT PENDING'
       : 'ACCEPT QUOTE';
   const invoiceId = quote.status === QuoteStatus.ACCEPTED && inv ? inv.id : null;
   const t = quote.trader;

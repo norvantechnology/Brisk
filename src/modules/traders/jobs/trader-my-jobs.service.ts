@@ -3639,8 +3639,10 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
   if (job.traderId && job.traderId !== traderId) {
     throw new ConflictError('Job is already assigned to another trader.');
   }
+  const canClaimPaidUnassigned =
+    (job.status === JobStatus.SCHEDULED || job.status === JobStatus.ACCEPTED) && !job.traderId;
   const quote = job.quotes[0];
-  if (!quote || !OPEN_FOR_QUOTES.includes(job.status)) {
+  if (!quote || (!OPEN_FOR_QUOTES.includes(job.status) && !canClaimPaidUnassigned)) {
     throw new NotFoundError('This job is no longer waiting for your confirmation.', {
       code: 'NO_ACCEPTED_QUOTE',
     });
@@ -3653,8 +3655,10 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
     const claimed = await tx.job.updateMany({
       where: {
         id: job.id,
-        OR: [{ traderId: null }, { traderId: quote.traderId }],
-        status: { in: OPEN_FOR_QUOTES },
+        OR: [
+          { traderId: null, status: { in: [...OPEN_FOR_QUOTES, JobStatus.SCHEDULED, JobStatus.ACCEPTED] } },
+          { traderId: quote.traderId, status: { in: OPEN_FOR_QUOTES } },
+        ],
       },
       data: {
         traderId: quote.traderId,
