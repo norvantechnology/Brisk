@@ -260,6 +260,47 @@ const serializeOnboardingStatus = async (
     });
   }
 
+  const rawStepData = (registration.stepData as Record<string, any> | null) ?? {};
+  const syncedStepData = {
+    ...rawStepData,
+    ...(rawStepData.company_info
+      ? {
+          company_info: {
+            ...rawStepData.company_info,
+            companyName: trader.businessName ?? rawStepData.company_info.companyName,
+            croNumber: trader.croNumber ?? rawStepData.company_info.croNumber,
+            vatNumber: trader.vatNumber ?? rawStepData.company_info.vatNumber,
+            directorFullName: trader.directorFullName ?? rawStepData.company_info.directorFullName,
+            bio: trader.bio ?? rawStepData.company_info.bio,
+            yearsExperience: trader.yearsExperience ?? rawStepData.company_info.yearsExperience,
+            addressLine1: trader.addressLine1 ?? rawStepData.company_info.addressLine1,
+            addressLine2: trader.addressLine2 ?? rawStepData.company_info.addressLine2,
+            city: trader.city ?? rawStepData.company_info.city,
+            postcode: trader.postcode ?? rawStepData.company_info.postcode,
+            county: trader.county ?? rawStepData.company_info.county,
+            country: trader.country ?? rawStepData.company_info.country,
+          },
+        }
+      : {}),
+    ...(rawStepData.personal_info
+      ? {
+          personal_info: {
+            ...rawStepData.personal_info,
+            fullLegalName: trader.fullLegalName ?? rawStepData.personal_info.fullLegalName,
+            ppsNumber: trader.ppsNumber ?? rawStepData.personal_info.ppsNumber,
+            bio: trader.bio ?? rawStepData.personal_info.bio,
+            yearsExperience: trader.yearsExperience ?? rawStepData.personal_info.yearsExperience,
+            addressLine1: trader.addressLine1 ?? rawStepData.personal_info.addressLine1,
+            addressLine2: trader.addressLine2 ?? rawStepData.personal_info.addressLine2,
+            city: trader.city ?? rawStepData.personal_info.city,
+            postcode: trader.postcode ?? rawStepData.personal_info.postcode,
+            county: trader.county ?? rawStepData.personal_info.county,
+            country: trader.country ?? rawStepData.personal_info.country,
+          },
+        }
+      : {}),
+  };
+
   return {
     registrationStatus: registration.status,
     onboardingStatus: trader.onboardingStatus,
@@ -271,7 +312,7 @@ const serializeOnboardingStatus = async (
     nextStep,
     onboardingScreen: progress.onboardingScreen,
     steps: progress.steps,
-    stepData: registration.stepData ?? {},
+    stepData: syncedStepData,
     selectedCategories: trader.categories.map((item) => item.category),
     allCategories: await listTraderCategoriesWithState(trader.id),
     documentRequirements,
@@ -950,12 +991,18 @@ export const saveSoloProfile = async (
     },
   });
 
-  if (registration && !options?.allowAfterSubmit) {
+  if (registration) {
     await prisma.traderRegistration.update({
       where: { userId },
       data: {
-        currentStep: Math.max(registration.currentStep, ONBOARDING_STEPS.BANK_DETAILS),
-        stepData: mergeStepData(registration.stepData, 'personal_info', input),
+        ...(options?.allowAfterSubmit
+          ? {}
+          : { currentStep: Math.max(registration.currentStep, ONBOARDING_STEPS.BANK_DETAILS) }),
+        stepData: mergeStepData(registration.stepData, 'personal_info', {
+          ...input,
+          country: location.country,
+          county: location.county,
+        }),
       },
     });
   }
@@ -999,12 +1046,18 @@ export const saveCompanyProfile = async (
     },
   });
 
-  if (registration && !options?.allowAfterSubmit) {
+  if (registration) {
     await prisma.traderRegistration.update({
       where: { userId },
       data: {
-        currentStep: Math.max(registration.currentStep, ONBOARDING_STEPS.BANK_DETAILS),
-        stepData: mergeStepData(registration.stepData, 'company_info', input),
+        ...(options?.allowAfterSubmit
+          ? {}
+          : { currentStep: Math.max(registration.currentStep, ONBOARDING_STEPS.BANK_DETAILS) }),
+        stepData: mergeStepData(registration.stepData, 'company_info', {
+          ...input,
+          country: location.country,
+          county: location.county,
+        }),
       },
     });
   }
