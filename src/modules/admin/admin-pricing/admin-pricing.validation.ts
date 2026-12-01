@@ -35,6 +35,7 @@ export const customPricingBodySchema = z.object({
   percentage: z.coerce.number().min(0).max(100).nullable().optional(),
   fixedEur: z.coerce.number().min(0).nullable().optional(),
   fixedGbp: z.coerce.number().min(0).nullable().optional(),
+  customVatRate: z.coerce.number().min(0).max(100).nullable().optional(),
 });
 
 export type CustomPricingBodyInput = z.infer<typeof customPricingBodySchema>;

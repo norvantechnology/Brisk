@@ -666,6 +666,8 @@ model Category {
   customPricingPercentage Decimal? @map("custom_pricing_percentage") @db.Decimal(5, 2)
   customPricingFixedEur   Decimal? @map("custom_pricing_fixed_eur") @db.Decimal(10, 2)
   customPricingFixedGbp   Decimal? @map("custom_pricing_fixed_gbp") @db.Decimal(10, 2)
+  /// Optional VAT rate override for jobs in this category (e.g. 0 for Solar Installation; null = standard 13.5% / 2/3 rule)
+  customVatRate           Decimal? @map("custom_vat_rate") @db.Decimal(5, 2)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
@@ -709,6 +711,8 @@ model Subcategory {
   customPricingPercentage Decimal?                @map("custom_pricing_percentage") @db.Decimal(5, 2)
   customPricingFixedEur   Decimal?                @map("custom_pricing_fixed_eur") @db.Decimal(10, 2)
   customPricingFixedGbp   Decimal?                @map("custom_pricing_fixed_gbp") @db.Decimal(10, 2)
+  /// Optional VAT rate override for jobs in this subcategory (e.g. 0 for Solar Installation; null = inherit category/standard)
+  customVatRate           Decimal?                @map("custom_vat_rate") @db.Decimal(5, 2)
   createdAt          DateTime                    @default(now()) @map("created_at")
   updatedAt          DateTime                    @updatedAt @map("updated_at")
 

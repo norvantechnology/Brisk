@@ -43,6 +43,7 @@ export const buildJobPaymentBreakdown = (input: {
     percentage?: number;
     fixedEur?: number;
     fixedGbp?: number;
+    customVatRate?: number | null;
   } | null;
   currencyCode?: string;
 }) => {
@@ -53,18 +54,28 @@ export const buildJobPaymentBreakdown = (input: {
   const discountedBase = Math.max(0, serviceCharge - discount);
 
   // Trader Net
-  const traderNet = round2(discountedBase + materialsTotal + siteVisitFee);
+  const jobSupplyNet = round2(discountedBase + materialsTotal);
+  const traderNet = round2(jobSupplyNet + siteVisitFee);
+
+  const hasCustomJobVat = !input.siteVisitOnly && input.pricingRule?.customVatRate != null;
 
   // Two-Thirds Test (Irish Revenue): If materials (excl. VAT) exceed two-thirds of total trader price
-  const twoThirdsRuleTriggered = traderNet > 0 && materialsTotal / traderNet > 2 / 3;
+  const twoThirdsRuleTriggered =
+    !hasCustomJobVat && traderNet > 0 && materialsTotal / traderNet > 2 / 3;
 
   const isVatReg = input.isTraderVatRegistered !== false;
   const traderVatRate = !isVatReg
     ? 0
-    : twoThirdsRuleTriggered
-      ? TRADER_HIGH_VAT_RATE
-      : TRADER_STANDARD_VAT_RATE;
-  const traderVatAmount = round2(traderNet * traderVatRate);
+    : hasCustomJobVat
+      ? input.pricingRule!.customVatRate! / 100
+      : twoThirdsRuleTriggered
+        ? TRADER_HIGH_VAT_RATE
+        : TRADER_STANDARD_VAT_RATE;
+  const traderVatAmount = !isVatReg
+    ? 0
+    : hasCustomJobVat
+      ? round2(jobSupplyNet * traderVatRate + siteVisitFee * TRADER_STANDARD_VAT_RATE)
+      : round2(traderNet * traderVatRate);
 
   // Platform Fee (Brisk's own supply: supports custom percentage / fixed rule or default 10% + 23% Irish Standard VAT)
   const isGbp = input.currencyCode?.toUpperCase() === 'GBP';

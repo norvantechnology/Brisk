@@ -104,6 +104,7 @@ const formatCustomPricing = (entity: {
   customPricingPercentage?: any;
   customPricingFixedEur?: any;
   customPricingFixedGbp?: any;
+  customVatRate?: any;
 }) => ({
   enabled: entity.customPricingEnabled ?? false,
   type: (entity.customPricingType as 'PERCENTAGE' | 'FIXED') || 'PERCENTAGE',
@@ -111,6 +112,7 @@ const formatCustomPricing = (entity: {
     entity.customPricingPercentage != null ? Number(entity.customPricingPercentage) : null,
   fixedEur: entity.customPricingFixedEur != null ? Number(entity.customPricingFixedEur) : null,
   fixedGbp: entity.customPricingFixedGbp != null ? Number(entity.customPricingFixedGbp) : null,
+  customVatRate: entity.customVatRate != null ? Number(entity.customVatRate) : null,
 });
 
 /**
@@ -131,6 +133,7 @@ export const getAllCustomPricingOverview = async () => {
         customPricingPercentage: true,
         customPricingFixedEur: true,
         customPricingFixedGbp: true,
+        customVatRate: true,
       },
       orderBy: { name: 'asc' },
     }),
@@ -146,6 +149,7 @@ export const getAllCustomPricingOverview = async () => {
         customPricingPercentage: true,
         customPricingFixedEur: true,
         customPricingFixedGbp: true,
+        customVatRate: true,
       },
       orderBy: { name: 'asc' },
     }),
@@ -201,6 +205,7 @@ export const listCategoriesPricing = async (query: ListCustomPricingQueryInput) 
         customPricingPercentage: true,
         customPricingFixedEur: true,
         customPricingFixedGbp: true,
+        customVatRate: true,
       },
       orderBy: { name: 'asc' },
     }),
@@ -251,6 +256,7 @@ export const getCategoryPricing = async (id: string) => {
       customPricingPercentage: true,
       customPricingFixedEur: true,
       customPricingFixedGbp: true,
+      customVatRate: true,
     },
   });
 
@@ -273,8 +279,12 @@ export const getCategoryPricing = async (id: string) => {
           percentage: customPricing.type === 'PERCENTAGE' ? customPricing.percentage ?? 10 : 10,
           fixedEur: customPricing.type === 'FIXED' ? customPricing.fixedEur ?? 10 : 10,
           fixedGbp: customPricing.type === 'FIXED' ? customPricing.fixedGbp ?? 8.5 : 8.5,
+          customVatRate: customPricing.customVatRate,
         }
-      : defaultRule,
+      : {
+          ...defaultRule,
+          customVatRate: customPricing.customVatRate,
+        },
   };
 };
 
@@ -305,6 +315,7 @@ export const updateCategoryPricing = async (
         enabled && type === 'FIXED' && input.fixedEur != null ? input.fixedEur : null,
       customPricingFixedGbp:
         enabled && type === 'FIXED' && input.fixedGbp != null ? input.fixedGbp : null,
+      ...(input.customVatRate !== undefined ? { customVatRate: input.customVatRate } : {}),
     },
     select: {
       id: true,
@@ -315,6 +326,7 @@ export const updateCategoryPricing = async (
       customPricingPercentage: true,
       customPricingFixedEur: true,
       customPricingFixedGbp: true,
+      customVatRate: true,
     },
   });
 
@@ -380,6 +392,7 @@ export const listSubcategoriesPricing = async (query: ListCustomPricingQueryInpu
         customPricingPercentage: true,
         customPricingFixedEur: true,
         customPricingFixedGbp: true,
+        customVatRate: true,
       },
       orderBy: { name: 'asc' },
     }),
@@ -390,6 +403,7 @@ export const listSubcategoriesPricing = async (query: ListCustomPricingQueryInpu
   const formattedItems = items.map((s) => {
     const subPricing = formatCustomPricing(s);
     const catPricing = formatCustomPricing(s.category);
+    const effectiveCustomVatRate = subPricing.customVatRate ?? catPricing.customVatRate ?? null;
 
     let effectivePricing: any;
     if (subPricing.enabled) {
@@ -399,6 +413,7 @@ export const listSubcategoriesPricing = async (query: ListCustomPricingQueryInpu
         percentage: subPricing.type === 'PERCENTAGE' ? subPricing.percentage ?? 10 : 10,
         fixedEur: subPricing.type === 'FIXED' ? subPricing.fixedEur ?? 10 : 10,
         fixedGbp: subPricing.type === 'FIXED' ? subPricing.fixedGbp ?? 8.5 : 8.5,
+        customVatRate: effectiveCustomVatRate,
         sourceName: s.name,
       };
     } else if (catPricing.enabled) {
@@ -408,10 +423,14 @@ export const listSubcategoriesPricing = async (query: ListCustomPricingQueryInpu
         percentage: catPricing.type === 'PERCENTAGE' ? catPricing.percentage ?? 10 : 10,
         fixedEur: catPricing.type === 'FIXED' ? catPricing.fixedEur ?? 10 : 10,
         fixedGbp: catPricing.type === 'FIXED' ? catPricing.fixedGbp ?? 8.5 : 8.5,
+        customVatRate: effectiveCustomVatRate,
         sourceName: s.category.name,
       };
     } else {
-      effectivePricing = defaultRule;
+      effectivePricing = {
+        ...defaultRule,
+        customVatRate: effectiveCustomVatRate,
+      };
     }
 
     return {
@@ -455,6 +474,7 @@ export const getSubcategoryPricing = async (id: string) => {
           customPricingPercentage: true,
           customPricingFixedEur: true,
           customPricingFixedGbp: true,
+          customVatRate: true,
         },
       },
       customPricingEnabled: true,
@@ -462,6 +482,7 @@ export const getSubcategoryPricing = async (id: string) => {
       customPricingPercentage: true,
       customPricingFixedEur: true,
       customPricingFixedGbp: true,
+      customVatRate: true,
     },
   });
 
@@ -511,6 +532,7 @@ export const updateSubcategoryPricing = async (
         enabled && type === 'FIXED' && input.fixedEur != null ? input.fixedEur : null,
       customPricingFixedGbp:
         enabled && type === 'FIXED' && input.fixedGbp != null ? input.fixedGbp : null,
+      ...(input.customVatRate !== undefined ? { customVatRate: input.customVatRate } : {}),
     },
     select: {
       id: true,

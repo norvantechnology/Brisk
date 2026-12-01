@@ -7,6 +7,8 @@ export interface ResolvedPlatformFeeRule {
   percentage: number;
   fixedEur: number;
   fixedGbp: number;
+  /** Optional VAT rate override (%) for the job itself (e.g. 0 for Solar Installation). Null = standard VAT rules. */
+  customVatRate: number | null;
   sourceId: string | null;
   sourceName: string | null;
 }
@@ -27,6 +29,7 @@ export const getGlobalDefaultPricingRule = (): ResolvedPlatformFeeRule => {
     percentage: isNaN(percentage) ? 10 : percentage,
     fixedEur: isNaN(fixedEur) ? 10 : fixedEur,
     fixedGbp: isNaN(fixedGbp) ? 8.5 : fixedGbp,
+    customVatRate: null,
     sourceId: null,
     sourceName: 'Global Default (10%)',
   };
@@ -37,88 +40,112 @@ export const getGlobalDefaultPricingRule = (): ResolvedPlatformFeeRule => {
  * 1. Subcategory custom pricing (Priority 1)
  * 2. Category custom pricing (Priority 2)
  * 3. Global platform fee default (Priority 3)
+ *
+ * Also resolves `customVatRate` independently in the same priority order so a category/subcategory
+ * (e.g. Solar Installation at 0% VAT) can override job VAT while keeping standard 10% platform fee.
  */
 export const resolvePricingRuleForJob = async (input: {
   subcategoryId?: string | null;
   categoryId?: string | null;
 }): Promise<ResolvedPlatformFeeRule> => {
-  const { subcategoryId, categoryId } = input;
+  const { subcategoryId } = input;
+  let effectiveCatId = input.categoryId ?? null;
+  let resolvedSubcatVat: number | null = null;
+  let resolvedCatVat: number | null = null;
+
+  // Fetch Subcategory if provided
+  const subcategory = subcategoryId
+    ? await prisma.subcategory.findUnique({
+        where: { id: subcategoryId },
+        select: {
+          id: true,
+          name: true,
+          categoryId: true,
+          customPricingEnabled: true,
+          customPricingType: true,
+          customPricingPercentage: true,
+          customPricingFixedEur: true,
+          customPricingFixedGbp: true,
+          customVatRate: true,
+        },
+      })
+    : null;
+
+  if (subcategory) {
+    if (subcategory.customVatRate != null) {
+      resolvedSubcatVat = Number(subcategory.customVatRate);
+    }
+    if (!effectiveCatId && subcategory.categoryId) {
+      effectiveCatId = subcategory.categoryId;
+    }
+  }
+
+  // Fetch Category if available (needed for category-level fee or category-level VAT fallback)
+  const category = effectiveCatId
+    ? await prisma.category.findUnique({
+        where: { id: effectiveCatId },
+        select: {
+          id: true,
+          name: true,
+          customPricingEnabled: true,
+          customPricingType: true,
+          customPricingPercentage: true,
+          customPricingFixedEur: true,
+          customPricingFixedGbp: true,
+          customVatRate: true,
+        },
+      })
+    : null;
+
+  if (category && category.customVatRate != null) {
+    resolvedCatVat = Number(category.customVatRate);
+  }
+
+  const effectiveCustomVatRate = resolvedSubcatVat ?? resolvedCatVat ?? null;
 
   // Priority 1: Subcategory Level
-  if (subcategoryId) {
-    const subcategory = await prisma.subcategory.findUnique({
-      where: { id: subcategoryId },
-      select: {
-        id: true,
-        name: true,
-        categoryId: true,
-        customPricingEnabled: true,
-        customPricingType: true,
-        customPricingPercentage: true,
-        customPricingFixedEur: true,
-        customPricingFixedGbp: true,
-      },
-    });
-
-    if (subcategory && subcategory.customPricingEnabled) {
-      const type = (subcategory.customPricingType as 'PERCENTAGE' | 'FIXED') || 'PERCENTAGE';
-      return {
-        level: 'SUBCATEGORY',
-        type,
-        percentage:
-          subcategory.customPricingPercentage != null
-            ? Number(subcategory.customPricingPercentage)
-            : 10,
-        fixedEur:
-          subcategory.customPricingFixedEur != null ? Number(subcategory.customPricingFixedEur) : 10,
-        fixedGbp:
-          subcategory.customPricingFixedGbp != null ? Number(subcategory.customPricingFixedGbp) : 8.5,
-        sourceId: subcategory.id,
-        sourceName: subcategory.name,
-      };
-    }
-
-    // If subcategory has no custom rule, use its parent categoryId if categoryId wasn't explicitly passed
-    if (!categoryId && subcategory?.categoryId) {
-      input.categoryId = subcategory.categoryId;
-    }
+  if (subcategory && subcategory.customPricingEnabled) {
+    const type = (subcategory.customPricingType as 'PERCENTAGE' | 'FIXED') || 'PERCENTAGE';
+    return {
+      level: 'SUBCATEGORY',
+      type,
+      percentage:
+        subcategory.customPricingPercentage != null
+          ? Number(subcategory.customPricingPercentage)
+          : 10,
+      fixedEur:
+        subcategory.customPricingFixedEur != null ? Number(subcategory.customPricingFixedEur) : 10,
+      fixedGbp:
+        subcategory.customPricingFixedGbp != null ? Number(subcategory.customPricingFixedGbp) : 8.5,
+      customVatRate: effectiveCustomVatRate,
+      sourceId: subcategory.id,
+      sourceName: subcategory.name,
+    };
   }
 
   // Priority 2: Category Level
-  const effectiveCatId = input.categoryId;
-  if (effectiveCatId) {
-    const category = await prisma.category.findUnique({
-      where: { id: effectiveCatId },
-      select: {
-        id: true,
-        name: true,
-        customPricingEnabled: true,
-        customPricingType: true,
-        customPricingPercentage: true,
-        customPricingFixedEur: true,
-        customPricingFixedGbp: true,
-      },
-    });
-
-    if (category && category.customPricingEnabled) {
-      const type = (category.customPricingType as 'PERCENTAGE' | 'FIXED') || 'PERCENTAGE';
-      return {
-        level: 'CATEGORY',
-        type,
-        percentage:
-          category.customPricingPercentage != null ? Number(category.customPricingPercentage) : 10,
-        fixedEur:
-          category.customPricingFixedEur != null ? Number(category.customPricingFixedEur) : 10,
-        fixedGbp:
-          category.customPricingFixedGbp != null ? Number(category.customPricingFixedGbp) : 8.5,
-        sourceId: category.id,
-        sourceName: category.name,
-      };
-    }
+  if (category && category.customPricingEnabled) {
+    const type = (category.customPricingType as 'PERCENTAGE' | 'FIXED') || 'PERCENTAGE';
+    return {
+      level: 'CATEGORY',
+      type,
+      percentage:
+        category.customPricingPercentage != null ? Number(category.customPricingPercentage) : 10,
+      fixedEur:
+        category.customPricingFixedEur != null ? Number(category.customPricingFixedEur) : 10,
+      fixedGbp:
+        category.customPricingFixedGbp != null ? Number(category.customPricingFixedGbp) : 8.5,
+      customVatRate: effectiveCustomVatRate,
+      sourceId: category.id,
+      sourceName: category.name,
+    };
   }
 
-  // Priority 3: Fallback to Global Platform Setting
-  return getGlobalDefaultPricingRule();
+  // Priority 3: Fallback to Global Platform Setting (preserving any customVatRate)
+  return {
+    ...getGlobalDefaultPricingRule(),
+    customVatRate: effectiveCustomVatRate,
+  };
 };
 
 /**

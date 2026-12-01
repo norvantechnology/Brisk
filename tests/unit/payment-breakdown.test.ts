@@ -223,4 +223,55 @@ export const runPaymentBreakdownTests = () => {
     assert.strictEqual(res.totalAmount, 0, 'Total amount must not be negative');
     console.log('  ✔ Test 11: Boundary & Clamping Edge Cases passed');
   })();
+
+  // Test 12: Solar Installation Job (0% Job VAT, 23% Platform Fee VAT, 13.5% Site Visit VAT)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 1000,
+      traderOfferDiscount: 0,
+      materialsTotal: 4000, // Even with >67% materials, 0% Solar VAT overrides 2/3 rule
+      siteVisitFee: 100,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'PERCENTAGE',
+        percentage: 10,
+        customVatRate: 0,
+      },
+    });
+
+    assert.strictEqual(res.twoThirdsRuleTriggered, false, '0% Solar VAT should not trigger 2/3 rule');
+    assert.strictEqual(res.traderVatRate, 0, 'Solar job VAT rate should be 0%');
+    // Job supply (1000 + 4000) @ 0% = 0; Site visit (100) @ 13.5% = 13.50
+    assert.strictEqual(res.traderVatAmount, 13.5, 'Only site visit fee carries 13.5% VAT');
+    // Platform fee = 10% of 5100 = 510; Platform VAT = 23% of 510 = 117.30
+    assert.strictEqual(res.platformFee, 510, 'Platform fee (10% of 5100) should be 510.00 EUR');
+    assert.strictEqual(res.platformFeeVat, 117.3, 'Platform VAT (23% of 510) should be 117.30 EUR');
+    assert.strictEqual(res.tax, 130.8, 'Total tax should be 13.50 + 117.30 = 130.80 EUR');
+    assert.strictEqual(res.totalAmount, 5740.8, 'Total should be 5100 + 13.50 + 510 + 117.30 = 5740.80 EUR');
+    console.log('  ✔ Test 12: Solar Installation (0% Job VAT + 13.5% Site Visit + 23% Platform VAT) passed');
+  })();
+
+  // Test 13: Standalone Site Visit on Solar Installation (Normal 13.5% VAT Obligation)
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 50,
+      traderOfferDiscount: 0,
+      siteVisitFee: 50,
+      purpose: 'SITE_VISIT_FEE',
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: {
+        type: 'PERCENTAGE',
+        percentage: 10,
+        customVatRate: 0,
+      },
+    });
+
+    assert.strictEqual(res.traderVatRate, 0.135, 'Standalone site visit must still use 13.5% VAT');
+    assert.strictEqual(res.traderVatAmount, 6.75, 'Site visit VAT (13.5% of 50) should be 6.75 EUR');
+    assert.strictEqual(res.platformFee, 0, 'Platform fee is 0 for standalone site visit');
+    assert.strictEqual(res.totalAmount, 56.75, 'Total should be 50 + 6.75 = 56.75 EUR');
+    console.log('  ✔ Test 13: Standalone Solar Site Visit (Normal 13.5% VAT) passed');
+  })();
 };

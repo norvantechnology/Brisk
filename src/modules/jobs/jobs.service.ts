@@ -176,12 +176,13 @@ export const computeInvoiceBreakdown = (input: {
   currencyCode?: string;
   /** Site visit fee invoices: no platform fee markup (Figma Pay Fee = flat fee). */
   purpose?: 'SERVICE' | 'SITE_VISIT_FEE';
-  /** Optional custom pricing rule (overrides default 10% / global fee). */
+  /** Optional custom pricing rule (overrides default 10% / global fee and/or job VAT rate). */
   pricingRule?: {
     type?: 'PERCENTAGE' | 'FIXED';
     percentage?: number;
     fixedEur?: number;
     fixedGbp?: number;
+    customVatRate?: number | null;
   } | null;
 }) => {
   const serviceCharge = round2(input.serviceCharge);
@@ -194,10 +195,15 @@ export const computeInvoiceBreakdown = (input: {
   // Base Labour after trader discount (discounts only apply to Base Amount per Snehal's doc)
   const discountedBase = isSiteVisit ? 0 : Math.max(serviceCharge - traderOfferDiscount, 0);
   const siteVisitPart = isSiteVisit ? serviceCharge : siteVisitFee;
-  const traderNet = round2(discountedBase + materialsTotal + siteVisitPart);
+  const jobSupplyNet = round2(discountedBase + materialsTotal);
+  const traderNet = round2(jobSupplyNet + siteVisitPart);
+
+  const hasCustomJobVat = !isSiteVisit && input.pricingRule?.customVatRate != null;
 
   // Two-Thirds Rule (Irish Revenue): If materials (excl. VAT) exceed two-thirds of total trader price
-  const twoThirdsRuleTriggered = traderNet > 0 && materialsTotal / traderNet > 2 / 3;
+  // (Skipped when category/subcategory has an explicit VAT override such as 0% Solar Installation)
+  const twoThirdsRuleTriggered =
+    !hasCustomJobVat && traderNet > 0 && materialsTotal / traderNet > 2 / 3;
 
   const currencyCode = (input.currencyCode ?? 'EUR').toUpperCase();
   const isGbp = currencyCode === 'GBP';
@@ -215,10 +221,19 @@ export const computeInvoiceBreakdown = (input: {
 
   const traderVatRate = !isVatReg
     ? 0
-    : twoThirdsRuleTriggered
-      ? traderTwoThirdsVatRate
-      : traderStandardVatRate;
-  const traderVatAmount = round2(traderNet * traderVatRate);
+    : hasCustomJobVat
+      ? input.pricingRule!.customVatRate! / 100
+      : twoThirdsRuleTriggered
+        ? traderTwoThirdsVatRate
+        : traderStandardVatRate;
+
+  // Note: For 0%-rated jobs (e.g. Solar Installation), the job supply is 0% VAT,
+  // while any Site Visit Fee still carries standard 13.5% (or UK 20%) VAT obligations.
+  const traderVatAmount = !isVatReg
+    ? 0
+    : hasCustomJobVat
+      ? round2(jobSupplyNet * traderVatRate + siteVisitPart * traderStandardVatRate)
+      : round2(traderNet * traderVatRate);
 
   // Platform Fee: from custom pricing rule (if provided) or Admin Settings (supports PERCENTAGE or FIXED, EUR or GBP)
   const feeType =
