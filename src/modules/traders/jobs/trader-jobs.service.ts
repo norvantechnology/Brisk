@@ -1988,6 +1988,7 @@ export const listJobsQueue = async (
     timeSlot: true,
     createdAt: true,
     updatedAt: true,
+    category: { select: { id: true, name: true, iconName: true, urlSlug: true } },
     address: { select: { city: true, county: true, country: true, latitude: true, longitude: true } },
     customer: {
       select: {
@@ -2229,11 +2230,20 @@ export const listJobsQueue = async (
           }
           : null;
 
+      const iconUrl = job.category
+        ? resolveCategoryIconUrl({
+            iconName: job.category.iconName,
+            urlSlug: job.category.urlSlug,
+          })
+        : null;
+
       return {
         id: job.id,
         jobId: job.id,
         jobRef: job.jobRef ?? null,
         title: job.title,
+        iconUrl,
+        categoryName: job.category?.name ?? null,
         queueKind,
         statusBadge,
         statusLabel,
