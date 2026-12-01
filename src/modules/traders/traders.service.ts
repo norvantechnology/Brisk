@@ -54,24 +54,24 @@ const buildProfileCompletion = (input: {
   hasRequiredDocs: boolean;
   isVerified: boolean;
 }) => {
-  const checks: Array<{ key: string; done: boolean }> = [
-    { key: 'profile_photo', done: input.hasPhoto },
-    { key: 'identity', done: input.hasIdentity },
-    { key: 'bank_details', done: input.hasBank },
-    { key: 'categories', done: input.hasCategory },
-    { key: 'documents', done: input.hasRequiredDocs },
-    { key: 'verification', done: input.isVerified },
+  const checks: Array<{ key: string; label: string; done: boolean }> = [
+    { key: 'profile_photo', label: 'Profile Photo', done: input.hasPhoto },
+    { key: 'identity', label: 'Identity', done: input.hasIdentity },
+    { key: 'bank_details', label: 'Bank Details', done: input.hasBank },
+    { key: 'categories', label: 'Categories', done: input.hasCategory },
+    { key: 'documents', label: 'Documents', done: input.hasRequiredDocs },
+    { key: 'verification', label: 'Verification', done: input.isVerified },
   ];
   const completed = checks.filter((item) => item.done).length;
-  const missing = checks.filter((item) => !item.done).map((item) => item.key);
+  const missingChecks = checks.filter((item) => !item.done);
   const percent = Math.round((completed / checks.length) * 100);
   return {
     profileCompletionPercent: percent,
     profileCompletionHint:
       percent >= 100
         ? 'Your profile is complete.'
-        : COMPLETION_HINTS[missing[0]] ?? 'Complete your profile to rank higher in search.',
-    missingProfileItems: missing,
+        : COMPLETION_HINTS[missingChecks[0]?.key] ?? 'Complete your profile to rank higher in search.',
+    missingProfileItems: missingChecks.map((item) => item.label),
   };
 };
 
