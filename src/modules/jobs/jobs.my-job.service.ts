@@ -644,7 +644,16 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     milestones,
     isPartPayment: pricing.isPartPayment,
     hasPendingPartial,
-    flowType: hasPendingPartial ? 'INSTALLMENT_PAYMENT' : null,
+    flowType: hasPendingPartial
+      ? 'INSTALLMENT_PAYMENT'
+      : !cancelled &&
+          job.status !== JobStatus.COMPLETED &&
+          job.booking?.invoice?.status !== InvoiceStatus.PAID &&
+          pricing.totalPaid <= 0 &&
+          !job.siteVisitRequested &&
+          Boolean(acceptedQuote)
+        ? 'QUOTED'
+        : '',
     confirmedPayments,
     pendingPayments,
     paymentProgress: {

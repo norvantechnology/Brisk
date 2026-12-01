@@ -1446,6 +1446,12 @@ export const listMyJobsByTab = async (
       (!job.traderId || isDirectOpen) &&
       (job._count?.quotes ?? 0) > 0 &&
       (job.status === JobStatus.PUBLISHED || job.status === JobStatus.QUOTED);
+    const isPaymentCompleted =
+      job.status === JobStatus.COMPLETED ||
+      job.booking?.invoice?.status === InvoiceStatus.PAID ||
+      job.paymentRequests.some((p) => p.type === 'FULL_JOB' && p.status === 'PAID');
+    const isQuotedPendingPayment =
+      !cancelled && !isPaymentCompleted && !isSiteVisit && (hasQuotes || (job._count?.quotes ?? 0) > 0);
 
     return {
       id: job.id,
@@ -1480,7 +1486,11 @@ export const listMyJobsByTab = async (
       currencyCode,
       isPartPayment,
       hasPendingPartial,
-      flowType: hasPendingPartial ? 'INSTALLMENT_PAYMENT' : hasQuotes ? 'QUOTED' : null,
+      flowType: hasPendingPartial
+        ? 'INSTALLMENT_PAYMENT'
+        : isQuotedPendingPayment
+          ? 'QUOTED'
+          : '',
       hasQuotes,
       quotesCount: job._count?.quotes ?? 0,
       quoteAmount: job.quotes[0] ? money(job.quotes[0].quotedAmount) : null,
@@ -2029,6 +2039,9 @@ const buildCustomerJobView = async (
     (!job.traderId || isDirectOpen) &&
     quotesCount > 0 &&
     (job.status === JobStatus.PUBLISHED || job.status === JobStatus.QUOTED);
+  const isPaymentCompleted = paymentStatus === 'PAID' || job.status === JobStatus.COMPLETED;
+  const isQuotedPendingPayment =
+    !cancelled && !isPaymentCompleted && !isSiteVisit && (hasQuotes || quotesCount > 0);
 
   const view = {
     id: job.id,
@@ -2062,7 +2075,11 @@ const buildCustomerJobView = async (
         ),
     hasPendingPartial,
     isPartPayment: requests.some((r) => r.type === 'PARTIAL'),
-    flowType: hasPendingPartial ? 'INSTALLMENT_PAYMENT' : hasQuotes ? 'QUOTED' : null,
+    flowType: hasPendingPartial
+      ? 'INSTALLMENT_PAYMENT'
+      : isQuotedPendingPayment
+        ? 'QUOTED'
+        : '',
     hasQuotes,
     quotesCount,
     quoteAmount: quoteEstimateAmount,
