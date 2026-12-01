@@ -20,19 +20,19 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
     logger.warn('Failed to migrate admin@brisk.com to admin@brisk.ie', err);
   }
 
-  // Ensure brisktrader@gmail.com is fully active and verified
+  // Ensure test traders remain active and verified without overwriting user-changed passwords
   try {
-    const passwordHash = await bcrypt.hash('Password1!', 10);
     const traderEmails = ['brisktrader@gmail.com', 'dipen@gmail.com', 'trader@brisk.com'];
     for (const email of traderEmails) {
       const user = await prisma.user.findFirst({
         where: { email: { equals: email, mode: 'insensitive' } },
       });
       if (user) {
+        const defaultHash = !user.passwordHash ? await bcrypt.hash('Password1!', 10) : undefined;
         await prisma.user.update({
           where: { id: user.id },
           data: {
-            passwordHash,
+            ...(defaultHash ? { passwordHash: defaultHash } : {}),
             status: UserStatus.ACTIVE,
             emailVerified: true,
             mobileVerified: true,
@@ -64,7 +64,7 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
         });
       }
     }
-    logger.info('✅ Test traders verified and password set to Password1!.');
+    logger.info('✅ Test traders verified (existing passwords preserved).');
   } catch (err) {
     logger.warn('Failed to ensure test traders active', err);
   }
