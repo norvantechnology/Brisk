@@ -792,6 +792,7 @@ const listCardSelect = {
   createdAt: true,
   updatedAt: true,
   categoryId: true,
+  category: { select: { id: true, name: true, iconName: true, urlSlug: true } },
   status: true,
   traderId: true,
   address: {
@@ -835,9 +836,18 @@ const toListItem = (
         ? 'QUOTED'
         : 'NONE');
 
+  const iconUrl = job.category
+    ? resolveCategoryIconUrl({
+        iconName: job.category.iconName,
+        urlSlug: job.category.urlSlug,
+      })
+    : null;
+
   return {
     id: job.id,
     title: job.title,
+    iconUrl,
+    categoryName: job.category?.name ?? null,
     badge,
     distanceKm,
     areaName: areaNameOf(job),
@@ -1307,6 +1317,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     categoryId: job.categoryId,
+    category: job.category,
     status: job.status,
     traderId: job.traderId,
     address: job.address,
@@ -1544,6 +1555,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
       }
       : null,
     categoryName: job.category.name,
+    iconUrl: categoryIconUrl,
     subcategoryName: job.subcategory?.name ?? null,
     tags,
     scheduledDate,
