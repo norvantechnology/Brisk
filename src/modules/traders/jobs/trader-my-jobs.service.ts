@@ -22,6 +22,7 @@ import { dateRangeWhere } from '../../../utils/list-filters';
 import { SITE_VISIT_SLOT_DEFS } from './trader-jobs.service';
 import {
   computeInvoiceBreakdown,
+  computeTraderOfferDiscount,
   formatSlotClock,
   generateBookingRef,
 } from '../../jobs/jobs.service';
@@ -3356,7 +3357,14 @@ export const confirmQuoteAssignment = async (params: {
 }) => {
   const job = await prisma.job.findFirst({
     where: { id: params.jobId, customerId: params.customerId },
-    include: { quotes: { where: { id: params.quoteId }, take: 1 } },
+    include: {
+      offer: { select: { discountType: true, discountValue: true } },
+      quotes: {
+        where: { id: params.quoteId },
+        take: 1,
+        include: { trader: { select: { isVatRegistered: true } } },
+      },
+    },
   });
   if (!job) {
     throw new NotFoundError('Job not found.');
@@ -3372,6 +3380,11 @@ export const confirmQuoteAssignment = async (params: {
   if (job.traderId && job.traderId !== quote.traderId) {
     throw new ConflictError('A trader is already confirmed for this job.');
   }
+
+  const pricingRule = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId,
+    categoryId: job.categoryId,
+  });
 
   // Row lock on the job serialises this with the trader's View & Accept (assignAcceptedQuote).
   const { previouslySelected, invoice } = await prisma.$transaction(async (tx) => {
@@ -3437,11 +3450,20 @@ export const confirmQuoteAssignment = async (params: {
 
     const quoteAmt = money(quote.quotedAmount);
     const quoteCurrency = quote.currencyCode || 'EUR';
+    const traderOfferDiscount = job.offer
+      ? computeTraderOfferDiscount(
+          quoteAmt,
+          job.offer.discountType,
+          money(job.offer.discountValue)
+        )
+      : 0;
     const breakdown = computeInvoiceBreakdown({
       serviceCharge: quoteAmt,
-      traderOfferDiscount: 0,
+      traderOfferDiscount,
+      isTraderVatRegistered: quote.trader?.isVatRegistered ?? true,
       currencyCode: quoteCurrency,
       purpose: 'SERVICE',
+      pricingRule,
     });
 
     let inv = b.invoice;

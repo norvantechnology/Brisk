@@ -328,6 +328,7 @@ const jobInclude = {
       avgRating: true,
       topRated: true,
       verificationStatus: true,
+      isVatRegistered: true,
       profilePhotoUrl: true,
       yearsExperience: true,
       city: true,
@@ -1750,6 +1751,16 @@ const buildCustomerJobView = async (
   const upfrontInvoice = invoice && !invoiceMatchesRequest && invoice.status === InvoiceStatus.PAID ? invoice : null;
   const unpaidInvoice = invoice && !invoiceMatchesRequest && invoice.status === InvoiceStatus.UNPAID ? invoice : null;
 
+  const fallbackPricingRule =
+    !invoice &&
+    !hasPaymentRequests &&
+    (job.serviceCharge != null || (isSiteVisit && job.siteVisitFee != null))
+      ? await resolvePricingRuleForJob({
+          subcategoryId: job.subcategoryId,
+          categoryId: job.categoryId,
+        })
+      : null;
+
   const invoiceData = invoice
     ? {
         serviceCharge: money(invoice.serviceCharge),
@@ -1765,8 +1776,10 @@ const buildCustomerJobView = async (
             serviceCharge: isSiteVisit ? money(job.siteVisitFee ?? 0) : money(job.serviceCharge ?? 0),
             traderOfferDiscount: 0,
             siteVisitFee: isSiteVisit ? money(job.siteVisitFee ?? 0) : 0,
+            isTraderVatRegistered: job.trader?.isVatRegistered ?? true,
             purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
             currencyCode: job.offer?.currencyCode || 'EUR',
+            pricingRule: fallbackPricingRule,
           });
           return {
             serviceCharge: bd.serviceCharge,
