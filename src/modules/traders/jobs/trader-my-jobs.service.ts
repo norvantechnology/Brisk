@@ -925,6 +925,7 @@ type PaymentSummarySource = {
     trader?: { isVatRegistered?: boolean } | null;
     invoice?: {
       serviceCharge: Prisma.Decimal;
+      materialsTotal?: Prisma.Decimal | null;
       platformFee: Prisma.Decimal;
       platformFeeVat: Prisma.Decimal;
       traderVatAmount: Prisma.Decimal;
@@ -2064,12 +2065,17 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   const platformFee = invoice ? money(invoice.platformFee) : breakdown.platformFee;
   const platformFeeVat = invoice ? money(invoice.platformFeeVat) : breakdown.platformFeeVat;
   const materialCost = breakdown.materialsTotal;
+  const hasUnbilledMaterials = materialCost > money(invoice?.materialsTotal);
   // Preserve 13.5% precision instead of rounding to 14%
   const vatRate = round2(breakdown.vatRate * 100);
 
   // Trader VAT only (13.5% / 23% on their service charge — excludes platform fee VAT)
-  const traderVatAmount = invoice ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
-  const totalAmount = invoice ? money(invoice.totalAmount) : breakdown.totalAmount;
+  const traderVatAmount =
+    invoice && !hasUnbilledMaterials
+      ? money(invoice.traderVatAmount)
+      : breakdown.traderVatAmount;
+  const totalAmount =
+    invoice && !hasUnbilledMaterials ? money(invoice.totalAmount) : breakdown.totalAmount;
 
   // Net payout = Trader Net + Trader VAT (BRISK charges 0% commission; platform fee is paid by customer)
   const platformFeeGross = round2(platformFee + platformFeeVat);
