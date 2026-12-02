@@ -229,6 +229,7 @@ const tabStatusWhere = (tab: MyJobsTab, traderId: string): Prisma.JobWhereInput 
       OR: [
         { traderId },
         { status: JobStatus.IN_PROGRESS, booking: { traderId } },
+        { status: JobStatus.SCHEDULED, booking: { traderId, invoice: { status: InvoiceStatus.PAID } } },
       ],
       AND: [
         {
