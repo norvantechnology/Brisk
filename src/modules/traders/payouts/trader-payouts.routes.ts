@@ -97,9 +97,9 @@ router.get('/', validate(traderPayoutsListQuerySchema), controller.listMyPayouts
  *     tags: ['Trader / Earnings']
  *     security: [{ bearerAuth: [] }]
  *     description: |
- *       Creates a `PENDING` payout for the job. Amount must be ≤ `availableToRequest`
- *       from `GET /traders/payouts/jobs` or `GET /traders/payouts/jobs/{jobId}`.
- *       Admin approves via `PATCH /admin/traders/{id}/payouts/{payoutId}`.
+ *       Creates a `PENDING` payout for the job and sends an in-app Admin notification (`TRADER_PAYOUT_REQUESTED`).
+ *       Amount must be ≤ `availableToRequest` from `GET /traders/payouts/jobs` or `GET /traders/payouts/jobs/{jobId}`.
+ *       Admin approves via `PATCH /admin/traders/{id}/payouts/{payoutId}` (which notifies the trader with `PAYOUT_APPROVED`).
  *     requestBody:
  *       required: true
  *       content:

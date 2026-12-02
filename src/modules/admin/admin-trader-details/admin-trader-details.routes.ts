@@ -991,6 +991,7 @@ router.get(
  *       - Customer must have PAID amount(s) on the job (`totalPayable > 0`)
  *       - `amount` must be ≤ `remainingBalance` (partial installments allowed)
  *       - Creates a `COMPLETED` payout row; updates job balance to UNPAID → PARTIALLY_PAID → PAID
+ *       - Sends a payment confirmation notification (`PAYOUT_APPROVED`) to the trader
  *
  *       **FE flow**
  *       1. `GET .../payout-jobs?eligibleOnly=true` — pick job (`eligibleForPayout`, `remainingBalance`)
@@ -1067,8 +1068,8 @@ router.post(
  *     security: [{ bearerAuth: [] }]
  *     description: |
  *       Reviews a trader-submitted `PENDING` payout from `POST /traders/payouts`.
- *       - `approve` → `COMPLETED` (record bank transfer; optional `bankReference`)
- *       - `reject` → `FAILED` (frees `availableToRequest` for the trader)
+ *       - `approve` → `COMPLETED` (record bank transfer; optional `bankReference`; sends `PAYOUT_APPROVED` notification to trader)
+ *       - `reject` → `FAILED` (frees `availableToRequest` for the trader; sends `PAYOUT_REJECTED` notification to trader)
  *       List pending via `GET .../payouts?status=PENDING`.
  *     parameters:
  *       - in: path

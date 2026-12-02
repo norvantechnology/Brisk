@@ -864,10 +864,12 @@ router.get('/:id', ...customerOnly, validate(jobIdParamSchema), controller.getJo
  *                 paymentSummaryList:
  *                   - label: Service Fee
  *                     amount: € 100.00
+ *                   - label: Site Visit Fee
+ *                     amount: € 30.00
  *                   - label: Platform Fee
- *                     amount: € 10.00
+ *                     amount: € 13.00
  *                   - label: VAT
- *                     amount: € 10.00
+ *                     amount: € 20.54
  *                 flowType: QUOTED
  *                 hasQuotes: true
  *                 quotesCount: 1
