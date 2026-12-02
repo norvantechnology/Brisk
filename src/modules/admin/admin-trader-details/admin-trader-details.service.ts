@@ -1220,6 +1220,28 @@ export const createTraderPayout = async (
     },
   });
 
+  const traderUser = await prisma.trader.findUnique({
+    where: { id: traderId },
+    select: { userId: true },
+  });
+  if (traderUser) {
+    const { pushUserNotification } = await import('../../../sockets/realtime');
+    const amountLabel = `${currencyCode} ${Number(input.amount).toFixed(2)}`;
+    const jobTitle = payout.job?.title ?? 'your job';
+    await pushUserNotification([traderUser.userId], {
+      type: 'PAYOUT_APPROVED',
+      title: 'Payout sent',
+      message: `A payout of ${amountLabel} for "${jobTitle}" has been marked as paid.`,
+      data: {
+        payoutId: payout.id,
+        jobId: payout.jobId,
+        amount: money(payout.amount),
+        currencyCode: payout.currencyCode,
+        status: payout.status,
+      },
+    });
+  }
+
   return serializePayout(payout, trader, nextBalance);
 };
 

@@ -1807,14 +1807,23 @@ const buildCustomerJobView = async (
   const sum = (rows: typeof requests, pick: (r: (typeof requests)[number]) => Prisma.Decimal) =>
     rows.reduce((s, r) => s + money(pick(r)), 0);
 
+  const isQuotedServiceInvoice = Boolean(
+    invoice &&
+      (money(invoice.platformFee) > 0 ||
+        money(invoice.siteVisitFee) > 0 ||
+        (job as any).quotes?.some((q: { status: string }) => q.status === 'ACCEPTED'))
+  );
+
   const materialsTotal = sum(requests, (r) => r.materialsTotal);
   const siteVisitFeePart = round2(
     sum(requests, (r) => r.siteVisitFee) +
-      (upfrontInvoice && isSiteVisit
-        ? money(upfrontInvoice.serviceCharge)
-        : !invoice && isSiteVisit && invoiceData
-          ? invoiceData.siteVisitFee
-          : 0)
+      (invoice && money(invoice.siteVisitFee) > 0
+        ? money(invoice.siteVisitFee)
+        : upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
+          ? money(upfrontInvoice.serviceCharge)
+          : !invoice && isSiteVisit && invoiceData
+            ? invoiceData.siteVisitFee
+            : 0)
   );
 
   const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
@@ -1986,7 +1995,14 @@ const buildCustomerJobView = async (
     ...(serviceFee > 0
       ? [
           {
-            label: isSiteVisit && !hasPaymentRequests ? 'Site Visit Fee' : 'Service Fee',
+            label:
+              isSiteVisit &&
+              !hasPaymentRequests &&
+              !isQuotedServiceInvoice &&
+              siteVisitFeePart === 0 &&
+              processingFee === 0
+                ? 'Site Visit Fee'
+                : 'Service Fee',
             amount: formatCur(serviceFee),
           },
         ]
@@ -1999,7 +2015,8 @@ const buildCustomerJobView = async (
           },
         ]
       : []),
-    ...(siteVisitFeePart > 0 && (!isSiteVisit || serviceFee === 0)
+    ...(siteVisitFeePart > 0 &&
+    (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
       ? [
           {
             label: 'Site Visit Fee',
