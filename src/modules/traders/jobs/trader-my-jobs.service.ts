@@ -263,7 +263,7 @@ const tabStatusWhere = (tab: MyJobsTab, traderId: string): Prisma.JobWhereInput 
   if (tab === 'COMPLETED') {
     // Paid / fully complete only.
     return {
-      traderId,
+      OR: [{ traderId }, { booking: { traderId } }],
       status: JobStatus.COMPLETED,
       booking: { traderId, finishedAt: { not: null } },
     };
