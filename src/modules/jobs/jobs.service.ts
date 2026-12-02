@@ -1774,6 +1774,7 @@ const buildCustomerJobView = async (
   const invoiceData = invoice
     ? {
         serviceCharge: money(invoice.serviceCharge),
+        siteVisitFee: 0,
         platformFee: money(invoice.platformFee),
         discount: round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount)),
         tax: money(invoice.tax),
@@ -1793,6 +1794,7 @@ const buildCustomerJobView = async (
           });
           return {
             serviceCharge: bd.serviceCharge,
+            siteVisitFee: bd.siteVisitFee,
             platformFee: bd.platformFee,
             discount: 0,
             tax: bd.tax,
@@ -1808,7 +1810,11 @@ const buildCustomerJobView = async (
   const materialsTotal = sum(requests, (r) => r.materialsTotal);
   const siteVisitFeePart = round2(
     sum(requests, (r) => r.siteVisitFee) +
-      (upfrontInvoice && isSiteVisit ? money(upfrontInvoice.serviceCharge) : 0)
+      (upfrontInvoice && isSiteVisit
+        ? money(upfrontInvoice.serviceCharge)
+        : !invoice && isSiteVisit && invoiceData
+          ? invoiceData.siteVisitFee
+          : 0)
   );
 
   const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
@@ -1993,7 +1999,7 @@ const buildCustomerJobView = async (
           },
         ]
       : []),
-    ...(siteVisitFeePart > 0 && !isSiteVisit
+    ...(siteVisitFeePart > 0 && (!isSiteVisit || serviceFee === 0)
       ? [
           {
             label: 'Site Visit Fee',
