@@ -10,6 +10,7 @@ import {
   type SortDir,
 } from '../../../utils/list-sort';
 import { getCurrencyMeta } from '../../../services/currency.service';
+import { buildJobPayoutBalance, jobPayoutSelect, type JobPayoutBalance } from '../../jobs/job-payout-balance';
 import type { PaymentHistoryQuery, PaymentListFilters } from './trader-payments.validation';
 
 const money = (v: Prisma.Decimal | number | null | undefined): number => {
@@ -226,7 +227,10 @@ export const listPaymentHistory = async (userId: string, query: PaymentHistoryQu
     findTraderPaymentRequestPage(where, query, skip, limit, {
         id: true,
         jobId: true,
+        type: true,
         status: true,
+        platformFee: true,
+        platformFeeVat: true,
         totalAmount: true,
         currencyCode: true,
         createdAt: true,
@@ -254,12 +258,31 @@ export const listPaymentHistory = async (userId: string, query: PaymentHistoryQu
     })
   );
 
+  const jobIds = [...new Set(rows.map((r) => r.jobId).filter(Boolean))];
+  const payoutJobs = jobIds.length
+    ? await prisma.job.findMany({ where: { id: { in: jobIds } }, select: jobPayoutSelect })
+    : [];
+  const jobPayoutById = new Map<string, JobPayoutBalance>(
+    payoutJobs.map((j) => [j.id, buildJobPayoutBalance(j)])
+  );
+
   const apiBase = getPublicApiBase();
   const data = rows.map((row) => {
     const currencyCode = row.currencyCode || 'EUR';
     const status = mapPaymentStatus(row.status);
     const paymentDate =
       status === 'PAID' ? row.updatedAt : row.createdAt;
+    const rawAmount = money(row.totalAmount);
+    const netFromRow =
+      Math.round(Math.max(0, rawAmount - money(row.platformFee) - money(row.platformFeeVat)) * 100) /
+      100;
+    const jobPayout = jobPayoutById.get(row.jobId);
+    const totalAmount =
+      row.type === 'FULL_JOB' && jobPayout && jobPayout.totalPayable > 0
+        ? jobPayout.totalPayable
+        : netFromRow > 0
+          ? netFromRow
+          : rawAmount;
 
     return {
       id: row.id,
@@ -269,7 +292,7 @@ export const listPaymentHistory = async (userId: string, query: PaymentHistoryQu
       jobTitle: row.job.title,
       customerName: row.job.customer.fullName,
       customerImage: row.job.customer.profilePhotoUrl,
-      totalAmount: money(row.totalAmount),
+      totalAmount,
       currencyCode,
       currencySymbol: symbolByCode.get(currencyCode) || '€',
       status,

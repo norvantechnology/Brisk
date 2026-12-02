@@ -984,10 +984,8 @@ const buildFullJobPaymentRequestData = async (job: MyJobRow, trader: TraderConte
       // fallback
     }
   }
-  const offerDiscount = round2(
-    money(job.booking?.invoice?.traderOfferDiscount) +
-    money(job.booking?.invoice?.promoDiscount)
-  );
+  // Only trader-funded offer discounts reduce trader payout; BRISK promo vouchers are absorbed by BRISK.
+  const offerDiscount = round2(money(job.booking?.invoice?.traderOfferDiscount));
   const pricingRule = await resolvePricingRuleForJob({
     subcategoryId: job.subcategoryId,
     categoryId: job.categoryId,

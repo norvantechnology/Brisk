@@ -98,6 +98,8 @@ const transactionSelect = {
   jobId: true,
   type: true,
   status: true,
+  platformFee: true,
+  platformFeeVat: true,
   totalAmount: true,
   currencyCode: true,
   createdAt: true,
@@ -142,8 +144,15 @@ const serializeTransaction = (
   const code = row.currencyCode || 'EUR';
   const isPaid = row.status === TraderPaymentRequestStatus.PAID;
   const symbol = symbolByCode.get(code) || code;
-  const amount = money(row.totalAmount);
+  const rawAmount = money(row.totalAmount);
+  const netFromRow = round2(Math.max(0, rawAmount - money(row.platformFee) - money(row.platformFeeVat)));
   const jobPayout = jobPayoutById?.get(row.jobId);
+  const amount =
+    row.type === 'FULL_JOB' && jobPayout && jobPayout.totalPayable > 0
+      ? jobPayout.totalPayable
+      : netFromRow > 0
+        ? netFromRow
+        : rawAmount;
   return {
     id: row.id,
     invoiceId: row.invoice?.id ?? null,
