@@ -353,6 +353,7 @@ const jobInclude = {
           status: true,
           totalAmount: true,
           serviceCharge: true,
+          siteVisitFee: true,
           traderOfferDiscount: true,
           promoDiscount: true,
           platformFee: true,
