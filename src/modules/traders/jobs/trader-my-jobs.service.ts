@@ -226,29 +226,36 @@ const tabStatusWhere = (tab: MyJobsTab, traderId: string): Prisma.JobWhereInput 
     // After assignment, customer reschedule keeps the job here on Active (not Discover).
     return {
       status: { notIn: [JobStatus.COMPLETED, JobStatus.CANCELLED] },
-      traderId,
       OR: [
+        { traderId },
+        { status: JobStatus.IN_PROGRESS, booking: { traderId } },
+      ],
+      AND: [
         {
-          AND: [
-            { OR: [{ booking: null }, { booking: { finishedAt: null } }] },
+          OR: [
             {
-              OR: [
-                { status: { in: [...ACTIVE_JOB_STATUSES, JobStatus.PAYMENT_PENDING] } },
+              AND: [
+                { OR: [{ booking: null }, { booking: { finishedAt: null } }] },
                 {
-                  booking: {
-                    traderId,
-                    finishedAt: null,
-                    status: { in: [BookingStatus.SCHEDULED, BookingStatus.IN_PROGRESS] },
-                  },
+                  OR: [
+                    { status: { in: [...ACTIVE_JOB_STATUSES, JobStatus.PAYMENT_PENDING] } },
+                    {
+                      booking: {
+                        traderId,
+                        finishedAt: null,
+                        status: { in: [BookingStatus.SCHEDULED, BookingStatus.IN_PROGRESS] },
+                      },
+                    },
+                  ],
                 },
               ],
             },
+            // Work finished — unpaid (request not sent yet, or awaiting customer payment).
+            {
+              status: { in: [...ACTIVE_JOB_STATUSES, JobStatus.PAYMENT_PENDING] },
+              booking: { traderId, finishedAt: { not: null } },
+            },
           ],
-        },
-        // Work finished — unpaid (request not sent yet, or awaiting customer payment).
-        {
-          status: { in: [...ACTIVE_JOB_STATUSES, JobStatus.PAYMENT_PENDING] },
-          booking: { traderId, finishedAt: { not: null } },
         },
       ],
     };
@@ -2564,7 +2571,10 @@ export const arriveAtJob = async (userId: string, jobId: string) => {
     }),
     prisma.job.update({
       where: { id: job.id },
-      data: { status: JobStatus.IN_PROGRESS },
+      data: {
+        status: JobStatus.IN_PROGRESS,
+        ...(job.traderId ? {} : { traderId: trader.id }),
+      },
     }),
   ]);
   emitTraderJobProgress(job, userId, JobStatus.IN_PROGRESS);
