@@ -1211,6 +1211,7 @@ export const customerJobAmountSelect = {
           id: true,
           status: true,
           totalAmount: true,
+          platformFee: true,
           currencyCode: true,
           payments: {
             select: { refunds: { where: { status: 'COMPLETED' }, select: { refundAmount: true } } },
@@ -1253,13 +1254,25 @@ export const resolveCustomerJobAmount = (
       0
     )
   );
-  const paidRequests = job.paymentRequests.filter((p) => p.status === 'PAID');
+  const isUpfrontInvoiceCovered = Boolean(
+    invoice &&
+      invoice.status !== InvoiceStatus.UNPAID &&
+      invoice.status !== InvoiceStatus.REFUNDED &&
+      (!job.siteVisitRequested ||
+        money(invoice.platformFee) > 0 ||
+        job.quotes.length > 0)
+  );
+  const paidRequests = job.paymentRequests.filter(
+    (p) => p.status === 'PAID' && !(isUpfrontInvoiceCovered && p.type === 'FULL_JOB')
+  );
   const charged = round2(
     (invoice && invoice.status !== InvoiceStatus.UNPAID ? money(invoice.totalAmount) : 0) +
       paidRequests.reduce((s, p) => s + money(p.totalAmount), 0)
   );
   const due = round2(
-    job.paymentRequests.filter((p) => p.status === 'SENT').reduce((s, p) => s + money(p.totalAmount), 0)
+    job.paymentRequests
+      .filter((p) => p.status === 'SENT' && !(isUpfrontInvoiceCovered && p.type === 'FULL_JOB'))
+      .reduce((s, p) => s + money(p.totalAmount), 0)
   );
 
   let quoteEstimate = job.quotes[0] ? money(job.quotes[0].quotedAmount) : null;
@@ -1815,9 +1828,17 @@ const buildCustomerJobView = async (
         (job as any).quotes?.some((q: { status: string }) => q.status === 'ACCEPTED'))
   );
 
+  const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
+  const isUpfrontFullCovered = Boolean(
+    upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice) && fullJobRequest
+  );
+
   const materialsTotal = sum(requests, (r) => r.materialsTotal);
   const siteVisitFeePart = round2(
-    sum(requests, (r) => r.siteVisitFee) +
+    sum(
+      requests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
+      (r) => r.siteVisitFee
+    ) +
       (invoice && money(invoice.siteVisitFee) > 0
         ? money(invoice.siteVisitFee)
         : upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
@@ -1827,9 +1848,6 @@ const buildCustomerJobView = async (
             : 0)
   );
 
-  const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
-  const isUpfrontFullCovered = Boolean(upfrontInvoice && !isSiteVisit && fullJobRequest);
-
   const serviceFee = hasPaymentRequests
     ? (isUpfrontFullCovered
         ? round2(
@@ -1838,7 +1856,9 @@ const buildCustomerJobView = async (
           )
         : round2(
             sum(requests, (r) => r.serviceCharge) +
-              (upfrontInvoice && !isSiteVisit ? money(upfrontInvoice.serviceCharge) : 0)
+              (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
+                ? money(upfrontInvoice.serviceCharge)
+                : 0)
           ))
     : round2(invoiceData ? invoiceData.serviceCharge : 0);
 
