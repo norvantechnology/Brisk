@@ -33,12 +33,17 @@ export const traderPayableFromPaidRequest = (r: {
 
 export const traderPayableFromUpfrontInvoice = (inv: {
   serviceCharge: Prisma.Decimal | number;
+  materialsTotal?: Prisma.Decimal | number | null;
+  siteVisitFee?: Prisma.Decimal | number | null;
   traderOfferDiscount: Prisma.Decimal | number;
   traderVatAmount?: Prisma.Decimal | number | null;
   platformFeeVat?: Prisma.Decimal | number | null;
   tax?: Prisma.Decimal | number | null;
 }) => {
-  const net = Math.max(0, money(inv.serviceCharge) - money(inv.traderOfferDiscount));
+  const net =
+    Math.max(0, money(inv.serviceCharge) - money(inv.traderOfferDiscount)) +
+    money(inv.materialsTotal) +
+    money(inv.siteVisitFee);
   const traderVat =
     inv.traderVatAmount != null
       ? money(inv.traderVatAmount)
@@ -89,6 +94,8 @@ export type JobPayoutSource = {
       paymentRequestId: string | null;
       currencyCode: string;
       serviceCharge: Prisma.Decimal | number;
+      materialsTotal?: Prisma.Decimal | number | null;
+      siteVisitFee?: Prisma.Decimal | number | null;
       traderOfferDiscount: Prisma.Decimal | number;
       traderVatAmount?: Prisma.Decimal | number | null;
       platformFeeVat?: Prisma.Decimal | number | null;
@@ -281,6 +288,8 @@ export const jobPayoutSelect = {
           paymentRequestId: true,
           currencyCode: true,
           serviceCharge: true,
+          materialsTotal: true,
+          siteVisitFee: true,
           traderOfferDiscount: true,
           traderVatAmount: true,
           platformFeeVat: true,
