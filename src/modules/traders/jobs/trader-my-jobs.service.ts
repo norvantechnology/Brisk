@@ -112,7 +112,7 @@ const getJobPaidAmount = (job: {
 }) => {
   const requestsPaid = sumPaidAmount(job.paymentRequests ?? []);
   const upfrontPaid =
-    job.booking?.invoice?.status === InvoiceStatus.PAID && !job.siteVisitRequested
+    job.booking?.invoice?.status === InvoiceStatus.PAID
       ? money(job.booking.invoice.totalAmount)
       : 0;
   return round2(requestsPaid + upfrontPaid);
@@ -964,7 +964,10 @@ const hasFinalPaymentRequest = (job: {
 
 /** Direct Trader job: the paid upfront invoice was the full service (a site-visit invoice only covers the visit). */
 const isPaidUpfrontInFull = (job: MyJobRow) =>
-  job.booking?.invoice?.status === 'PAID' && !job.siteVisitRequested;
+  job.booking?.invoice?.status === 'PAID' &&
+  (!job.siteVisitRequested ||
+    money(job.booking.invoice.platformFee) > 0 ||
+    (job.quotes?.some((q) => q.status === QuoteStatus.ACCEPTED) ?? false));
 
 type TraderContext = Awaited<ReturnType<typeof getTraderContext>>;
 
@@ -1014,7 +1017,7 @@ const buildFullJobPaymentRequestData = async (job: MyJobRow, trader: TraderConte
   let vatAmount = breakdown.vatAmount;
   let totalAmount = breakdown.totalAmount;
 
-  if (!isPaidUpfrontInFull(job) && alreadyPaid > 0) {
+  if (alreadyPaid > 0 && (!isPaidUpfrontInFull(job) || remainingBalance > 0)) {
     totalAmount = remainingBalance;
     serviceCharge = remainingBalance;
     materialsTotal = 0;
@@ -4438,26 +4441,34 @@ export const requestPayment = async (userId: string, jobId: string) => {
   }
 
   const { breakdown, data, alreadyPaid: paidSoFar } = await buildFullJobPaymentRequestData(job, trader);
+  const hasRemainingCustomerBalance = round2(breakdown.totalAmount - paidSoFar) > 0.001;
 
   const upfrontPaidInvoiceId =
-    isPaidUpfrontInFull(job) && job.booking?.invoice?.id
+    !hasRemainingCustomerBalance && isPaidUpfrontInFull(job) && job.booking?.invoice?.id
       ? job.booking.invoice.id
       : null;
 
   const paymentRequest = await prisma.$transaction(async (tx) => {
     const pr = await createPaymentRequest(tx, data, upfrontPaidInvoiceId);
-    // Job moves to COMPLETED immediately — Brisk is now responsible for paying the trader.
-    // The customer should not be shown a "Payment Pending" screen; the job is done from their perspective.
-    await tx.job.update({
-      where: { id: jobId },
-      data: { status: JobStatus.COMPLETED },
-    });
-    // Also mark booking as completed if it exists
-    if (job.booking?.id) {
-      await tx.booking.update({
-        where: { id: job.booking.id },
-        data: { status: BookingStatus.COMPLETED },
+    if (hasRemainingCustomerBalance) {
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JobStatus.PAYMENT_PENDING },
       });
+    } else {
+      // Job moves to COMPLETED immediately — Brisk is now responsible for paying the trader.
+      // The customer should not be shown a "Payment Pending" screen; the job is done from their perspective.
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JobStatus.COMPLETED },
+      });
+      // Also mark booking as completed if it exists
+      if (job.booking?.id) {
+        await tx.booking.update({
+          where: { id: job.booking.id },
+          data: { status: BookingStatus.COMPLETED },
+        });
+      }
     }
     return pr;
   });
