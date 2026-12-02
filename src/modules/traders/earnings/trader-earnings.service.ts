@@ -144,7 +144,7 @@ const serializeTransaction = (
   const code = row.currencyCode || 'EUR';
   const jobPayout = jobPayoutById?.get(row.jobId);
   const isPayoutPaid = jobPayout?.payoutStatus === 'PAID';
-  const isPaid = row.status === TraderPaymentRequestStatus.PAID || isPayoutPaid;
+  const isPaid = isPayoutPaid;
   const symbol = symbolByCode.get(code) || code;
   const rawAmount = money(row.totalAmount);
   const netFromRow = round2(Math.max(0, rawAmount - money(row.platformFee) - money(row.platformFeeVat)));
@@ -166,9 +166,9 @@ const serializeTransaction = (
     formattedAmount: formatSignedAmount(amount, symbol),
     currencyCode: code,
     currencySymbol: symbol,
-    /** Customer payment-request status (PAID | PENDING) — also PAID once Admin settles payout. */
-    payoutStatus: isPayoutPaid ? 'PAID' : paymentStatusLabel(row.status),
-    paymentStatus: isPayoutPaid ? 'PAID' : traderPaymentStatus(row.status),
+    /** Admin bank payout status (PAID once Admin settles payout; otherwise PENDING). */
+    payoutStatus: isPayoutPaid ? 'PAID' : 'PENDING',
+    paymentStatus: isPayoutPaid ? 'PAID' : 'PENDING',
     paymentType: row.type,
     receiptUrl: traderReceiptUrl(row),
     /** Job-wise admin bank payout balance for this job. */
@@ -289,19 +289,12 @@ export const getEarningsDashboard = async (userId: string, query: EarningsDashbo
   const todayKey = dayKeyInTz(now, timeZone);
   const yesterdayKey = dayKeyInTz(yesterdayStart, timeZone);
   const totalsByDay = new Map<string, number>();
-  const payoutJobIds = new Set(paidPayoutsInWindow.map((p) => p.jobId).filter(Boolean));
   for (const p of paidPayoutsInWindow) {
     const amount = await toCurrency(money(p.amount), p.currencyCode || 'EUR', currencyCode);
     const key = dayKeyInTz(p.processedAt ?? p.createdAt, timeZone);
     totalsByDay.set(key, (totalsByDay.get(key) ?? 0) + amount);
   }
-  for (const row of paidInWindow) {
-    if (payoutJobIds.has(row.jobId)) continue;
-    const netAmt = round2(Math.max(0, money(row.totalAmount) - money(row.platformFee) - money(row.platformFeeVat)));
-    const amount = await toCurrency(netAmt > 0 ? netAmt : money(row.totalAmount), row.currencyCode || 'EUR', currencyCode);
-    const key = dayKeyInTz(row.updatedAt, timeZone);
-    totalsByDay.set(key, (totalsByDay.get(key) ?? 0) + amount);
-  }
+  void paidInWindow;
 
   const todayRevenue = round2(totalsByDay.get(todayKey) ?? 0);
   const yesterdayRevenue = round2(totalsByDay.get(yesterdayKey) ?? 0);

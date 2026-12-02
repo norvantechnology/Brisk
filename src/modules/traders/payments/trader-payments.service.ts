@@ -271,7 +271,7 @@ export const listPaymentHistory = async (userId: string, query: PaymentHistoryQu
     const currencyCode = row.currencyCode || 'EUR';
     const jobPayout = jobPayoutById.get(row.jobId);
     const status =
-      jobPayout?.payoutStatus === 'PAID' ? 'PAID' : mapPaymentStatus(row.status);
+      jobPayout?.payoutStatus === 'PAID' ? 'PAID' : 'PENDING';
     const paymentDate =
       status === 'PAID' ? row.updatedAt : row.createdAt;
     const rawAmount = money(row.totalAmount);
