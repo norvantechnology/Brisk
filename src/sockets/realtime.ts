@@ -652,11 +652,34 @@ export const emitPaymentCompleted = ({
       payload.invoiceId
         ? prisma.invoice.findUnique({
             where: { id: payload.invoiceId },
-            select: { currencyCode: true },
+            select: {
+              currencyCode: true,
+              serviceCharge: true,
+              materialsTotal: true,
+              siteVisitFee: true,
+              traderOfferDiscount: true,
+              traderVatAmount: true,
+            },
           })
         : null,
     ]);
     const amount = await formatMoney(payload.amount, currency?.currencyCode);
+    const netPayoutValue = currency
+      ? Math.round(
+          (Math.max(
+            0,
+            Number(currency.serviceCharge) - Number(currency.traderOfferDiscount ?? 0)
+          ) +
+            Number(currency.materialsTotal ?? 0) +
+            Number(currency.siteVisitFee ?? 0) +
+            Number(currency.traderVatAmount ?? 0)) *
+            100
+        ) / 100
+      : null;
+    const netPayoutLabel =
+      netPayoutValue != null && netPayoutValue > 0
+        ? await formatMoney(netPayoutValue, currency?.currencyCode)
+        : null;
     const data = {
       jobId: payload.jobId ?? null,
       jobTitle,
@@ -679,8 +702,13 @@ export const emitPaymentCompleted = ({
     await pushUserNotification([payload.traderUserId], {
       type: 'PAYMENT_RECEIVED',
       title: 'Payment received',
-      message: `The customer paid${amount ? ` ${amount}` : ''} for "${jobTitle}".`,
-      data,
+      message: netPayoutLabel
+        ? `The customer paid${amount ? ` ${amount}` : ''} for "${jobTitle}" (Your payout: ${netPayoutLabel}).`
+        : `The customer paid${amount ? ` ${amount}` : ''} for "${jobTitle}".`,
+      data: {
+        ...data,
+        netPayout: netPayoutValue,
+      },
       legacyEvent: RealtimeEvents.PAYMENT_COMPLETED,
       legacyData: payload,
       at: payload.at,
