@@ -4971,31 +4971,65 @@ export const declineIncomingJob = async (userId: string, jobId: string) => {
  */
 export const downloadJobInvoicePdf = async (userId: string, jobId: string) => {
   const trader = await getTraderContext(userId);
-  return buildJobInvoicePdf(await assertMyJob(trader.id, jobId));
+  return buildJobInvoicePdf(await assertMyJob(trader.id, jobId), { forTrader: true });
 };
 
 /** Customer copy of the same invoice PDF (My Jobs `downloadUrl`). */
 export const downloadCustomerJobInvoicePdf = async (customerId: string, jobId: string) => {
   const owned = await prisma.job.findFirst({
     where: { id: jobId, customerId },
-    select: { traderId: true },
+    select: { traderId: true, booking: { select: { traderId: true } } },
   });
   if (!owned) throw new NotFoundError('Job not found.');
-  if (!owned.traderId) throw new BadRequestError('Invoice is available after the job is finished.');
-  return buildJobInvoicePdf(await assertMyJob(owned.traderId, jobId));
+  const traderId = owned.traderId ?? owned.booking?.traderId;
+  if (!traderId) throw new BadRequestError('Invoice is available after the job is finished.');
+  return buildJobInvoicePdf(await assertMyJob(traderId, jobId), { forTrader: false });
 };
 
-const buildJobInvoicePdf = async (job: Awaited<ReturnType<typeof assertMyJob>>) => {
+const buildJobInvoicePdf = async (
+  job: Awaited<ReturnType<typeof assertMyJob>>,
+  options: { forTrader?: boolean } = {}
+) => {
   if (!job.booking?.finishedAt && job.status !== JobStatus.COMPLETED && job.status !== JobStatus.PAYMENT_PENDING) {
     throw new BadRequestError('Invoice is available after the job is finished.');
   }
 
   const summary = buildSubmitPaymentSummary(job);
-  const paymentStatus = resolvePaymentStatusLabel(job);
   const invoice = job.booking?.invoice;
+  const paymentStatus =
+    invoice?.status === InvoiceStatus.PAID ? 'PAID' : resolvePaymentStatusLabel(job);
   const invoiceNumber =
     invoice?.invoiceNumber ||
     `INV-${(job.jobRef || job.id.slice(0, 8)).replace(/^#/, '')}`;
+
+  const promoDiscount = invoice ? money(invoice.promoDiscount) : 0;
+  const customerVat = invoice ? money(invoice.tax) : round2(summary.vatAmount + summary.platformFeeVat);
+
+  const lines = options.forTrader
+    ? [
+        { label: 'Base rate', amount: summary.baseRate },
+        { label: 'Materials', amount: summary.materialCost },
+        { label: 'Offer applied', amount: summary.offerApplied },
+        ...(summary.siteVisitFee > 0
+          ? [{ label: 'Site visit fee', amount: summary.siteVisitFee }]
+          : []),
+        { label: `VAT (${summary.vatRate}%)`, amount: summary.vatAmount },
+      ]
+    : [
+        { label: 'Base rate', amount: summary.baseRate },
+        { label: 'Materials', amount: summary.materialCost },
+        ...(summary.siteVisitFee > 0
+          ? [{ label: 'Site visit fee', amount: summary.siteVisitFee }]
+          : []),
+        ...(summary.offerApplied !== 0
+          ? [{ label: 'Offer applied', amount: summary.offerApplied }]
+          : []),
+        ...(promoDiscount > 0
+          ? [{ label: 'Discount', amount: -promoDiscount }]
+          : []),
+        { label: 'Platform fee', amount: summary.platformFee },
+        { label: 'VAT', amount: customerVat },
+      ];
 
   const { buildInvoicePdfBuffer } = await import('../../../utils/invoice-pdf');
   const buffer = await buildInvoicePdfBuffer({
@@ -5006,17 +5040,8 @@ const buildJobInvoicePdf = async (job: Awaited<ReturnType<typeof assertMyJob>>) 
     customerName: job.customer.fullName,
     address: formatFullAddress(job),
     currencyCode: invoice?.currencyCode || 'EUR',
-    lines: [
-      { label: 'Base rate', amount: summary.baseRate },
-      { label: 'Materials', amount: summary.materialCost },
-      { label: 'Platform fee', amount: summary.platformFee },
-      { label: 'Offer applied', amount: summary.offerApplied },
-      ...(summary.siteVisitFee > 0
-        ? [{ label: 'Site visit fee', amount: summary.siteVisitFee }]
-        : []),
-      { label: `VAT (${summary.vatRate}%)`, amount: summary.vatAmount },
-    ],
-    totalAmount: summary.totalAmount,
+    lines,
+    totalAmount: options.forTrader ? summary.netPayout : summary.totalAmount,
     paymentStatus,
   });
 
