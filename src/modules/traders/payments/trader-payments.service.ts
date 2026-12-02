@@ -269,14 +269,15 @@ export const listPaymentHistory = async (userId: string, query: PaymentHistoryQu
   const apiBase = getPublicApiBase();
   const data = rows.map((row) => {
     const currencyCode = row.currencyCode || 'EUR';
-    const status = mapPaymentStatus(row.status);
+    const jobPayout = jobPayoutById.get(row.jobId);
+    const status =
+      jobPayout?.payoutStatus === 'PAID' ? 'PAID' : mapPaymentStatus(row.status);
     const paymentDate =
       status === 'PAID' ? row.updatedAt : row.createdAt;
     const rawAmount = money(row.totalAmount);
     const netFromRow =
       Math.round(Math.max(0, rawAmount - money(row.platformFee) - money(row.platformFeeVat)) * 100) /
       100;
-    const jobPayout = jobPayoutById.get(row.jobId);
     const totalAmount =
       row.type === 'FULL_JOB' && jobPayout && jobPayout.totalPayable > 0
         ? jobPayout.totalPayable

@@ -1,4 +1,4 @@
-import { Prisma, TraderPaymentRequestStatus } from '@prisma/client';
+import { PayoutStatus, Prisma, TraderPaymentRequestStatus } from '@prisma/client';
 import { prisma } from '../../../config/database';
 import { NotFoundError } from '../../../utils/errors';
 import {
@@ -142,11 +142,12 @@ const serializeTransaction = (
   jobPayoutById?: Map<string, JobPayoutBalance>
 ) => {
   const code = row.currencyCode || 'EUR';
-  const isPaid = row.status === TraderPaymentRequestStatus.PAID;
+  const jobPayout = jobPayoutById?.get(row.jobId);
+  const isPayoutPaid = jobPayout?.payoutStatus === 'PAID';
+  const isPaid = row.status === TraderPaymentRequestStatus.PAID || isPayoutPaid;
   const symbol = symbolByCode.get(code) || code;
   const rawAmount = money(row.totalAmount);
   const netFromRow = round2(Math.max(0, rawAmount - money(row.platformFee) - money(row.platformFeeVat)));
-  const jobPayout = jobPayoutById?.get(row.jobId);
   const amount =
     row.type === 'FULL_JOB' && jobPayout && jobPayout.totalPayable > 0
       ? jobPayout.totalPayable
@@ -165,9 +166,9 @@ const serializeTransaction = (
     formattedAmount: formatSignedAmount(amount, symbol),
     currencyCode: code,
     currencySymbol: symbol,
-    /** Customer payment-request status (PAID | PENDING) — not admin bank payout. */
-    payoutStatus: paymentStatusLabel(row.status),
-    paymentStatus: traderPaymentStatus(row.status),
+    /** Customer payment-request status (PAID | PENDING) — also PAID once Admin settles payout. */
+    payoutStatus: isPayoutPaid ? 'PAID' : paymentStatusLabel(row.status),
+    paymentStatus: isPayoutPaid ? 'PAID' : traderPaymentStatus(row.status),
     paymentType: row.type,
     receiptUrl: traderReceiptUrl(row),
     /** Job-wise admin bank payout balance for this job. */
@@ -220,6 +221,7 @@ export const getEarningsDashboard = async (userId: string, query: EarningsDashbo
   const [
     currencyCode,
     paidInWindow,
+    paidPayoutsInWindow,
     reviewAgg,
     avatarRows,
     jobsInProgressCount,
@@ -233,7 +235,15 @@ export const getEarningsDashboard = async (userId: string, query: EarningsDashbo
         status: TraderPaymentRequestStatus.PAID,
         updatedAt: { gte: lookbackStart, lte: now },
       },
-      select: { totalAmount: true, currencyCode: true, updatedAt: true },
+      select: { jobId: true, totalAmount: true, platformFee: true, platformFeeVat: true, currencyCode: true, updatedAt: true },
+    }),
+    prisma.payout.findMany({
+      where: {
+        traderId: trader.id,
+        status: PayoutStatus.COMPLETED,
+        processedAt: { gte: lookbackStart, lte: now },
+      },
+      select: { jobId: true, amount: true, currencyCode: true, processedAt: true, createdAt: true },
     }),
     prisma.ratingReview.aggregate({
       where: { traderId: trader.id },
@@ -279,8 +289,16 @@ export const getEarningsDashboard = async (userId: string, query: EarningsDashbo
   const todayKey = dayKeyInTz(now, timeZone);
   const yesterdayKey = dayKeyInTz(yesterdayStart, timeZone);
   const totalsByDay = new Map<string, number>();
+  const payoutJobIds = new Set(paidPayoutsInWindow.map((p) => p.jobId).filter(Boolean));
+  for (const p of paidPayoutsInWindow) {
+    const amount = await toCurrency(money(p.amount), p.currencyCode || 'EUR', currencyCode);
+    const key = dayKeyInTz(p.processedAt ?? p.createdAt, timeZone);
+    totalsByDay.set(key, (totalsByDay.get(key) ?? 0) + amount);
+  }
   for (const row of paidInWindow) {
-    const amount = await toCurrency(money(row.totalAmount), row.currencyCode || 'EUR', currencyCode);
+    if (payoutJobIds.has(row.jobId)) continue;
+    const netAmt = round2(Math.max(0, money(row.totalAmount) - money(row.platformFee) - money(row.platformFeeVat)));
+    const amount = await toCurrency(netAmt > 0 ? netAmt : money(row.totalAmount), row.currencyCode || 'EUR', currencyCode);
     const key = dayKeyInTz(row.updatedAt, timeZone);
     totalsByDay.set(key, (totalsByDay.get(key) ?? 0) + amount);
   }

@@ -1212,6 +1212,13 @@ export const createTraderPayout = async (
   });
   const nextBalance = refreshed ? buildJobPayoutBalance(refreshed) : balance;
 
+  if (nextBalance.payoutStatus === 'PAID') {
+    await prisma.traderPaymentRequest.updateMany({
+      where: { jobId: job.id, traderId, status: 'SENT' },
+      data: { status: 'PAID', paidAt: now },
+    });
+  }
+
   await prisma.auditLog.create({
     data: {
       eventType: 'TRADER_JOB_PAYOUT_RECORDED',
@@ -1313,6 +1320,12 @@ export const reviewTraderPayoutRequest = async (
       select: jobPayoutSelect,
     });
     if (refreshed) nextBalance = buildJobPayoutBalance(refreshed);
+    if (approved && nextBalance?.payoutStatus === 'PAID') {
+      await prisma.traderPaymentRequest.updateMany({
+        where: { jobId: payout.jobId, traderId, status: 'SENT' },
+        data: { status: 'PAID', paidAt: now },
+      });
+    }
   }
 
   await prisma.auditLog.create({
