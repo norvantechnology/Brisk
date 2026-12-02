@@ -31,14 +31,6 @@ const formatJobCode = (jobRef: string | null | undefined, jobId: string): string
   return raw.startsWith('#') ? raw : `#${raw}`;
 };
 
-const mapPaymentStatus = (
-  status: TraderPaymentRequestStatus
-): 'PAID' | 'PENDING' | 'REFUNDED' | 'CANCELLED' => {
-  if (status === TraderPaymentRequestStatus.PAID) return 'PAID';
-  if (status === TraderPaymentRequestStatus.CANCELLED) return 'CANCELLED';
-  return 'PENDING';
-};
-
 export const resolveDateRange = (
   filter: PaymentListFilters['filter'],
   startDate?: string,

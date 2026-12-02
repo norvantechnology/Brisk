@@ -77,13 +77,6 @@ const formatDisplayDate = (date: Date, timeZone: string): string => {
   return `${get('day')} ${month} ${get('year')}, ${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()}`;
 };
 
-const paymentStatusLabel = (status: TraderPaymentRequestStatus): 'PAID' | 'PENDING' =>
-  status === TraderPaymentRequestStatus.PAID ? 'PAID' : 'PENDING';
-
-/** Trader view: customer has paid → RECEIVED, otherwise still PENDING. */
-const traderPaymentStatus = (status: TraderPaymentRequestStatus): 'RECEIVED' | 'PENDING' =>
-  status === TraderPaymentRequestStatus.PAID ? 'RECEIVED' : 'PENDING';
-
 const readableStatus = (status: string): string => status.replace(/_/g, ' ');
 
 /** e.g. "€ +40" / "€ +40.50" — payment requests are always money in for the trader. */
