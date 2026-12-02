@@ -863,7 +863,7 @@ export const getTraderEarningsSummary = async (traderId: string) => {
       where: { traderId, status: PayoutStatus.COMPLETED },
     }),
     prisma.job.findMany({
-      where: { traderId },
+      where: { OR: [{ traderId }, { booking: { traderId } }] },
       select: jobPayoutSelect,
     }),
   ]);
@@ -1040,15 +1040,19 @@ export const listTraderPayoutJobs = async (
 
   const jobs = await prisma.job.findMany({
     where: {
-      traderId,
-      ...(filters.search?.trim()
-        ? {
-            OR: [
-              { jobRef: { contains: filters.search.trim(), mode: 'insensitive' } },
-              { title: { contains: filters.search.trim(), mode: 'insensitive' } },
-            ],
-          }
-        : {}),
+      AND: [
+        { OR: [{ traderId }, { booking: { traderId } }] },
+        ...(filters.search?.trim()
+          ? [
+              {
+                OR: [
+                  { jobRef: { contains: filters.search.trim(), mode: 'insensitive' as const } },
+                  { title: { contains: filters.search.trim(), mode: 'insensitive' as const } },
+                ],
+              },
+            ]
+          : []),
+      ],
     },
     select: jobPayoutSelect,
   });
@@ -1110,7 +1114,7 @@ export const getTraderJobPayoutSummary = async (traderId: string, jobId: string)
   const trader = await assertTraderExists(traderId);
   const [job, installments] = await Promise.all([
     prisma.job.findFirst({
-      where: { id: jobId, traderId },
+      where: { id: jobId, OR: [{ traderId }, { booking: { traderId } }] },
       select: jobPayoutSelect,
     }),
     prisma.payout.findMany({
@@ -1146,7 +1150,7 @@ export const createTraderPayout = async (
   const trader = await assertTraderExists(traderId);
 
   const job = await prisma.job.findFirst({
-    where: { id: input.jobId, traderId },
+    where: { id: input.jobId, OR: [{ traderId }, { booking: { traderId } }] },
     select: jobPayoutSelect,
   });
   if (!job) {
