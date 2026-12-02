@@ -1,5 +1,6 @@
 import { JobStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { getPlatformSetting } from '../settings/platform-settings.service';
 
 export const generateInvoiceNumber = () => {
   const year = new Date().getFullYear();
@@ -63,29 +64,56 @@ export const buildJobPaymentBreakdown = (input: {
   const twoThirdsRuleTriggered =
     !hasCustomJobVat && traderNet > 0 && materialsTotal / traderNet > 2 / 3;
 
+  const isGbp = input.currencyCode?.toUpperCase() === 'GBP';
+  const traderStandardVatRate =
+    (isGbp
+      ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+      : Number(getPlatformSetting('pricing.vat.trader_standard_rate') ?? 13.5)) / 100;
+  const traderTwoThirdsVatRate =
+    (isGbp
+      ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+      : Number(getPlatformSetting('pricing.vat.trader_two_thirds_rate') ?? 23)) / 100;
+
   const isVatReg = input.isTraderVatRegistered !== false;
   const traderVatRate = !isVatReg
     ? 0
     : hasCustomJobVat
       ? input.pricingRule!.customVatRate! / 100
       : twoThirdsRuleTriggered
-        ? TRADER_HIGH_VAT_RATE
-        : TRADER_STANDARD_VAT_RATE;
+        ? traderTwoThirdsVatRate
+        : traderStandardVatRate;
   const traderVatAmount = !isVatReg
     ? 0
     : hasCustomJobVat
-      ? round2(jobSupplyNet * traderVatRate + siteVisitFee * TRADER_STANDARD_VAT_RATE)
+      ? round2(jobSupplyNet * traderVatRate + siteVisitFee * traderStandardVatRate)
       : round2(traderNet * traderVatRate);
 
-  // Platform Fee (Brisk's own supply: supports custom percentage / fixed rule or default 10% + 23% Irish Standard VAT)
-  const isGbp = input.currencyCode?.toUpperCase() === 'GBP';
-  const feeType = input.pricingRule?.type || 'PERCENTAGE';
+  // Platform Fee (Brisk's own supply: supports custom rule or Admin Settings, PERCENTAGE/FIXED, EUR/GBP)
+  const feeType =
+    input.pricingRule?.type ||
+    (getPlatformSetting('pricing.platform_fee.type') as string) ||
+    'PERCENTAGE';
+  const feePercentage =
+    input.pricingRule?.percentage ??
+    (Number(getPlatformSetting('pricing.platform_fee.percentage')) || JOB_PLATFORM_FEE_RATE * 100);
+  const feeFixedEur =
+    input.pricingRule?.fixedEur ??
+    (Number(getPlatformSetting('pricing.platform_fee.fixed_eur')) || 10);
+  const feeFixedGbp =
+    input.pricingRule?.fixedGbp ??
+    (Number(getPlatformSetting('pricing.platform_fee.fixed_gbp')) || 8.5);
+
   const platformFee = input.siteVisitOnly
     ? 0
     : feeType === 'FIXED'
-      ? round2(isGbp ? (input.pricingRule?.fixedGbp ?? 8.5) : (input.pricingRule?.fixedEur ?? 10))
-      : round2(traderNet * ((input.pricingRule?.percentage ?? (JOB_PLATFORM_FEE_RATE * 100)) / 100));
-  const platformFeeVat = input.siteVisitOnly ? 0 : round2(platformFee * PLATFORM_FEE_VAT_RATE);
+      ? round2(isGbp ? feeFixedGbp : feeFixedEur)
+      : round2(traderNet * (feePercentage / 100));
+
+  const platformFeeVatRate =
+    (isGbp
+      ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+      : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23)) / 100;
+  const platformFeeVat = input.siteVisitOnly ? 0 : round2(platformFee * platformFeeVatRate);
   const platformFeeGross = round2(platformFee + platformFeeVat);
 
   const totalVat = round2(traderVatAmount + platformFeeVat);

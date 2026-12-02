@@ -2049,28 +2049,26 @@ const resolvePaymentStatusLabel = (job: MyJobRow): string => {
 const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   const invoice = job.booking?.invoice ?? null;
   const breakdown = computePaymentBreakdown(job);
-  const offerDiscount = invoice
-    ? round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount))
-    : 0;
+  // Only trader-funded offer discount reduces trader payout; BRISK promo vouchers do not reduce trader payout.
+  const traderOfferDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
   const baseRate = invoice ? money(invoice.serviceCharge) : breakdown.serviceCharge;
   const platformFee = invoice ? money(invoice.platformFee) : breakdown.platformFee;
   const platformFeeVat = invoice ? money(invoice.platformFeeVat) : breakdown.platformFeeVat;
   const materialCost = breakdown.materialsTotal;
-  const vatRate = Math.round(breakdown.vatRate * 100);
+  // Preserve 13.5% precision instead of rounding to 14%
+  const vatRate = round2(breakdown.vatRate * 100);
 
   // Trader VAT only (13.5% / 23% on their service charge — excludes platform fee VAT)
   const traderVatAmount = invoice ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
   const totalAmount = invoice ? money(invoice.totalAmount) : breakdown.totalAmount;
 
-  // Net payout = what Brisk transfers to the trader (Base - Offer + Materials + Site Visit + Trader VAT - Platform Fee Gross)
+  // Net payout = Trader Net + Trader VAT (BRISK charges 0% commission; platform fee is paid by customer)
   const platformFeeGross = round2(platformFee + platformFeeVat);
   const netPayout = round2(
-    baseRate -
-      offerDiscount +
+    Math.max(0, baseRate - traderOfferDiscount) +
       materialCost +
       breakdown.siteVisitFee +
-      traderVatAmount -
-      platformFeeGross
+      traderVatAmount
   );
 
   return {
@@ -2080,14 +2078,14 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
     platformFee,
     platformFeeVat,
     platformFeeGross,
-    offerApplied: offerDiscount > 0 ? -offerDiscount : 0,
+    offerApplied: traderOfferDiscount > 0 ? -traderOfferDiscount : 0,
     siteVisitFee: breakdown.siteVisitFee,
     vatRate,
     vatPercentage: vatRate,
     // Trader-facing VAT is only the trader's own VAT (not platform fee VAT)
     vatAmount: traderVatAmount,
     totalAmount,
-    // Net amount Brisk will transfer to the trader after deducting platform fee
+    // Net amount Brisk will transfer to the trader (Trader Net + Trader VAT)
     netPayout,
   };
 };
@@ -2139,10 +2137,6 @@ const buildPaymentSummaryDetails = (
       })
     );
   }
-  // Show Brisk Platform Fee as a deduction — clarifies what Brisk takes vs what trader earns
-  if (summary.platformFee > 0) {
-    rows.push(line('Brisk Platform Fee', -summary.platformFeeGross));
-  }
   return rows;
 };
 
@@ -2184,14 +2178,6 @@ const buildOutcomePaymentSummaryList = (
     list.push({
       label: 'Site Visit Fee',
       amount: format(summary.siteVisitFee),
-    });
-  }
-
-  const platformFeeDeduction = summary.platformFeeGross > 0 ? summary.platformFeeGross : summary.platformFee;
-  if (platformFeeDeduction > 0) {
-    list.push({
-      label: 'Platform Fee',
-      amount: `-${format(platformFeeDeduction)}`,
     });
   }
 
