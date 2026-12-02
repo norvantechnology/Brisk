@@ -8,6 +8,7 @@ import {
   OfferClaimStatus,
   PaymentStatus,
   Prisma,
+  QuoteStatus,
   RefundStatus,
   TraderPaymentRequestStatus,
   TraderPaymentRequestType,
@@ -98,6 +99,7 @@ const invoiceJobInclude = {
   },
   claim: { select: { id: true, status: true } },
   photos: { take: 1, orderBy: { createdAt: 'asc' as const } },
+  quotes: { where: { status: QuoteStatus.ACCEPTED }, select: { id: true }, take: 1 },
 } satisfies Prisma.JobInclude;
 
 const invoiceTraderSelect = {
@@ -215,6 +217,7 @@ const serializeInvoiceBreakdown = (
 const buildLineItems = (
   invoice: {
     serviceCharge: Prisma.Decimal;
+    siteVisitFee?: Prisma.Decimal | null;
     traderOfferDiscount: Prisma.Decimal;
     promoDiscount: Prisma.Decimal;
     platformFee: Prisma.Decimal;
@@ -232,6 +235,13 @@ const buildLineItems = (
       type: 'charge',
     },
   ];
+  if (purpose === 'SERVICE' && invoice.siteVisitFee != null && money(invoice.siteVisitFee) > 0) {
+    items.push({
+      key: 'siteVisitFee',
+      amount: money(invoice.siteVisitFee),
+      type: 'charge',
+    });
+  }
   if (money(invoice.traderOfferDiscount) > 0) {
     items.push({
       key: 'traderOfferDiscount',
@@ -272,13 +282,28 @@ const buildLineItems = (
   return items;
 };
 
-const resolveInvoicePurpose = (job: {
-  quoteType?: JobQuoteType | null;
-  siteVisitRequested?: boolean;
-}): 'SERVICE' | 'SITE_VISIT_FEE' =>
-  job.quoteType === JobQuoteType.ONSITE || job.siteVisitRequested
+const resolveInvoicePurpose = (
+  job: {
+    quoteType?: JobQuoteType | null;
+    siteVisitRequested?: boolean;
+    quotes?: Array<{ id: string }>;
+  },
+  invoice?: {
+    siteVisitFee?: Prisma.Decimal | null;
+    materialsTotal?: Prisma.Decimal | null;
+  } | null
+): 'SERVICE' | 'SITE_VISIT_FEE' => {
+  if (
+    (job.quotes && job.quotes.length > 0) ||
+    (invoice?.siteVisitFee != null && money(invoice.siteVisitFee) > 0) ||
+    (invoice?.materialsTotal != null && money(invoice.materialsTotal) > 0)
+  ) {
+    return 'SERVICE';
+  }
+  return job.quoteType === JobQuoteType.ONSITE || job.siteVisitRequested
     ? 'SITE_VISIT_FEE'
     : 'SERVICE';
+};
 
 /** Payment-request invoices: a trader site-visit fee request bills the visit, every other request the service. */
 const invoicePurposeOf = (invoice: InvoiceWithRelations): 'SERVICE' | 'SITE_VISIT_FEE' =>
@@ -286,7 +311,7 @@ const invoicePurposeOf = (invoice: InvoiceWithRelations): 'SERVICE' | 'SITE_VISI
     ? invoice.paymentRequest.type === TraderPaymentRequestType.SITE_VISIT_FEE
       ? 'SITE_VISIT_FEE'
       : 'SERVICE'
-    : resolveInvoicePurpose(invoiceContext(invoice).job);
+    : resolveInvoicePurpose(invoiceContext(invoice).job, invoice);
 
 const invoiceLineItems = (invoice: InvoiceWithRelations, purpose: 'SERVICE' | 'SITE_VISIT_FEE') => {
   const request = invoice.paymentRequest;
@@ -697,7 +722,7 @@ const ensureInvoiceTotalsConsistent = async (invoice: InvoiceWithRelations) => {
   if (invoice.status !== InvoiceStatus.UNPAID || invoice.paymentRequestId) return invoice;
 
   const { trader, job } = invoiceContext(invoice);
-  const purpose = resolveInvoicePurpose(job);
+  const purpose = resolveInvoicePurpose(job, invoice);
   const pricingRule = await resolvePricingRuleForJob({
     subcategoryId: (job as any)?.subcategory?.id ?? (job as any)?.subcategoryId,
     categoryId: (job as any)?.category?.id ?? (job as any)?.categoryId,
@@ -764,7 +789,13 @@ export const clearInvoicePromoIfApplied = async (invoiceId: string) => {
     include: {
       booking: {
         include: {
-          job: { select: { quoteType: true, siteVisitRequested: true } },
+          job: {
+            select: {
+              quoteType: true,
+              siteVisitRequested: true,
+              quotes: { where: { status: QuoteStatus.ACCEPTED }, select: { id: true }, take: 1 },
+            },
+          },
           trader: { select: { isVatRegistered: true } },
         },
       },
@@ -773,7 +804,7 @@ export const clearInvoicePromoIfApplied = async (invoiceId: string) => {
   if (!invoice?.booking || invoice.status !== InvoiceStatus.UNPAID) return;
   if (money(invoice.promoDiscount) <= 0 && !invoice.appliedPromoCode) return;
 
-  const purpose = resolveInvoicePurpose(invoice.booking.job);
+  const purpose = resolveInvoicePurpose(invoice.booking.job, invoice);
   const trader = invoice.booking.trader;
   const pricingRule = await resolvePricingRuleForJob({
     subcategoryId: (invoice.booking.job as any)?.subcategory?.id ?? (invoice.booking.job as any)?.subcategoryId,
@@ -862,7 +893,7 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
   // Must preserve SITE_VISIT_FEE (platformFee = 0). Omitting purpose defaulted to SERVICE
   // and added 10% fee, cancelling the promo (e.g. €30 − €3 + €3 = €30).
   const { trader, job } = invoiceContext(invoice);
-  const purpose = resolveInvoicePurpose(job);
+  const purpose = resolveInvoicePurpose(job, invoice);
   const pricingRule = await resolvePricingRuleForJob({
     subcategoryId: (job as any)?.subcategory?.id ?? (job as any)?.subcategoryId,
     categoryId: (job as any)?.category?.id ?? (job as any)?.categoryId,
@@ -1713,6 +1744,7 @@ export const getBooking = async (userId: string, bookingId: string) => {
             },
           },
           address: true,
+          quotes: { where: { status: QuoteStatus.ACCEPTED }, select: { id: true }, take: 1 },
         },
       },
       trader: {
@@ -1803,8 +1835,14 @@ export const getBooking = async (userId: string, bookingId: string) => {
           invoiceNumber: booking.invoice.invoiceNumber,
           orderId: booking.invoice.invoiceNumber || booking.bookingRef,
           status: booking.invoice.status,
-          ...serializeInvoiceBreakdown(booking.invoice, resolveInvoicePurpose(booking.job)),
-          lineItems: buildLineItems(booking.invoice, resolveInvoicePurpose(booking.job)),
+          ...serializeInvoiceBreakdown(
+            booking.invoice,
+            resolveInvoicePurpose(booking.job, booking.invoice)
+          ),
+          lineItems: buildLineItems(
+            booking.invoice,
+            resolveInvoicePurpose(booking.job, booking.invoice)
+          ),
         }
       : null,
     payment: latestPayment
