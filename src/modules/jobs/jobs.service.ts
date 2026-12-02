@@ -117,9 +117,9 @@ export const resolveJobType = (job: {
 }) => {
   const isSiteVisit = Boolean(
     job.quoteType === JobQuoteType.ONSITE ||
-      job.siteVisitRequested === true ||
-      (job.siteVisitFee != null && Number(job.siteVisitFee) > 0) ||
-      (Array.isArray(job.siteVisitRequests) && job.siteVisitRequests.length > 0)
+    job.siteVisitRequested === true ||
+    (job.siteVisitFee != null && Number(job.siteVisitFee) > 0) ||
+    (Array.isArray(job.siteVisitRequests) && job.siteVisitRequests.length > 0)
   );
 
   return {
@@ -546,15 +546,15 @@ const serializeSiteVisitProposal = (v: SiteVisitRequestRow) => {
     traderName,
     trader: v.trader
       ? {
-          id: v.trader.id,
-          name: traderName,
-          profilePhotoUrl:
-            v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
-          avgRating: Number(v.trader.avgRating ?? 0),
-          reviewsCount: v.trader._count.ratingsReceived,
-          isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
-          topRated: v.trader.topRated,
-        }
+        id: v.trader.id,
+        name: traderName,
+        profilePhotoUrl:
+          v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
+        avgRating: Number(v.trader.avgRating ?? 0),
+        reviewsCount: v.trader._count.ratingsReceived,
+        isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
+        topRated: v.trader.topRated,
+      }
       : null,
     status: v.status,
     isRescheduled: v.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
@@ -589,15 +589,15 @@ const serializeCustomerSiteVisitTrader = (v: SiteVisitRequestRow) => {
     requestId: v.id,
     trader: v.trader
       ? {
-          id: v.trader.id,
-          name: traderName,
-          profilePhotoUrl:
-            v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
-          avgRating: Number(v.trader.avgRating ?? 0),
-          reviewsCount: v.trader._count.ratingsReceived,
-          isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
-          topRated: v.trader.topRated,
-        }
+        id: v.trader.id,
+        name: traderName,
+        profilePhotoUrl:
+          v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
+        avgRating: Number(v.trader.avgRating ?? 0),
+        reviewsCount: v.trader._count.ratingsReceived,
+        isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
+        topRated: v.trader.topRated,
+      }
       : null,
     status: v.status,
     isRescheduled: v.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
@@ -625,10 +625,10 @@ const serializeJob = (
       : 'PAYMENT_DETAILS';
 
   return {
-  id: job.id,
+    id: job.id,
     jobRef: str(job.jobRef),
-  customerId: job.customerId,
-  categoryId: job.categoryId,
+    customerId: job.customerId,
+    categoryId: job.categoryId,
     subcategoryId: str(job.subcategoryId),
     offerId: str(job.offerId),
     appliedTraderOfferId: str(job.offerId),
@@ -654,7 +654,7 @@ const serializeJob = (
     siteVisitRequested: job.siteVisitRequested,
     siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : 0,
     ...resolveJobType(job),
-  status: job.status,
+    status: job.status,
     statusBadge: customerStatusBadgeFor(
       job.status,
       job.booking?.status ?? null,
@@ -673,174 +673,174 @@ const serializeJob = (
       createdAt: q.createdAt,
       trader: q.trader
         ? {
-            id: q.trader.id,
-            displayName: q.trader.businessName || q.trader.user?.fullName || 'Trader',
-            fullName: q.trader.user?.fullName || 'Trader',
-            profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
-            avgRating: Number(q.trader.avgRating ?? 0),
-          }
+          id: q.trader.id,
+          displayName: q.trader.businessName || q.trader.user?.fullName || 'Trader',
+          fullName: q.trader.user?.fullName || 'Trader',
+          profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
+          avgRating: Number(q.trader.avgRating ?? 0),
+        }
         : null,
     })),
     scheduledDate: job.scheduledDate ? job.scheduledDate.toISOString() : '',
     qaFormAnswers: job.qaFormAnswers ?? {},
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
-  createdAt: job.createdAt,
-  updatedAt: job.updatedAt,
-  photos: job.photos.map((p) => ({ id: p.id, photoUrl: p.photoUrl, createdAt: p.createdAt })),
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    photos: job.photos.map((p) => ({ id: p.id, photoUrl: p.photoUrl, createdAt: p.createdAt })),
     coverPhotoUrl: str(job.photos[0]?.photoUrl),
     category: job.category ?? { id: '', name: '' },
     subcategory: job.subcategory
       ? {
-          id: job.subcategory.id,
-          name: job.subcategory.name,
-          siteVisitEnabled: job.subcategory.siteVisitEnabled,
-          siteVisitFee:
-            job.subcategory.siteVisitFee != null
-              ? money(job.subcategory.siteVisitFee)
-              : 0,
-          priceEnabled: job.subcategory.priceEnabled,
-          priceEnteredBy: job.subcategory.priceEnteredBy,
-          qaFormSchema: job.subcategory.qaFormSchema ?? [],
-        }
+        id: job.subcategory.id,
+        name: job.subcategory.name,
+        siteVisitEnabled: job.subcategory.siteVisitEnabled,
+        siteVisitFee:
+          job.subcategory.siteVisitFee != null
+            ? money(job.subcategory.siteVisitFee)
+            : 0,
+        priceEnabled: job.subcategory.priceEnabled,
+        priceEnteredBy: job.subcategory.priceEnteredBy,
+        qaFormSchema: job.subcategory.qaFormSchema ?? [],
+      }
       : {
-          id: '',
-          name: '',
-          siteVisitEnabled: false,
-          siteVisitFee: 0,
-          priceEnabled: true,
-          priceEnteredBy: 'CUSTOMER',
-          qaFormSchema: [],
-        },
+        id: '',
+        name: '',
+        siteVisitEnabled: false,
+        siteVisitFee: 0,
+        priceEnabled: true,
+        priceEnteredBy: 'CUSTOMER',
+        qaFormSchema: [],
+      },
     offerApplied,
     formConfig: buildJobFormConfig({
       offerApplied,
-  subcategory: job.subcategory,
+      subcategory: job.subcategory,
       entryPoint: offerApplied ? 'OFFER' : 'DIRECT',
       currencyCode: job.offer?.currencyCode,
       offerBanner: job.offer
         ? buildOfferAppliedBanner({
-            discountType: job.offer.discountType,
-            discountValue: money(job.offer.discountValue),
-            discountLabel: job.offer.discountLabel,
-            currencyCode: job.offer.currencyCode,
-          })
+          discountType: job.offer.discountType,
+          discountValue: money(job.offer.discountValue),
+          discountLabel: job.offer.discountLabel,
+          currencyCode: job.offer.currencyCode,
+        })
         : null,
     }),
-  offer: job.offer
+    offer: job.offer
       ? (() => {
-          const banner = buildOfferAppliedBanner({
-        discountType: job.offer.discountType,
-        discountValue: money(job.offer.discountValue),
-        discountLabel: job.offer.discountLabel,
-        currencyCode: job.offer.currencyCode,
-          });
-          return {
-            id: job.offer.id,
-            offerCode: str(job.offer.offerCode),
-            title: str(job.offer.title),
-            discountType: job.offer.discountType,
-            discountValue: money(job.offer.discountValue),
-            discountLabel: str(job.offer.discountLabel),
-            currencyCode: str(job.offer.currencyCode) || 'EUR',
-        offerType: job.offer.offerType,
-            traderId: str(job.offer.traderId),
-            bannerImageUrl: str(job.offer.bannerImageUrl),
-            bannerTitle: banner.title,
-            bannerSubtitle: banner.discountLabel,
-            bannerMessage: banner.message,
-            offerBanner: banner,
-          };
-        })()
+        const banner = buildOfferAppliedBanner({
+          discountType: job.offer.discountType,
+          discountValue: money(job.offer.discountValue),
+          discountLabel: job.offer.discountLabel,
+          currencyCode: job.offer.currencyCode,
+        });
+        return {
+          id: job.offer.id,
+          offerCode: str(job.offer.offerCode),
+          title: str(job.offer.title),
+          discountType: job.offer.discountType,
+          discountValue: money(job.offer.discountValue),
+          discountLabel: str(job.offer.discountLabel),
+          currencyCode: str(job.offer.currencyCode) || 'EUR',
+          offerType: job.offer.offerType,
+          traderId: str(job.offer.traderId),
+          bannerImageUrl: str(job.offer.bannerImageUrl),
+          bannerTitle: banner.title,
+          bannerSubtitle: banner.discountLabel,
+          bannerMessage: banner.message,
+          offerBanner: banner,
+        };
+      })()
       : {
-          id: '',
-          offerCode: '',
-          title: '',
-          discountType: '',
-          discountValue: 0,
-          discountLabel: '',
-          currencyCode: 'EUR',
-          offerType: '',
-          traderId: '',
-          bannerImageUrl: '',
-          bannerTitle: '',
-          bannerSubtitle: '',
-          bannerMessage: '',
-          offerBanner: { title: '', message: '', discountLabel: '' },
-        },
-  address: job.address
-    ? {
+        id: '',
+        offerCode: '',
+        title: '',
+        discountType: '',
+        discountValue: 0,
+        discountLabel: '',
+        currencyCode: 'EUR',
+        offerType: '',
+        traderId: '',
+        bannerImageUrl: '',
+        bannerTitle: '',
+        bannerSubtitle: '',
+        bannerMessage: '',
+        offerBanner: { title: '', message: '', discountLabel: '' },
+      },
+    address: job.address
+      ? {
         id: job.address.id,
-          label: str(job.address.label ?? job.address.addressType),
-          addressType: str(job.address.addressType),
-          houseNumber: str(job.address.houseNumber),
-          addressLine1: str(job.address.addressLine1),
-          addressLine2: str(job.address.addressLine2),
-          city: str(job.address.city),
-          county: str(job.address.county),
-          eircode: str(job.address.eircode),
-          country: str(job.address.country),
-          latitude: job.address.latitude ?? 0,
-          longitude: job.address.longitude ?? 0,
+        label: str(job.address.label ?? job.address.addressType),
+        addressType: str(job.address.addressType),
+        houseNumber: str(job.address.houseNumber),
+        addressLine1: str(job.address.addressLine1),
+        addressLine2: str(job.address.addressLine2),
+        city: str(job.address.city),
+        county: str(job.address.county),
+        eircode: str(job.address.eircode),
+        country: str(job.address.country),
+        latitude: job.address.latitude ?? 0,
+        longitude: job.address.longitude ?? 0,
         isDefault: job.address.isDefault,
       }
       : {
-          id: '',
-          label: '',
-          addressType: '',
-          houseNumber: '',
-          addressLine1: '',
-          addressLine2: '',
-          city: '',
-          county: '',
-          eircode: '',
-          country: '',
-          latitude: 0,
-          longitude: 0,
-          isDefault: false,
-        },
-  trader: job.trader
-    ? {
+        id: '',
+        label: '',
+        addressType: '',
+        houseNumber: '',
+        addressLine1: '',
+        addressLine2: '',
+        city: '',
+        county: '',
+        eircode: '',
+        country: '',
+        latitude: 0,
+        longitude: 0,
+        isDefault: false,
+      },
+    trader: job.trader
+      ? {
         id: job.trader.id,
-          businessName: str(job.trader.businessName),
-          fullName: str(job.trader.user?.fullName),
-          displayName: str(traderDisplayName),
-          traderType: str(job.trader.traderType),
-          avgRating: Number(job.trader.avgRating),
-          topRated: job.trader.topRated,
-          yearsExperience: job.trader.yearsExperience ?? 0,
-          experienceLabel:
-            (job.trader.yearsExperience ?? 0) > 0
-              ? `${job.trader.yearsExperience}+ Yrs`
-              : '',
-          city: str(job.trader.city),
-          country: str(job.trader.country),
-          location:
-            [job.trader.city, job.trader.country].filter(Boolean).join(', ') || '',
-          profilePhotoUrl: str(
-            job.trader.profilePhotoUrl ?? job.trader.user?.profilePhotoUrl
-          ),
-        }
+        businessName: str(job.trader.businessName),
+        fullName: str(job.trader.user?.fullName),
+        displayName: str(traderDisplayName),
+        traderType: str(job.trader.traderType),
+        avgRating: Number(job.trader.avgRating),
+        topRated: job.trader.topRated,
+        yearsExperience: job.trader.yearsExperience ?? 0,
+        experienceLabel:
+          (job.trader.yearsExperience ?? 0) > 0
+            ? `${job.trader.yearsExperience}+ Yrs`
+            : '',
+        city: str(job.trader.city),
+        country: str(job.trader.country),
+        location:
+          [job.trader.city, job.trader.country].filter(Boolean).join(', ') || '',
+        profilePhotoUrl: str(
+          job.trader.profilePhotoUrl ?? job.trader.user?.profilePhotoUrl
+        ),
+      }
       : {
-          id: '',
-          businessName: '',
-          fullName: '',
-          displayName: '',
-          traderType: '',
-          avgRating: 0,
-          topRated: false,
-          yearsExperience: 0,
-          experienceLabel: '',
-          city: '',
-          country: '',
-          location: '',
-          profilePhotoUrl: '',
-        },
+        id: '',
+        businessName: '',
+        fullName: '',
+        displayName: '',
+        traderType: '',
+        avgRating: 0,
+        topRated: false,
+        yearsExperience: 0,
+        experienceLabel: '',
+        city: '',
+        country: '',
+        location: '',
+        profilePhotoUrl: '',
+      },
     claim: job.claim
       ? {
-          id: job.claim.id,
-          status: job.claim.status,
-          claimedAt: job.claim.claimedAt ? job.claim.claimedAt.toISOString() : '',
-        }
+        id: job.claim.id,
+        status: job.claim.status,
+        claimedAt: job.claim.claimedAt ? job.claim.claimedAt.toISOString() : '',
+      }
       : { id: '', status: '', claimedAt: '' },
     /**
      * Trader site-visit proposals for this job (bottom sheet).
@@ -852,34 +852,34 @@ const serializeJob = (
     maxSiteVisitApplicants: MAX_SITE_VISIT_APPLICANTS,
     bookingId: str(job.booking?.id),
     invoiceId: str(job.booking?.invoice?.id),
-  booking: job.booking
-    ? {
+    booking: job.booking
+      ? {
         id: job.booking.id,
-          bookingRef: str(job.booking.bookingRef),
+        bookingRef: str(job.booking.bookingRef),
         status: job.booking.status,
-          scheduledDate: job.booking.scheduledDate
-            ? job.booking.scheduledDate.toISOString()
-            : '',
+        scheduledDate: job.booking.scheduledDate
+          ? job.booking.scheduledDate.toISOString()
+          : '',
         invoice: job.booking.invoice
           ? {
-              id: job.booking.invoice.id,
-              invoiceNumber: str(job.booking.invoice.invoiceNumber),
-              status: job.booking.invoice.status,
-              totalAmount: money(job.booking.invoice.totalAmount),
-              paymentMethod: paymentDetails.paymentMethod,
-              paymentMethodLabel: paymentDetails.paymentMethodLabel,
-              isKlarna: paymentDetails.isKlarna,
-              payments: paymentDetails.payments,
-            }
+            id: job.booking.invoice.id,
+            invoiceNumber: str(job.booking.invoice.invoiceNumber),
+            status: job.booking.invoice.status,
+            totalAmount: money(job.booking.invoice.totalAmount),
+            paymentMethod: paymentDetails.paymentMethod,
+            paymentMethodLabel: paymentDetails.paymentMethodLabel,
+            isKlarna: paymentDetails.isKlarna,
+            payments: paymentDetails.payments,
+          }
           : { id: '', invoiceNumber: '', status: '', totalAmount: 0, paymentMethod: null, paymentMethodLabel: null, isKlarna: false, payments: [] },
-        }
+      }
       : {
-          id: '',
-          bookingRef: '',
-          status: '',
-          scheduledDate: '',
-          invoice: { id: '', invoiceNumber: '', status: '', totalAmount: 0 },
-        },
+        id: '',
+        bookingRef: '',
+        status: '',
+        scheduledDate: '',
+        invoice: { id: '', invoiceNumber: '', status: '', totalAmount: 0 },
+      },
     paymentMethod: paymentDetails.paymentMethod,
     paymentMethodLabel: paymentDetails.paymentMethodLabel,
     isKlarna: paymentDetails.isKlarna,
@@ -895,8 +895,8 @@ const serializeJob = (
       bookingId: str(job.booking?.id),
       nextAfterLocation:
         offerApplied ||
-        job.quoteType === JobQuoteType.ONSITE ||
-        job.siteVisitRequested
+          job.quoteType === JobQuoteType.ONSITE ||
+          job.siteVisitRequested
           ? 'SITE_VISIT_PAY_FEE'
           : 'WAITING_FOR_QUOTES',
       paymentScreen: payScreen,
@@ -958,11 +958,11 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
     // Soft-link offerId only. Claim is created as USED on Payment Successful — not here.
     // Ignore client claimId for trader flow (no separate claim API).
     const existingClaim = await prisma.offerClaim.findUnique({
-        where: { offerId_userId: { offerId, userId: customerId } },
-      });
+      where: { offerId_userId: { offerId, userId: customerId } },
+    });
     if (existingClaim?.status === OfferClaimStatus.USED) {
       throw new ConflictError('You have already used this offer.');
-      }
+    }
     claimId = null;
   }
 
@@ -1004,12 +1004,12 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
     offerApplied,
     subcategory: subcategoryFlags
       ? {
-          ...subcategoryFlags,
-          siteVisitFee:
-            subcategoryFlags.siteVisitFee != null
-              ? money(subcategoryFlags.siteVisitFee)
-              : null,
-        }
+        ...subcategoryFlags,
+        siteVisitFee:
+          subcategoryFlags.siteVisitFee != null
+            ? money(subcategoryFlags.siteVisitFee)
+            : null,
+      }
       : null,
     entryPoint: offerApplied ? 'OFFER' : 'DIRECT',
   });
@@ -1041,20 +1041,20 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
   }
 
   const siteVisitFee = siteVisitRequested
-      ? resolveSiteVisitFee(
-          subcategoryFlags
-            ? {
-                siteVisitEnabled: subcategoryFlags.siteVisitEnabled,
-                siteVisitFee:
-                  subcategoryFlags.siteVisitFee != null
-                    ? money(subcategoryFlags.siteVisitFee)
-                    : null,
-                priceEnabled: subcategoryFlags.priceEnabled,
-                priceEnteredBy: subcategoryFlags.priceEnteredBy,
-              }
-            : { siteVisitEnabled: true, priceEnabled: true, priceEnteredBy: 'CUSTOMER' }
-        )
-      : null;
+    ? resolveSiteVisitFee(
+      subcategoryFlags
+        ? {
+          siteVisitEnabled: subcategoryFlags.siteVisitEnabled,
+          siteVisitFee:
+            subcategoryFlags.siteVisitFee != null
+              ? money(subcategoryFlags.siteVisitFee)
+              : null,
+          priceEnabled: subcategoryFlags.priceEnabled,
+          priceEnteredBy: subcategoryFlags.priceEnteredBy,
+        }
+        : { siteVisitEnabled: true, priceEnabled: true, priceEnteredBy: 'CUSTOMER' }
+    )
+    : null;
 
   if (
     input.minBudget != null &&
@@ -1078,47 +1078,47 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
 
   const isSkipDelivery = Boolean(
     subcategoryFlags?.name &&
-      /skip(\s+hire|\s+delivery|\s+removal|\s+bin)?/i.test(subcategoryFlags.name)
+    /skip(\s+hire|\s+delivery|\s+removal|\s+bin)?/i.test(subcategoryFlags.name)
   );
   const resolvedTimeSlot = input.timeSlot || (isSkipDelivery ? 'ANYTIME' : undefined);
 
   const created = await prisma.$transaction(
     async (tx) => {
       const job = await tx.job.create({
-      data: {
-        jobRef,
-        customerId,
-        categoryId: input.categoryId,
+        data: {
+          jobRef,
+          customerId,
+          categoryId: input.categoryId,
           subcategoryId: input.subcategoryId ?? undefined,
-        offerId: offerId ?? undefined,
-        claimId: claimId ?? undefined,
-        traderId: traderId ?? undefined,
-        title,
-        description: input.description?.trim() || title || category.name || 'Job request',
-        scheduledDate: input.scheduledDate,
-        timeSlot: resolvedTimeSlot,
-        durationLabel: input.durationLabel,
-        phoneNumber: input.phoneNumber || input.additionalPhone || input.additionalPhoneNumber || input.additionalNumber || null,
-        additionalName: input.additionalName,
-        serviceCharge: input.serviceCharge,
+          offerId: offerId ?? undefined,
+          claimId: claimId ?? undefined,
+          traderId: traderId ?? undefined,
+          title,
+          description: input.description?.trim() || title || category.name || 'Job request',
+          scheduledDate: input.scheduledDate,
+          timeSlot: resolvedTimeSlot,
+          durationLabel: input.durationLabel,
+          phoneNumber: input.phoneNumber || input.additionalPhone || input.additionalPhoneNumber || input.additionalNumber || null,
+          additionalName: input.additionalName,
+          serviceCharge: input.serviceCharge,
           quoteType,
           minBudget: input.minBudget ?? undefined,
           maxBudget: input.maxBudget ?? undefined,
           siteVisitRequested,
           siteVisitFee: siteVisitFee ?? undefined,
           qaFormAnswers: qaFormAnswers as Prisma.InputJsonValue | undefined,
-        status: JobStatus.DRAFT,
-        photos: input.photoUrls?.length
-          ? {
+          status: JobStatus.DRAFT,
+          photos: input.photoUrls?.length
+            ? {
               create: input.photoUrls.map((photoUrl) => ({ photoUrl })),
             }
-          : undefined,
-      },
-    });
+            : undefined,
+        },
+      });
 
-    if (claimId) {
-      await tx.offerClaim.update({
-        where: { id: claimId },
+      if (claimId) {
+        await tx.offerClaim.update({
+          where: { id: claimId },
           data: { jobId: job.id },
         });
       }
@@ -1193,6 +1193,7 @@ export const toDisplayStatus = (status: string) => status.replace(/_/g, ' ');
 export const customerJobAmountSelect = {
   status: true,
   traderId: true,
+  siteVisitRequested: true,
   serviceCharge: true,
   minBudget: true,
   maxBudget: true,
@@ -1267,7 +1268,7 @@ export const resolveCustomerJobAmount = (
   );
   const charged = round2(
     (invoice && invoice.status !== InvoiceStatus.UNPAID ? money(invoice.totalAmount) : 0) +
-      paidRequests.reduce((s, p) => s + money(p.totalAmount), 0)
+    paidRequests.reduce((s, p) => s + money(p.totalAmount), 0)
   );
   const due = round2(
     job.paymentRequests
@@ -1318,8 +1319,8 @@ export const resolveCustomerJobAmount = (
     : invoice?.status === InvoiceStatus.UNPAID
       ? invoice.id
       : (job.paymentRequests.find(
-          (p) => p.status === 'SENT' && p.invoice?.status === InvoiceStatus.UNPAID
-        )?.invoice?.id ?? null);
+        (p) => p.status === 'SENT' && p.invoice?.status === InvoiceStatus.UNPAID
+      )?.invoice?.id ?? null);
 
   return {
     amount,
@@ -1449,11 +1450,11 @@ export const listMyJobsByTab = async (
         : isRescheduled
           ? 'Rescheduled'
           : customerStatusBadgeFor(
-              job.status,
-              job.booking?.status ?? null,
-              job.booking?.finishedAt ?? null,
-              { paymentRequested, hasPendingPartial }
-            );
+            job.status,
+            job.booking?.status ?? null,
+            job.booking?.finishedAt ?? null,
+            { paymentRequested, hasPendingPartial }
+          );
 
     const isDirectOpen = job.traderId != null && job.status === JobStatus.PUBLISHED;
     const hasQuotes =
@@ -1743,10 +1744,10 @@ const buildCustomerJobView = async (
     }),
     invoice
       ? prisma.payment.findFirst({
-          where: { invoiceId: invoice.id, status: 'COMPLETED' },
-          orderBy: { paidAt: 'desc' },
-          select: { id: true, cardBrand: true, cardLast4: true, paidAt: true },
-        })
+        where: { invoiceId: invoice.id, status: 'COMPLETED' },
+        orderBy: { paidAt: 'desc' },
+        select: { id: true, cardBrand: true, cardLast4: true, paidAt: true },
+      })
       : null,
     prisma.jobDispute.count({ where: { jobId, status: { in: ['OPEN', 'IN REVIEW'] } } }),
     prisma.quote.count({ where: { jobId } }),
@@ -1777,45 +1778,45 @@ const buildCustomerJobView = async (
 
   const fallbackPricingRule =
     !invoice &&
-    !hasPaymentRequests &&
-    (job.serviceCharge != null || (isSiteVisit && job.siteVisitFee != null))
+      !hasPaymentRequests &&
+      (job.serviceCharge != null || (isSiteVisit && job.siteVisitFee != null))
       ? await resolvePricingRuleForJob({
-          subcategoryId: job.subcategoryId,
-          categoryId: job.categoryId,
-        })
+        subcategoryId: job.subcategoryId,
+        categoryId: job.categoryId,
+      })
       : null;
 
   const invoiceData = invoice
     ? {
-        serviceCharge: money(invoice.serviceCharge),
-        siteVisitFee: 0,
-        platformFee: money(invoice.platformFee),
-        discount: round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount)),
-        tax: money(invoice.tax),
-        totalAmount: money(invoice.totalAmount),
-        isPaid: invoice.status === InvoiceStatus.PAID,
-      }
+      serviceCharge: money(invoice.serviceCharge),
+      siteVisitFee: 0,
+      platformFee: money(invoice.platformFee),
+      discount: round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount)),
+      tax: money(invoice.tax),
+      totalAmount: money(invoice.totalAmount),
+      isPaid: invoice.status === InvoiceStatus.PAID,
+    }
     : (!hasPaymentRequests && (job.serviceCharge != null || (isSiteVisit && job.siteVisitFee != null)))
       ? (() => {
-          const bd = computeInvoiceBreakdown({
-            serviceCharge: isSiteVisit ? money(job.siteVisitFee ?? 0) : money(job.serviceCharge ?? 0),
-            traderOfferDiscount: 0,
-            siteVisitFee: isSiteVisit ? money(job.siteVisitFee ?? 0) : 0,
-            isTraderVatRegistered: job.trader?.isVatRegistered ?? true,
-            purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
-            currencyCode: job.offer?.currencyCode || 'EUR',
-            pricingRule: fallbackPricingRule,
-          });
-          return {
-            serviceCharge: bd.serviceCharge,
-            siteVisitFee: bd.siteVisitFee,
-            platformFee: bd.platformFee,
-            discount: 0,
-            tax: bd.tax,
-            totalAmount: bd.totalAmount,
-            isPaid: false,
-          };
-        })()
+        const bd = computeInvoiceBreakdown({
+          serviceCharge: isSiteVisit ? money(job.siteVisitFee ?? 0) : money(job.serviceCharge ?? 0),
+          traderOfferDiscount: 0,
+          siteVisitFee: isSiteVisit ? money(job.siteVisitFee ?? 0) : 0,
+          isTraderVatRegistered: job.trader?.isVatRegistered ?? true,
+          purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
+          currencyCode: job.offer?.currencyCode || 'EUR',
+          pricingRule: fallbackPricingRule,
+        });
+        return {
+          serviceCharge: bd.serviceCharge,
+          siteVisitFee: bd.siteVisitFee,
+          platformFee: bd.platformFee,
+          discount: 0,
+          tax: bd.tax,
+          totalAmount: bd.totalAmount,
+          isPaid: false,
+        };
+      })()
       : null;
 
   const sum = (rows: typeof requests, pick: (r: (typeof requests)[number]) => Prisma.Decimal) =>
@@ -1823,9 +1824,9 @@ const buildCustomerJobView = async (
 
   const isQuotedServiceInvoice = Boolean(
     invoice &&
-      (money(invoice.platformFee) > 0 ||
-        money(invoice.siteVisitFee) > 0 ||
-        (job as any).quotes?.some((q: { status: string }) => q.status === 'ACCEPTED'))
+    (money(invoice.platformFee) > 0 ||
+      money(invoice.siteVisitFee) > 0 ||
+      (job as any).quotes?.some((q: { status: string }) => q.status === 'ACCEPTED'))
   );
 
   const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
@@ -1839,13 +1840,13 @@ const buildCustomerJobView = async (
       requests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
       (r) => r.siteVisitFee
     ) +
-      (invoice && money(invoice.siteVisitFee) > 0
-        ? money(invoice.siteVisitFee)
-        : upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
-          ? money(upfrontInvoice.serviceCharge)
-          : !invoice && isSiteVisit && invoiceData
-            ? invoiceData.siteVisitFee
-            : 0)
+    (invoice && money(invoice.siteVisitFee) > 0
+      ? money(invoice.siteVisitFee)
+      : upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
+        ? money(upfrontInvoice.serviceCharge)
+        : !invoice && isSiteVisit && invoiceData
+          ? invoiceData.siteVisitFee
+          : 0)
   );
 
   const serviceFee = hasPaymentRequests
@@ -1865,9 +1866,9 @@ const buildCustomerJobView = async (
   // Platform Fee is flat €10.00 (+VAT) per job — deduplicate across requests and booking invoice
   const processingFee = (hasPaymentRequests || invoice)
     ? Math.max(
-        invoice ? money(invoice.platformFee) : 0,
-        ...requests.map((r) => money(r.platformFee))
-      )
+      invoice ? money(invoice.platformFee) : 0,
+      ...requests.map((r) => money(r.platformFee))
+    )
     : (invoiceData ? invoiceData.platformFee : 0);
 
   const discount = invoice
@@ -1876,11 +1877,11 @@ const buildCustomerJobView = async (
 
   const vatAmount = hasPaymentRequests
     ? (isUpfrontFullCovered
-        ? round2(
-            money(upfrontInvoice?.tax) +
-              sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
-          )
-        : round2(sum(requests, (r) => r.vatAmount) + (upfrontInvoice ? money(upfrontInvoice.tax) : 0)))
+      ? round2(
+        money(upfrontInvoice?.tax) +
+        sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
+      )
+      : round2(sum(requests, (r) => r.vatAmount) + (upfrontInvoice ? money(upfrontInvoice.tax) : 0)))
     : round2(invoice ? money(invoice.tax) : (invoiceData ? invoiceData.tax : 0));
 
   const paidRequests = requests.filter((r) => r.status === 'PAID');
@@ -1888,17 +1889,17 @@ const buildCustomerJobView = async (
 
   const totalPaid = round2(
     (upfrontInvoice ? money(upfrontInvoice.totalAmount) : (invoice && invoice.status === InvoiceStatus.PAID && !hasPaymentRequests ? money(invoice.totalAmount) : 0)) +
-      sum(
-        paidRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
-        (r) => r.totalAmount
-      )
+    sum(
+      paidRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
+      (r) => r.totalAmount
+    )
   );
   const amountDue = round2(
     (unpaidInvoice ? money(unpaidInvoice.totalAmount) : (invoice && invoice.status === InvoiceStatus.UNPAID && !hasPaymentRequests ? money(invoice.totalAmount) : 0)) +
-      sum(
-        sentRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
-        (r) => r.totalAmount
-      )
+    sum(
+      sentRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
+      (r) => r.totalAmount
+    )
   );
   const vatBase = serviceFee + materialsTotal + processingFee - discount;
   const vatPercentage = vatBase > 0 ? round2((vatAmount / vatBase) * 100) : 0;
@@ -1944,28 +1945,28 @@ const buildCustomerJobView = async (
   const upfrontPaidPayments =
     upfrontInvoice && upfrontInvoice.payments
       ? upfrontInvoice.payments
-          .filter((p) => p.status === 'COMPLETED' || p.paidAt != null)
-          .map((p) => {
-            const amt = money(p.amount);
-            const paidDate = p.paidAt ?? p.createdAt;
-            return {
-              id: p.id,
-              transactionId: p.transactionRef || `TXN-${p.id.replace(/-/g, '').slice(-6).toUpperCase()}`,
-              type: 'UPFRONT',
-              title: isSiteVisit ? 'Site Visit Fee' : 'Booking Deposit',
-              description: isSiteVisit ? 'Upfront site visit confirmation fee' : 'Initial booking payment',
-              amount: amt,
-              currencyCode: p.currencyCode || currencyCode,
-              currencySymbol,
-              formattedAmount: `${currencySymbol}${amt.toFixed(2)}`,
-              status: 'CONFIRMED',
-              paidAt: paidDate,
-              confirmedAt: paidDate,
-              confirmedDateLabel: paidDate ? `Confirmed on ${formatDisplayDay(paidDate)}` : null,
-              cardBrand: p.cardBrand,
-              cardLast4: p.cardLast4,
-            };
-          })
+        .filter((p) => p.status === 'COMPLETED' || p.paidAt != null)
+        .map((p) => {
+          const amt = money(p.amount);
+          const paidDate = p.paidAt ?? p.createdAt;
+          return {
+            id: p.id,
+            transactionId: p.transactionRef || `TXN-${p.id.replace(/-/g, '').slice(-6).toUpperCase()}`,
+            type: 'UPFRONT',
+            title: isSiteVisit ? 'Site Visit Fee' : 'Booking Deposit',
+            description: isSiteVisit ? 'Upfront site visit confirmation fee' : 'Initial booking payment',
+            amount: amt,
+            currencyCode: p.currencyCode || currencyCode,
+            currencySymbol,
+            formattedAmount: `${currencySymbol}${amt.toFixed(2)}`,
+            status: 'CONFIRMED',
+            paidAt: paidDate,
+            confirmedAt: paidDate,
+            confirmedDateLabel: paidDate ? `Confirmed on ${formatDisplayDay(paidDate)}` : null,
+            cardBrand: p.cardBrand,
+            cardLast4: p.cardLast4,
+          };
+        })
       : [];
 
   const requestConfirmedPayments = paidRequests.map((r) => {
@@ -2015,59 +2016,59 @@ const buildCustomerJobView = async (
   const paymentSummaryList = [
     ...(serviceFee > 0
       ? [
-          {
-            label:
-              isSiteVisit &&
+        {
+          label:
+            isSiteVisit &&
               !hasPaymentRequests &&
               !isQuotedServiceInvoice &&
               siteVisitFeePart === 0 &&
               processingFee === 0
-                ? 'Site Visit Fee'
-                : 'Service Fee',
-            amount: formatCur(serviceFee),
-          },
-        ]
+              ? 'Site Visit Fee'
+              : 'Service Fee',
+          amount: formatCur(serviceFee),
+        },
+      ]
       : []),
     ...(materialsTotal > 0
       ? [
-          {
-            label: 'Materials',
-            amount: formatCur(materialsTotal),
-          },
-        ]
+        {
+          label: 'Materials',
+          amount: formatCur(materialsTotal),
+        },
+      ]
       : []),
     ...(siteVisitFeePart > 0 &&
-    (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
+      (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
       ? [
-          {
-            label: 'Site Visit Fee',
-            amount: formatCur(siteVisitFeePart),
-          },
-        ]
+        {
+          label: 'Site Visit Fee',
+          amount: formatCur(siteVisitFeePart),
+        },
+      ]
       : []),
     ...(discount > 0
       ? [
-          {
-            label: 'Discount',
-            amount: formatCur(-discount),
-          },
-        ]
+        {
+          label: 'Discount',
+          amount: formatCur(-discount),
+        },
+      ]
       : []),
     ...(processingFee > 0
       ? [
-          {
-            label: 'Platform Fee',
-            amount: formatCur(processingFee),
-          },
-        ]
+        {
+          label: 'Platform Fee',
+          amount: formatCur(processingFee),
+        },
+      ]
       : []),
     ...(vatAmount > 0
       ? [
-          {
-            label: 'VAT',
-            amount: formatCur(vatAmount),
-          },
-        ]
+        {
+          label: 'VAT',
+          amount: formatCur(vatAmount),
+        },
+      ]
       : []),
   ];
 
@@ -2112,11 +2113,11 @@ const buildCustomerJobView = async (
     statusBadge: showPendingRating
       ? 'Pending Rating'
       : customerStatusBadgeFor(
-          job.status,
-          job.booking?.status ?? null,
-          job.booking?.finishedAt ?? null,
-          { paymentRequested, hasPendingPartial }
-        ),
+        job.status,
+        job.booking?.status ?? null,
+        job.booking?.finishedAt ?? null,
+        { paymentRequested, hasPendingPartial }
+      ),
     hasPendingPartial,
     isPartPayment: requests.some((r) => r.type === 'PARTIAL'),
     flowType: hasPendingPartial
@@ -2137,12 +2138,12 @@ const buildCustomerJobView = async (
       createdAt: q.createdAt,
       trader: q.trader
         ? {
-            id: q.trader.id,
-            displayName: q.trader.businessName || q.trader.user?.fullName,
-            fullName: q.trader.user?.fullName,
-            profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
-            avgRating: Number(q.trader.avgRating ?? 0),
-          }
+          id: q.trader.id,
+          displayName: q.trader.businessName || q.trader.user?.fullName,
+          fullName: q.trader.user?.fullName,
+          profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
+          avgRating: Number(q.trader.avgRating ?? 0),
+        }
         : null,
     })),
     completedAt: kind === 'COMPLETED' ? eventAt : null,
@@ -2167,23 +2168,23 @@ const buildCustomerJobView = async (
     },
     trader: job.trader
       ? {
-          id: job.trader.id,
-          name: traderName,
-          location: traderLocation || job.city || '',
-          avatar: job.trader.profilePhotoUrl || job.trader.user?.profilePhotoUrl || null,
-          rating: Number(job.trader.avgRating ?? 0),
-          reviewsCount: job.trader._count.ratingsReceived,
-          isVerified: job.trader.verificationStatus === 'VERIFIED',
-          conversationId: job.id,
-        }
+        id: job.trader.id,
+        name: traderName,
+        location: traderLocation || job.city || '',
+        avatar: job.trader.profilePhotoUrl || job.trader.user?.profilePhotoUrl || null,
+        rating: Number(job.trader.avgRating ?? 0),
+        reviewsCount: job.trader._count.ratingsReceived,
+        isVerified: job.trader.verificationStatus === 'VERIFIED',
+        conversationId: job.id,
+      }
       : null,
     review: review
       ? {
-          rating: review.stars,
-          tags: review.tags ?? [],
-          comment: review.review,
-          createdAt: review.createdAt,
-        }
+        rating: review.stars,
+        tags: review.tags ?? [],
+        comment: review.review,
+        createdAt: review.createdAt,
+      }
       : null,
     completionPhotos: proofPhotos.map((p) => p.photoUrl),
     totalAmount,
@@ -2263,14 +2264,14 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     mediaUrls: view.photos,
     provider: view.trader
       ? {
-          id: view.trader.id,
-          name: view.trader.name,
-          role: job.subcategory?.name || job.category?.name || null,
-          profilePhotoUrl: view.trader.avatar,
-          rating: view.trader.rating,
-          reviewsCount: view.trader.reviewsCount,
-          isVerified: view.trader.isVerified,
-        }
+        id: view.trader.id,
+        name: view.trader.name,
+        role: job.subcategory?.name || job.category?.name || null,
+        profilePhotoUrl: view.trader.avatar,
+        rating: view.trader.rating,
+        reviewsCount: view.trader.reviewsCount,
+        isVerified: view.trader.isVerified,
+      }
       : null,
     serviceAddress: {
       address: view.address.fullAddress,
@@ -2366,9 +2367,9 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
       : undefined;
   const nextSiteVisitRequested =
     input.siteVisitRequested !== undefined ||
-    (input as { siteVisit?: boolean }).siteVisit !== undefined ||
-    (input as { isSiteVisit?: boolean }).isSiteVisit !== undefined ||
-    siteVisitIntentOnUpdate
+      (input as { siteVisit?: boolean }).siteVisit !== undefined ||
+      (input as { isSiteVisit?: boolean }).isSiteVisit !== undefined ||
+      siteVisitIntentOnUpdate
       ? Boolean(siteVisitIntentOnUpdate || nextQuoteType === JobQuoteType.ONSITE)
       : undefined;
 
@@ -2396,12 +2397,12 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
           input.phoneNumber !== undefined
             ? input.phoneNumber
             : input.additionalPhone !== undefined
-            ? input.additionalPhone
-            : input.additionalPhoneNumber !== undefined
-            ? input.additionalPhoneNumber
-            : input.additionalNumber !== undefined
-            ? input.additionalNumber
-            : undefined,
+              ? input.additionalPhone
+              : input.additionalPhoneNumber !== undefined
+                ? input.additionalPhoneNumber
+                : input.additionalNumber !== undefined
+                  ? input.additionalNumber
+                  : undefined,
         additionalName: input.additionalName === undefined ? undefined : input.additionalName,
         serviceCharge: input.serviceCharge === undefined ? undefined : input.serviceCharge,
         quoteType: nextQuoteType,
@@ -2565,23 +2566,23 @@ const buildPublishSuccessPayload = async (
     job: serialized,
     booking: job.booking
       ? {
-          id: job.booking.id,
-          bookingRef: str(job.booking.bookingRef),
-          status: job.booking.status,
-          scheduledDate: job.booking.scheduledDate
-            ? job.booking.scheduledDate.toISOString()
-            : '',
-          traderId: '',
-          jobId: job.id,
-        }
+        id: job.booking.id,
+        bookingRef: str(job.booking.bookingRef),
+        status: job.booking.status,
+        scheduledDate: job.booking.scheduledDate
+          ? job.booking.scheduledDate.toISOString()
+          : '',
+        traderId: '',
+        jobId: job.id,
+      }
       : {
-          id: '',
-          bookingRef: '',
-          status: '',
-          scheduledDate: '',
-          traderId: '',
-          jobId: job.id,
-        },
+        id: '',
+        bookingRef: '',
+        status: '',
+        scheduledDate: '',
+        traderId: '',
+        jobId: job.id,
+      },
     /** Prefer these for Payment Details navigation */
     invoiceId,
     invoice: fullInvoice,
@@ -2678,24 +2679,24 @@ export const publishJob = async (
     existing.siteVisitFee != null
       ? money(existing.siteVisitFee)
       : resolveSiteVisitFee(
-          existing.subcategory
-            ? {
-                siteVisitEnabled: existing.subcategory.siteVisitEnabled,
-                siteVisitFee:
-                  existing.subcategory.siteVisitFee != null
-                    ? money(existing.subcategory.siteVisitFee)
-                    : null,
-                priceEnabled: existing.subcategory.priceEnabled,
-                priceEnteredBy: existing.subcategory.priceEnteredBy,
-              }
-            : null
-        );
+        existing.subcategory
+          ? {
+            siteVisitEnabled: existing.subcategory.siteVisitEnabled,
+            siteVisitFee:
+              existing.subcategory.siteVisitFee != null
+                ? money(existing.subcategory.siteVisitFee)
+                : null,
+            priceEnabled: existing.subcategory.priceEnabled,
+            priceEnteredBy: existing.subcategory.priceEnteredBy,
+          }
+          : null
+      );
 
   const serviceChargeRaw = isSiteVisit
     ? siteVisitFeeRaw
     : input.serviceCharge ??
-      (existing.serviceCharge != null ? money(existing.serviceCharge) : null) ??
-      (existing.maxBudget != null ? money(existing.maxBudget) : null);
+    (existing.serviceCharge != null ? money(existing.serviceCharge) : null) ??
+    (existing.maxBudget != null ? money(existing.maxBudget) : null);
 
   // Marketplace ONSITE (no trader) publishes open for Discover / site-visit requests.
   // Direct Trader ONSITE (offer / selected trader) still requires traderId.
@@ -2715,160 +2716,160 @@ export const publishJob = async (
 
   const result = await prisma.$transaction(
     async (tx) => {
-    // Pay path → PAYMENT_PENDING until Payment Successful.
-    // Direct hire or open marketplace → PUBLISHED (live).
-    const willCreateInvoice = Boolean(
-      traderId &&
+      // Pay path → PAYMENT_PENDING until Payment Successful.
+      // Direct hire or open marketplace → PUBLISHED (live).
+      const willCreateInvoice = Boolean(
+        traderId &&
         ((isSiteVisit && (siteVisitFeeRaw ?? 0) > 0) ||
           (existing.offerId && serviceChargeRaw != null))
-    );
-    const job = await tx.job.update({
-      where: { id: jobId },
-      data: {
-        status: willCreateInvoice ? JobStatus.PAYMENT_PENDING : JobStatus.PUBLISHED,
-        addressId: address.id,
-        addressLine: formatAddressLine(address),
-        city: address.city,
-        postcode: address.eircode,
-        latitude: address.latitude,
-        longitude: address.longitude,
-        ...(isSiteVisit
-          ? {
+      );
+      const job = await tx.job.update({
+        where: { id: jobId },
+        data: {
+          status: willCreateInvoice ? JobStatus.PAYMENT_PENDING : JobStatus.PUBLISHED,
+          addressId: address.id,
+          addressLine: formatAddressLine(address),
+          city: address.city,
+          postcode: address.eircode,
+          latitude: address.latitude,
+          longitude: address.longitude,
+          ...(isSiteVisit
+            ? {
               siteVisitFee: siteVisitFeeRaw,
               siteVisitRequested: true,
               serviceCharge: siteVisitFeeRaw,
             }
-          : serviceChargeRaw != null
-            ? { serviceCharge: serviceChargeRaw }
-            : {}),
-      },
-      include: jobInclude,
-    });
-
-    let booking = null;
-    let invoice = null;
-
-    // Soft-link offerId only. Do NOT claim here — claim → USED on payment confirm
-    // (or immediately below when this publish has no invoice / no pay step).
-    if (job.offerId) {
-      const existingClaim = await tx.offerClaim.findUnique({
-        where: { offerId_userId: { offerId: job.offerId, userId: customerId } },
+            : serviceChargeRaw != null
+              ? { serviceCharge: serviceChargeRaw }
+              : {}),
+        },
+        include: jobInclude,
       });
-      if (existingClaim?.status === OfferClaimStatus.USED) {
-        throw new ConflictError('You have already used this offer.');
+
+      let booking = null;
+      let invoice = null;
+
+      // Soft-link offerId only. Do NOT claim here — claim → USED on payment confirm
+      // (or immediately below when this publish has no invoice / no pay step).
+      if (job.offerId) {
+        const existingClaim = await tx.offerClaim.findUnique({
+          where: { offerId_userId: { offerId: job.offerId, userId: customerId } },
+        });
+        if (existingClaim?.status === OfferClaimStatus.USED) {
+          throw new ConflictError('You have already used this offer.');
+        }
       }
-    }
 
-    if (willCreateInvoice && traderId && serviceChargeRaw != null) {
-      const offer = job.offerId
-        ? await tx.offer.findUnique({ where: { id: job.offerId } })
-        : null;
+      if (willCreateInvoice && traderId && serviceChargeRaw != null) {
+        const offer = job.offerId
+          ? await tx.offer.findUnique({ where: { id: job.offerId } })
+          : null;
 
-      /**
-       * Site Visit Pay Fee: charge flat visit fee. Job offer (€5 etc.) applies to
-       * the eventual service — not this facilitation fee (matches Figma).
-       * FREE_SERVICE (free visit) still zeros the visit fee.
-       */
-      const traderOfferDiscount = isSiteVisit
-        ? offer?.discountType === DiscountType.FREE_SERVICE
-          ? serviceChargeRaw
-          : 0
-        : computeTraderOfferDiscount(
-        serviceChargeRaw,
-        offer?.discountType,
-        offer ? money(offer.discountValue) : 0
-      );
+        /**
+         * Site Visit Pay Fee: charge flat visit fee. Job offer (€5 etc.) applies to
+         * the eventual service — not this facilitation fee (matches Figma).
+         * FREE_SERVICE (free visit) still zeros the visit fee.
+         */
+        const traderOfferDiscount = isSiteVisit
+          ? offer?.discountType === DiscountType.FREE_SERVICE
+            ? serviceChargeRaw
+            : 0
+          : computeTraderOfferDiscount(
+            serviceChargeRaw,
+            offer?.discountType,
+            offer ? money(offer.discountValue) : 0
+          );
 
-      const pricingRule = await resolvePricingRuleForJob({
-        subcategoryId: job.subcategoryId,
-        categoryId: job.categoryId,
-      });
+        const pricingRule = await resolvePricingRuleForJob({
+          subcategoryId: job.subcategoryId,
+          categoryId: job.categoryId,
+        });
 
-      const breakdown = computeInvoiceBreakdown({
-        serviceCharge: serviceChargeRaw,
-        traderOfferDiscount,
-        promoDiscount: 0,
-        currencyCode: offer?.currencyCode ?? 'EUR',
-        purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
-        pricingRule,
-      });
+        const breakdown = computeInvoiceBreakdown({
+          serviceCharge: serviceChargeRaw,
+          traderOfferDiscount,
+          promoDiscount: 0,
+          currencyCode: offer?.currencyCode ?? 'EUR',
+          purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
+          pricingRule,
+        });
 
-      await tx.quote.create({
-        data: {
-          jobId: job.id,
-          traderId,
-          quotedAmount: breakdown.serviceCharge,
-          currencyCode: breakdown.currencyCode,
-          status: QuoteStatus.ACCEPTED,
-          notes: isSiteVisit
-            ? 'Site visit fee — auto-accepted on publish.'
-            : 'Direct Trader offer — auto-accepted on publish.',
-        },
-      });
+        await tx.quote.create({
+          data: {
+            jobId: job.id,
+            traderId,
+            quotedAmount: breakdown.serviceCharge,
+            currencyCode: breakdown.currencyCode,
+            status: QuoteStatus.ACCEPTED,
+            notes: isSiteVisit
+              ? 'Site visit fee — auto-accepted on publish.'
+              : 'Direct Trader offer — auto-accepted on publish.',
+          },
+        });
 
-      const scheduledDate = job.scheduledDate ?? new Date();
-      const createdBooking = await tx.booking.create({
-        data: {
-          bookingRef: generateBookingRef(),
-          jobId: job.id,
-          traderId,
-          customerId,
-          scheduledDate,
-          status: BookingStatus.SCHEDULED,
-        },
-      });
+        const scheduledDate = job.scheduledDate ?? new Date();
+        const createdBooking = await tx.booking.create({
+          data: {
+            bookingRef: generateBookingRef(),
+            jobId: job.id,
+            traderId,
+            customerId,
+            scheduledDate,
+            status: BookingStatus.SCHEDULED,
+          },
+        });
 
-      const createdInvoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: generateInvoiceNumber(),
-          bookingId: createdBooking.id,
-          serviceCharge: breakdown.serviceCharge,
-          traderOfferDiscount: breakdown.traderOfferDiscount,
-          promoDiscount: breakdown.promoDiscount,
-          platformFee: breakdown.platformFee,
-          platformFeeVat: breakdown.platformFeeVat,
-          materialsTotal: breakdown.materialsTotal,
-          siteVisitFee: breakdown.siteVisitFee,
-          traderVatRate: breakdown.traderVatRate,
-          traderVatAmount: breakdown.traderVatAmount,
-          twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
-          tax: breakdown.tax,
-          totalAmount: breakdown.totalAmount,
-          currencyCode: breakdown.currencyCode,
-          status: InvoiceStatus.UNPAID,
-        },
-      });
+        const createdInvoice = await tx.invoice.create({
+          data: {
+            invoiceNumber: generateInvoiceNumber(),
+            bookingId: createdBooking.id,
+            serviceCharge: breakdown.serviceCharge,
+            traderOfferDiscount: breakdown.traderOfferDiscount,
+            promoDiscount: breakdown.promoDiscount,
+            platformFee: breakdown.platformFee,
+            platformFeeVat: breakdown.platformFeeVat,
+            materialsTotal: breakdown.materialsTotal,
+            siteVisitFee: breakdown.siteVisitFee,
+            traderVatRate: breakdown.traderVatRate,
+            traderVatAmount: breakdown.traderVatAmount,
+            twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+            tax: breakdown.tax,
+            totalAmount: breakdown.totalAmount,
+            currencyCode: breakdown.currencyCode,
+            status: InvoiceStatus.UNPAID,
+          },
+        });
 
-      // Stay PAYMENT_PENDING until Payment Successful (confirmPayment → SCHEDULED).
-      // Claim stays unset until then.
+        // Stay PAYMENT_PENDING until Payment Successful (confirmPayment → SCHEDULED).
+        // Claim stays unset until then.
 
-      booking = {
-        id: createdBooking.id,
-        bookingRef: createdBooking.bookingRef,
-        status: createdBooking.status,
-        scheduledDate: createdBooking.scheduledDate,
-        traderId: createdBooking.traderId,
-        jobId: createdBooking.jobId,
-      };
+        booking = {
+          id: createdBooking.id,
+          bookingRef: createdBooking.bookingRef,
+          status: createdBooking.status,
+          scheduledDate: createdBooking.scheduledDate,
+          traderId: createdBooking.traderId,
+          jobId: createdBooking.jobId,
+        };
 
-      invoice = {
-        id: createdInvoice.id,
-        invoiceNumber: createdInvoice.invoiceNumber,
-        bookingId: createdInvoice.bookingId,
-        status: createdInvoice.status,
-        ...breakdown,
-        purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
-      };
-    } else if (job.offerId) {
-      // No payment step (e.g. waiting for quotes) — claim offer as USED when job goes live.
-      const existingClaim = await tx.offerClaim.findUnique({
-        where: { offerId_userId: { offerId: job.offerId, userId: customerId } },
-      });
-      if (existingClaim?.status === OfferClaimStatus.USED) {
-        throw new ConflictError('You have already used this offer.');
-      }
-      const claimId = existingClaim
-        ? (
+        invoice = {
+          id: createdInvoice.id,
+          invoiceNumber: createdInvoice.invoiceNumber,
+          bookingId: createdInvoice.bookingId,
+          status: createdInvoice.status,
+          ...breakdown,
+          purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
+        };
+      } else if (job.offerId) {
+        // No payment step (e.g. waiting for quotes) — claim offer as USED when job goes live.
+        const existingClaim = await tx.offerClaim.findUnique({
+          where: { offerId_userId: { offerId: job.offerId, userId: customerId } },
+        });
+        if (existingClaim?.status === OfferClaimStatus.USED) {
+          throw new ConflictError('You have already used this offer.');
+        }
+        const claimId = existingClaim
+          ? (
             await tx.offerClaim.update({
               where: { id: existingClaim.id },
               data: {
@@ -2879,7 +2880,7 @@ export const publishJob = async (
               },
             })
           ).id
-        : (
+          : (
             await tx.offerClaim.create({
               data: {
                 offerId: job.offerId,
@@ -2891,30 +2892,30 @@ export const publishJob = async (
               },
             })
           ).id;
-      if (!existingClaim) {
-        await tx.offer.update({
-          where: { id: job.offerId },
-          data: { claimsCount: { increment: 1 } },
+        if (!existingClaim) {
+          await tx.offer.update({
+            where: { id: job.offerId },
+            data: { claimsCount: { increment: 1 } },
+          });
+        }
+        await tx.job.update({
+          where: { id: job.id },
+          data: { claimId },
         });
       }
-      await tx.job.update({
+
+      const refreshed = await tx.job.findUniqueOrThrow({
         where: { id: job.id },
-        data: { claimId },
+        include: jobInclude,
       });
-    }
 
-    const refreshed = await tx.job.findUniqueOrThrow({
-      where: { id: job.id },
-      include: jobInclude,
-    });
-
-    return {
-      job: refreshed,
-      booking,
-      invoiceId: invoice?.id ?? '',
-      invoice,
-    };
-  },
+      return {
+        job: refreshed,
+        booking,
+        invoiceId: invoice?.id ?? '',
+        invoice,
+      };
+    },
     { timeout: 30000 }
   );
 
@@ -2923,11 +2924,11 @@ export const publishJob = async (
     const payload = await buildPublishSuccessPayload(customerId, result.job, result.invoiceId);
     const traderUserId = result.job.traderId
       ? (
-          await prisma.trader.findUnique({
-            where: { id: result.job.traderId },
-            select: { userId: true },
-          })
-        )?.userId
+        await prisma.trader.findUnique({
+          where: { id: result.job.traderId },
+          select: { userId: true },
+        })
+      )?.userId
       : null;
     emitJobPublished({
       jobId: payload.job.id,
@@ -2954,11 +2955,11 @@ export const publishJob = async (
   const publishedJob = serializeJob(result.job);
   const traderUserId = result.job.traderId
     ? (
-        await prisma.trader.findUnique({
-          where: { id: result.job.traderId },
-          select: { userId: true },
-        })
-      )?.userId
+      await prisma.trader.findUnique({
+        where: { id: result.job.traderId },
+        select: { userId: true },
+      })
+    )?.userId
     : null;
   emitJobPublished({
     jobId: publishedJob.id,
@@ -3031,19 +3032,19 @@ export const cancelJob = async (
 
   const traderUserId = existing.traderId
     ? (
-        await prisma.trader.findUnique({
-          where: { id: existing.traderId },
-          select: { userId: true },
-        })
-      )?.userId
+      await prisma.trader.findUnique({
+        where: { id: existing.traderId },
+        select: { userId: true },
+      })
+    )?.userId
     : null;
 
   const awaitingTrader = existing.traderId
     ? []
     : await prisma.quote.findMany({
-        where: { jobId, status: QuoteStatus.ACCEPTED },
-        select: { id: true, traderId: true, trader: { select: { userId: true } } },
-      });
+      where: { jobId, status: QuoteStatus.ACCEPTED },
+      select: { id: true, traderId: true, trader: { select: { userId: true } } },
+    });
 
   await prisma.$transaction(async (tx) => {
     await tx.job.update({
@@ -3192,57 +3193,57 @@ export const listCustomerSiteVisitRequestJobs = async (customerId: string) => {
 
     const addressPayload = job.address
       ? {
-          id: job.address.id,
-          label: str(job.address.label ?? job.address.addressType),
-          addressType: str(job.address.addressType),
-          houseNumber: str(job.address.houseNumber),
-          addressLine1: str(job.address.addressLine1),
-          addressLine2: str(job.address.addressLine2),
-          city: str(job.address.city),
-          county: str(job.address.county),
-          eircode: str(job.address.eircode),
-          country: str(job.address.country),
-          latitude: job.address.latitude ?? 0,
-          longitude: job.address.longitude ?? 0,
-          isDefault: job.address.isDefault,
-          propertyId: property?.id ?? null,
-          property: property
-            ? {
-                id: property.id,
-                propertyName: property.propertyName,
-                fullAddress: formatAddressLine(property),
-              }
-            : null,
-        }
+        id: job.address.id,
+        label: str(job.address.label ?? job.address.addressType),
+        addressType: str(job.address.addressType),
+        houseNumber: str(job.address.houseNumber),
+        addressLine1: str(job.address.addressLine1),
+        addressLine2: str(job.address.addressLine2),
+        city: str(job.address.city),
+        county: str(job.address.county),
+        eircode: str(job.address.eircode),
+        country: str(job.address.country),
+        latitude: job.address.latitude ?? 0,
+        longitude: job.address.longitude ?? 0,
+        isDefault: job.address.isDefault,
+        propertyId: property?.id ?? null,
+        property: property
+          ? {
+            id: property.id,
+            propertyName: property.propertyName,
+            fullAddress: formatAddressLine(property),
+          }
+          : null,
+      }
       : job.addressLine || job.city
         ? {
-            id: job.addressId ?? '',
-            label: 'Home',
-            addressType: 'Home',
-            houseNumber: '',
-            addressLine1: str(job.addressLine),
-            addressLine2: '',
-            city: str(job.city),
-            county: '',
-            eircode: str(job.postcode),
-            country: 'Ireland',
-            latitude: job.latitude ?? 0,
-            longitude: job.longitude ?? 0,
-            isDefault: false,
-            propertyId: null,
-            property: null,
-          }
+          id: job.addressId ?? '',
+          label: 'Home',
+          addressType: 'Home',
+          houseNumber: '',
+          addressLine1: str(job.addressLine),
+          addressLine2: '',
+          city: str(job.city),
+          county: '',
+          eircode: str(job.postcode),
+          country: 'Ireland',
+          latitude: job.latitude ?? 0,
+          longitude: job.longitude ?? 0,
+          isDefault: false,
+          propertyId: null,
+          property: null,
+        }
         : null;
 
     const propertyPayload = property
       ? {
-          id: property.id,
-          propertyName: property.propertyName,
-          fullAddress: formatAddressLine(property),
-          city: property.city,
-          county: property.county,
-          eircode: property.eircode,
-        }
+        id: property.id,
+        propertyName: property.propertyName,
+        fullAddress: formatAddressLine(property),
+        city: property.city,
+        county: property.county,
+        eircode: property.eircode,
+      }
       : null;
 
     const serviceAddress = {
@@ -3277,12 +3278,12 @@ export const listCustomerSiteVisitRequestJobs = async (customerId: string) => {
       subcategoryName: job.subcategory?.name ?? null,
       subcategory: job.subcategory
         ? {
-            id: job.subcategory.id,
-            name: job.subcategory.name,
-            siteVisitEnabled: job.subcategory.siteVisitEnabled,
-            siteVisitFee:
-              job.subcategory.siteVisitFee != null ? money(job.subcategory.siteVisitFee) : 0,
-          }
+          id: job.subcategory.id,
+          name: job.subcategory.name,
+          siteVisitEnabled: job.subcategory.siteVisitEnabled,
+          siteVisitFee:
+            job.subcategory.siteVisitFee != null ? money(job.subcategory.siteVisitFee) : 0,
+        }
         : null,
       addressId: job.addressId ?? job.address?.id ?? null,
       propertyId: property?.id ?? null,
@@ -3598,38 +3599,38 @@ export const getCustomerSiteVisitProposal = async (
     longitude: job.longitude ?? fullJob?.address?.longitude ?? 0,
     address: fullJob?.address
       ? {
-          id: fullJob.address.id,
-          label: str(fullJob.address.label ?? fullJob.address.addressType),
-          addressType: str(fullJob.address.addressType),
-          houseNumber: str(fullJob.address.houseNumber),
-          addressLine1: str(fullJob.address.addressLine1),
-          addressLine2: str(fullJob.address.addressLine2),
-          city: str(fullJob.address.city),
-          county: str(fullJob.address.county),
-          eircode: str(fullJob.address.eircode),
-          country: str(fullJob.address.country),
-          latitude: fullJob.address.latitude ?? 0,
-          longitude: fullJob.address.longitude ?? 0,
-          isDefault: fullJob.address.isDefault,
-          propertyId: property?.id ?? null,
-          property: property
-            ? {
-                id: property.id,
-                propertyName: property.propertyName,
-                fullAddress: formatAddressLine(property),
-              }
-            : null,
-        }
+        id: fullJob.address.id,
+        label: str(fullJob.address.label ?? fullJob.address.addressType),
+        addressType: str(fullJob.address.addressType),
+        houseNumber: str(fullJob.address.houseNumber),
+        addressLine1: str(fullJob.address.addressLine1),
+        addressLine2: str(fullJob.address.addressLine2),
+        city: str(fullJob.address.city),
+        county: str(fullJob.address.county),
+        eircode: str(fullJob.address.eircode),
+        country: str(fullJob.address.country),
+        latitude: fullJob.address.latitude ?? 0,
+        longitude: fullJob.address.longitude ?? 0,
+        isDefault: fullJob.address.isDefault,
+        propertyId: property?.id ?? null,
+        property: property
+          ? {
+            id: property.id,
+            propertyName: property.propertyName,
+            fullAddress: formatAddressLine(property),
+          }
+          : null,
+      }
       : null,
     property: property
       ? {
-          id: property.id,
-          propertyName: property.propertyName,
-          fullAddress: formatAddressLine(property),
-          city: property.city,
-          county: property.county,
-          eircode: property.eircode,
-        }
+        id: property.id,
+        propertyName: property.propertyName,
+        fullAddress: formatAddressLine(property),
+        city: property.city,
+        county: property.county,
+        eircode: property.eircode,
+      }
       : null,
     serviceAddress: {
       address: formattedAddress,
@@ -3750,11 +3751,11 @@ export const getJobFormConfig = async (
 
   const offerBanner = offerMeta
     ? buildOfferAppliedBanner({
-        discountType: offerMeta.discountType,
-        discountValue: offerMeta.discountValue,
-        discountLabel: offerMeta.discountLabel,
-        currencyCode: offerMeta.currencyCode,
-      })
+      discountType: offerMeta.discountType,
+      discountValue: offerMeta.discountValue,
+      discountLabel: offerMeta.discountLabel,
+      currencyCode: offerMeta.currencyCode,
+    })
     : { title: '', message: '', discountLabel: '' };
 
   const formConfig = buildJobFormConfig({
@@ -3788,62 +3789,62 @@ export const getJobFormConfig = async (
       : { id: '', name: '' },
     subcategory: subcategoryFlags
       ? {
-          id: subcategoryFlags.id,
-          name: str(subcategoryFlags.name),
-          imageUrl: subcategoryFlags.imageUrl ?? null,
-          iconUrl: resolveSubcategoryIconUrl(subcategoryFlags),
-          siteVisitEnabled: subcategoryFlags.siteVisitEnabled,
-          siteVisitFee: resolveSiteVisitFee(subcategoryFlags),
-          priceEnabled: subcategoryFlags.priceEnabled,
-          priceEnteredBy: subcategoryFlags.priceEnteredBy,
-        }
+        id: subcategoryFlags.id,
+        name: str(subcategoryFlags.name),
+        imageUrl: subcategoryFlags.imageUrl ?? null,
+        iconUrl: resolveSubcategoryIconUrl(subcategoryFlags),
+        siteVisitEnabled: subcategoryFlags.siteVisitEnabled,
+        siteVisitFee: resolveSiteVisitFee(subcategoryFlags),
+        priceEnabled: subcategoryFlags.priceEnabled,
+        priceEnteredBy: subcategoryFlags.priceEnteredBy,
+      }
       : {
-          id: '',
-          name: '',
-          imageUrl: null,
-          iconUrl: null,
-          siteVisitEnabled: false,
-          siteVisitFee: 0,
-          priceEnabled: true,
-          priceEnteredBy: 'CUSTOMER',
-        },
+        id: '',
+        name: '',
+        imageUrl: null,
+        iconUrl: null,
+        siteVisitEnabled: false,
+        siteVisitFee: 0,
+        priceEnabled: true,
+        priceEnteredBy: 'CUSTOMER',
+      },
     offer: offerMeta
       ? {
-          id: offerMeta.id,
-          title: str(offerMeta.title),
-          discountLabel: str(offerMeta.discountLabel),
-          bannerImageUrl: str(offerMeta.bannerImageUrl),
-          bannerTitle: str(offerBanner.title),
-          bannerSubtitle: str(offerBanner.discountLabel),
-          bannerMessage: str(offerBanner.message),
-          offerBanner,
-        }
+        id: offerMeta.id,
+        title: str(offerMeta.title),
+        discountLabel: str(offerMeta.discountLabel),
+        bannerImageUrl: str(offerMeta.bannerImageUrl),
+        bannerTitle: str(offerBanner.title),
+        bannerSubtitle: str(offerBanner.discountLabel),
+        bannerMessage: str(offerBanner.message),
+        offerBanner,
+      }
       : emptyOffer,
     prefill: offerMeta
       ? buildNextJobPrefill({
-          offerId: offerMeta.id,
-          traderId,
-          categoryId,
-          subcategoryId,
-          offerApplied: true,
-          bannerTitle: offerBanner.title,
-          bannerSubtitle: offerBanner.discountLabel,
-          bannerMessage: offerBanner.message,
-          discountLabel: offerMeta.discountLabel,
-          bannerImageUrl: offerMeta.bannerImageUrl,
-          title: offerMeta.title,
-          quoteType: formConfig.defaultQuoteType,
-          formConfig,
-        })
+        offerId: offerMeta.id,
+        traderId,
+        categoryId,
+        subcategoryId,
+        offerApplied: true,
+        bannerTitle: offerBanner.title,
+        bannerSubtitle: offerBanner.discountLabel,
+        bannerMessage: offerBanner.message,
+        discountLabel: offerMeta.discountLabel,
+        bannerImageUrl: offerMeta.bannerImageUrl,
+        title: offerMeta.title,
+        quoteType: formConfig.defaultQuoteType,
+        formConfig,
+      })
       : buildNextJobPrefill({
-          offerId: '',
-          traderId,
-          categoryId,
-          subcategoryId,
-          offerApplied: false,
-          quoteType: formConfig.defaultQuoteType,
-          formConfig,
-        }),
+        offerId: '',
+        traderId,
+        categoryId,
+        subcategoryId,
+        offerApplied: false,
+        quoteType: formConfig.defaultQuoteType,
+        formConfig,
+      }),
     formConfig,
     navigation: {
       nextScreen: 'POST_NEW_JOB',
