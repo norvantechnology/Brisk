@@ -116,6 +116,7 @@ export const getJobQuoteDetail = async (
                 select: {
                   id: true,
                   serviceCharge: true,
+                  siteVisitFee: true,
                   platformFee: true,
                   traderOfferDiscount: true,
                   promoDiscount: true,
@@ -125,6 +126,13 @@ export const getJobQuoteDetail = async (
                 },
               },
             },
+          },
+          paymentRequests: {
+            where: {
+              type: 'SITE_VISIT_FEE',
+              status: 'PAID',
+            },
+            select: { id: true },
           },
         },
       },
@@ -221,6 +229,8 @@ export const getJobQuoteDetail = async (
       : `${customerMeta.symbol}${displayAmount}`;
 
   const isSiteVisit = Boolean(job.siteVisitRequested);
+  const siteVisitPaid = (job.paymentRequests?.length ?? 0) > 0;
+  const uncollectedSiteVisitFee = isSiteVisit && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
   const traderOfferDiscount = job.offer
     ? computeTraderOfferDiscount(
         displayAmount,
@@ -239,6 +249,7 @@ export const getJobQuoteDetail = async (
   const bd = inv
     ? {
         serviceCharge: money(inv.serviceCharge),
+        siteVisitFee: money(inv.siteVisitFee),
         platformFee: money(inv.platformFee),
         discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
         tax: money(inv.tax),
@@ -250,14 +261,15 @@ export const getJobQuoteDetail = async (
           traderOfferDiscount,
           promoDiscount: 0,
           materialsTotal: 0,
-          siteVisitFee: isSiteVisit ? money(job.siteVisitFee ?? 0) : 0,
+          siteVisitFee: uncollectedSiteVisitFee,
           isTraderVatRegistered: t.isVatRegistered !== false,
           currencyCode: customerCurrency,
-          purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
+          purpose: 'SERVICE',
           pricingRule,
         });
         return {
           serviceCharge: calculated.serviceCharge,
+          siteVisitFee: calculated.siteVisitFee,
           platformFee: calculated.platformFee,
           discount: round2(calculated.traderOfferDiscount + calculated.promoDiscount),
           tax: calculated.tax,
@@ -266,6 +278,7 @@ export const getJobQuoteDetail = async (
       })();
 
   const serviceFee = bd.serviceCharge;
+  const siteVisitFee = bd.siteVisitFee;
   const processingFee = bd.platformFee;
   const discount = bd.discount;
   const vatAmount = bd.tax;
@@ -283,6 +296,14 @@ export const getJobQuoteDetail = async (
           {
             label: 'Service Fee',
             amount: formatCur(serviceFee),
+          },
+        ]
+      : []),
+    ...(siteVisitFee > 0
+      ? [
+          {
+            label: 'Site Visit Fee',
+            amount: formatCur(siteVisitFee),
           },
         ]
       : []),

@@ -3345,6 +3345,13 @@ export const confirmQuoteAssignment = async (params: {
     where: { id: params.jobId, customerId: params.customerId },
     include: {
       offer: { select: { discountType: true, discountValue: true } },
+      paymentRequests: {
+        where: {
+          type: TraderPaymentRequestType.SITE_VISIT_FEE,
+          status: TraderPaymentRequestStatus.PAID,
+        },
+        select: { id: true },
+      },
       quotes: {
         where: { id: params.quoteId },
         take: 1,
@@ -3436,6 +3443,9 @@ export const confirmQuoteAssignment = async (params: {
 
     const quoteAmt = money(quote.quotedAmount);
     const quoteCurrency = quote.currencyCode || 'EUR';
+    const siteVisitPaid = job.paymentRequests.length > 0;
+    const siteVisitFee =
+      job.siteVisitRequested && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
     const traderOfferDiscount = job.offer
       ? computeTraderOfferDiscount(
           quoteAmt,
@@ -3446,6 +3456,7 @@ export const confirmQuoteAssignment = async (params: {
     const breakdown = computeInvoiceBreakdown({
       serviceCharge: quoteAmt,
       traderOfferDiscount,
+      siteVisitFee,
       isTraderVatRegistered: quote.trader?.isVatRegistered ?? true,
       currencyCode: quoteCurrency,
       purpose: 'SERVICE',
