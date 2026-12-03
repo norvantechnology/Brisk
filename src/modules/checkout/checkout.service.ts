@@ -38,7 +38,6 @@ import {
 import {
   buildCustomerPaymentSummaryList,
   computeInvoiceBreakdown,
-  formatPlatformFeeLabel,
   generateBookingRef,
   resolvePlatformFeeDisplayMeta,
 } from '../jobs/jobs.service';
@@ -517,7 +516,6 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
         ? money(request.vatRate)
         : defaultServiceVatPct;
 
-  const fmtPct = (v: number) => `${Number.isInteger(v) ? v : Number(v.toFixed(2))}%`;
   const formatCur = (amt: number) => {
     const isNegative = amt < 0;
     const abs = Math.abs(amt);
@@ -525,31 +523,6 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
   };
 
   const feeMeta = resolvePlatformFeeDisplayMeta(job);
-  const platformFeeLabel = formatPlatformFeeLabel({
-    platformFee: breakdown.platformFee,
-    platformFeeType: feeMeta.platformFeeType,
-    platformFeePercentage: feeMeta.platformFeePercentage,
-    currencySymbol: sym,
-  });
-
-  const labelForKey: Record<string, string> = {
-    serviceCharge: purpose === 'SITE_VISIT_FEE' ? 'Site Visit Fee' : 'Base Service Amount',
-    traderOfferDiscount: 'Trader Discount',
-    materialsTotal: 'Materials & Consumables',
-    siteVisitFee: 'Site Visit Fee',
-    traderVat: `Trader VAT (${fmtPct(serviceVatPct)})`,
-    platformFee: platformFeeLabel,
-    platformFeeVat: `VAT on Platform Fee (${fmtPct(feeVatPct)})`,
-    tax: 'VAT',
-    promoDiscount: 'Promo / Voucher Discount',
-  };
-
-  const rawLineItems = invoiceLineItems(invoice, purpose);
-  const labeledLineItems = rawLineItems.map((item) => ({
-    ...item,
-    label: labelForKey[item.key] ?? item.key,
-    formattedAmount: formatCur(item.amount),
-  }));
 
   const effectiveMaterials = request ? money(request.materialsTotal) : breakdown.materialsTotal;
   const effectiveSiteVisit = request ? money(request.siteVisitFee) : breakdown.siteVisitFee;
@@ -577,10 +550,8 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     invoiceNumber: invoice.invoiceNumber,
     orderId,
     status: invoice.status,
-    bookingId: booking?.id ?? null,
     createdAt: invoice.createdAt,
     updatedAt: invoice.updatedAt,
-    purpose,
     paymentMethod: paymentDetails.paymentMethod,
     paymentMethodLabel: paymentDetails.paymentMethodLabel,
     isKlarna: paymentDetails.isKlarna,
@@ -593,7 +564,6 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     currencySymbol: sym,
     formattedTotalAmount: formatCur(breakdown.totalAmount),
     paymentSummaryList,
-    lineItems: labeledLineItems,
     serviceSummary: {
       categoryName: job.category?.name ?? '',
       subcategoryName: job.subcategory?.name ?? '',
@@ -607,7 +577,6 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
       timeSlot: job.timeSlot ?? '',
       timeSlotRange: slotRange ?? '',
     },
-    booking: serializeBooking(booking),
     job: {
       id: job.id,
       jobRef: job.jobRef,
@@ -653,21 +622,10 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
             trader.profilePhotoUrl ?? trader.user?.profilePhotoUrl ?? null,
         }
       : null,
-    paymentMethods: [
-      {
-        key: 'APPLE_PAY',
-        provider: 'stripe',
-        enabled: isStripeConfigured() && Boolean(env.STRIPE_MERCHANT_IDENTIFIER),
-      },
-      { key: 'GOOGLE_PAY', provider: 'stripe', enabled: isStripeConfigured() },
-      { key: 'CARD', provider: 'stripe', enabled: isStripeConfigured() },
-      { key: 'KLARNA', provider: 'stripe', enabled: isStripeConfigured() },
-    ],
     billingTypes: [
       { key: 'INDIVIDUAL' },
       { key: 'COMPANY' },
     ],
-    latestPaymentId: invoice.payments[0]?.id ?? null,
     /** True when a promo discount is on the invoice. */
     promoApplied: money(invoice.promoDiscount) > 0,
     /** Currently applied promo code (uppercase), or null if none. */

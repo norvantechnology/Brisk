@@ -373,7 +373,7 @@ export const buildCustomerPaymentSummaryList = (input: {
   platformFeeVatPercent?: number | null;
   totalVat: number;
   formatCur: (amt: number) => string;
-}): Array<{ label: string; amount: string }> => {
+}): Array<{ label: string; amount: string; isSubTotal: boolean }> => {
   const {
     serviceFee,
     serviceLabel = 'Service Fee',
@@ -403,21 +403,22 @@ export const buildCustomerPaymentSummaryList = (input: {
   const effectivePromoDiscount = promoDiscount;
   const round2Val = (n: number) => Math.round(n * 100) / 100;
 
-  const rows: Array<{ label: string; amount: string }> = [];
+  const rows: Array<{ label: string; amount: string; isSubTotal: boolean }> = [];
   if (serviceFee > 0) {
     rows.push({
       label: serviceLabel === 'Site Visit Fee' ? 'Site Visit Fee' : 'Base Service Amount',
       amount: formatCur(serviceFee),
+      isSubTotal: false,
     });
   }
   if (effectiveTraderDiscount > 0) {
-    rows.push({ label: 'Trader Discount', amount: formatCur(-effectiveTraderDiscount) });
+    rows.push({ label: 'Trader Discount', amount: formatCur(-effectiveTraderDiscount), isSubTotal: false });
   }
   if (materialsTotal > 0) {
-    rows.push({ label: 'Materials & Consumables', amount: formatCur(materialsTotal) });
+    rows.push({ label: 'Materials & Consumables', amount: formatCur(materialsTotal), isSubTotal: false });
   }
   if (siteVisitFee > 0) {
-    rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee) });
+    rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee), isSubTotal: false });
   }
 
   const effectiveTraderVat = traderVatAmount > 0 ? traderVatAmount : platformFeeVat === 0 ? totalVat : 0;
@@ -425,6 +426,7 @@ export const buildCustomerPaymentSummaryList = (input: {
     rows.push({
       label: serviceVatPct ? `Trader VAT (${serviceVatPct})` : 'Trader VAT',
       amount: formatCur(effectiveTraderVat),
+      isSubTotal: false,
     });
   }
 
@@ -435,7 +437,7 @@ export const buildCustomerPaymentSummaryList = (input: {
       effectiveTraderVat
   );
   if (traderSubtotal > 0 && (platformFee > 0 || serviceLabel !== 'Site Visit Fee')) {
-    rows.push({ label: 'Trader Subtotal', amount: formatCur(traderSubtotal) });
+    rows.push({ label: 'Trader Subtotal', amount: formatCur(traderSubtotal), isSubTotal: true });
   }
 
   if (platformFee > 0) {
@@ -447,18 +449,21 @@ export const buildCustomerPaymentSummaryList = (input: {
         currencySymbol,
       }),
       amount: formatCur(platformFee),
+      isSubTotal: false,
     });
   }
   if (platformFeeVat > 0) {
     rows.push({
       label: feeVatPct ? `VAT on Platform Fee (${feeVatPct})` : 'VAT on Platform Fee',
       amount: formatCur(platformFeeVat),
+      isSubTotal: false,
     });
   }
   if (effectivePromoDiscount > 0) {
     rows.push({
       label: 'Promo / Voucher Discount',
       amount: formatCur(-effectivePromoDiscount),
+      isSubTotal: false,
     });
   }
 
@@ -2202,13 +2207,23 @@ const buildCustomerJobView = async (
     !startedAt &&
     !finished;
 
+  const hasAcceptedQuote = ((job as any).quotes ?? []).some(
+    (q: { status: string }) => q.status === 'ACCEPTED'
+  );
+  const isAwaitingQuoteAcceptance =
+    !hasAcceptedQuote &&
+    !hasPaymentRequests &&
+    !invoice &&
+    (job.quoteType === 'QUOTED' || quotesCount > 0);
+
   const quoteEstimateAmount = (job as any).quotes?.[0] ? money((job as any).quotes[0].quotedAmount) : null;
   const computedTotal = round2(serviceFee + materialsTotal + (isSiteVisit ? siteVisitFeePart : 0) + processingFee + vatAmount - discount);
-  const totalAmount =
-    round2(totalPaid + amountDue) ||
-    (computedTotal > 0 ? computedTotal : null) ||
-    quoteEstimateAmount ||
-    0;
+  const totalAmount = isAwaitingQuoteAcceptance
+    ? 0
+    : round2(totalPaid + amountDue) ||
+      (computedTotal > 0 ? computedTotal : null) ||
+      quoteEstimateAmount ||
+      0;
   const formatCur = (amt: number) => {
     const isNegative = amt < 0;
     const abs = Math.abs(amt);
@@ -2260,30 +2275,33 @@ const buildCustomerJobView = async (
   const invTraderDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
   const invPromoDiscount = invoice ? money(invoice.promoDiscount) : 0;
 
-  const paymentSummaryList = buildCustomerPaymentSummaryList({
-    serviceFee,
-    serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
-    traderDiscount: invTraderDiscount,
-    materialsTotal,
-    siteVisitFee: shownSiteVisitFee,
-    promoDiscount: invPromoDiscount,
-    discount,
-    platformFee: processingFee,
-    platformFeeType: feeTypeForLabel,
-    platformFeePercentage: feePct,
-    currencySymbol,
-    traderVatAmount: invTraderVat,
-    traderVatPercent: invTraderVatPct,
-    platformFeeVat: invFeeVat,
-    platformFeeVatPercent: defaultFeeVatPct,
-    totalVat: vatAmount,
-    formatCur,
-  });
+  const paymentSummaryList = isAwaitingQuoteAcceptance
+    ? []
+    : buildCustomerPaymentSummaryList({
+        serviceFee,
+        serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
+        traderDiscount: invTraderDiscount,
+        materialsTotal,
+        siteVisitFee: shownSiteVisitFee,
+        promoDiscount: invPromoDiscount,
+        discount,
+        platformFee: processingFee,
+        platformFeeType: feeTypeForLabel,
+        platformFeePercentage: feePct,
+        currencySymbol,
+        traderVatAmount: invTraderVat,
+        traderVatPercent: invTraderVatPct,
+        platformFeeVat: invFeeVat,
+        platformFeeVatPercent: defaultFeeVatPct,
+        totalVat: vatAmount,
+        formatCur,
+      });
 
-  if (paymentSummaryList.length === 0 && quoteEstimateAmount != null) {
+  if (!isAwaitingQuoteAcceptance && paymentSummaryList.length === 0 && quoteEstimateAmount != null) {
     paymentSummaryList.push({
       label: 'Quotation',
       amount: formatCur(quoteEstimateAmount),
+      isSubTotal: false,
     });
   }
 
