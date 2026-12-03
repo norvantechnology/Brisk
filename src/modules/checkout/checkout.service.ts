@@ -35,7 +35,12 @@ import {
   toMinorUnits,
   toPaymentError,
 } from '../../services/stripe.service';
-import { computeInvoiceBreakdown, generateBookingRef } from '../jobs/jobs.service';
+import {
+  buildCustomerPaymentSummaryList,
+  computeInvoiceBreakdown,
+  generateBookingRef,
+} from '../jobs/jobs.service';
+import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import { generateInvoiceNumber } from '../jobs/job-payment-state';
 import { getUsedOffersAndPromoCodesForUser } from '../offers/public-offers.service';
@@ -475,6 +480,64 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     trader?.businessName || trader?.user?.fullName || null;
   const orderId = invoice.invoiceNumber || booking?.bookingRef || invoice.id;
   const slotRange = formatTimeSlotRange(job.timeSlot);
+  const sym = currencySymbol(invoice.currencyCode);
+  const isGbp = invoice.currencyCode.toUpperCase() === 'GBP';
+  const defaultServiceVatPct = isGbp
+    ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+    : Number(getPlatformSetting('pricing.vat.trader_standard_rate') ?? 13.5);
+  const feeVatPct = isGbp
+    ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+    : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
+  const serviceVatPct =
+    invoice.traderVatRate != null
+      ? round2(money(invoice.traderVatRate) * 100)
+      : request?.vatRate != null
+        ? money(request.vatRate)
+        : defaultServiceVatPct;
+
+  const fmtPct = (v: number) => `${Number.isInteger(v) ? v : Number(v.toFixed(2))}%`;
+  const formatCur = (amt: number) => {
+    const isNegative = amt < 0;
+    const abs = Math.abs(amt);
+    return `${isNegative ? '-' : ''}${sym} ${abs.toFixed(2)}`;
+  };
+
+  const labelForKey: Record<string, string> = {
+    serviceCharge: purpose === 'SITE_VISIT_FEE' ? 'Site Visit Fee' : 'Base Service Amount',
+    traderOfferDiscount: 'Trader Discount',
+    materialsTotal: 'Materials & Consumables',
+    siteVisitFee: 'Site Visit Fee',
+    traderVat: `Trader VAT (${fmtPct(serviceVatPct)})`,
+    platformFee: 'Platform Service Fee',
+    platformFeeVat: `VAT on Platform Fee (${fmtPct(feeVatPct)})`,
+    tax: 'VAT',
+    promoDiscount: 'Promo / Voucher Discount',
+  };
+
+  const rawLineItems = invoiceLineItems(invoice, purpose);
+  const labeledLineItems = rawLineItems.map((item) => ({
+    ...item,
+    label: labelForKey[item.key] ?? item.key,
+    formattedAmount: formatCur(item.amount),
+  }));
+
+  const effectiveMaterials = request ? money(request.materialsTotal) : breakdown.materialsTotal;
+  const effectiveSiteVisit = request ? money(request.siteVisitFee) : breakdown.siteVisitFee;
+  const paymentSummaryList = buildCustomerPaymentSummaryList({
+    serviceFee: purpose === 'SITE_VISIT_FEE' ? breakdown.siteVisitFee : breakdown.serviceCharge,
+    serviceLabel: purpose === 'SITE_VISIT_FEE' ? 'Site Visit Fee' : 'Service Fee',
+    traderDiscount: breakdown.traderOfferDiscount,
+    materialsTotal: effectiveMaterials,
+    siteVisitFee: purpose === 'SITE_VISIT_FEE' ? 0 : effectiveSiteVisit,
+    promoDiscount: breakdown.promoDiscount,
+    platformFee: breakdown.platformFee,
+    traderVatAmount: breakdown.traderVatAmount,
+    traderVatPercent: serviceVatPct,
+    platformFeeVat: breakdown.platformFeeVat,
+    platformFeeVatPercent: feeVatPct,
+    totalVat: breakdown.tax,
+    formatCur,
+  });
 
   return {
     id: invoice.id,
@@ -491,13 +554,13 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     paymentStatus: paymentDetails.paymentStatus,
     paymentDetails,
     ...breakdown,
-    materialsTotal: request ? money(request.materialsTotal) : 0,
-    siteVisitFee: request
-      ? money(request.siteVisitFee)
-      : breakdown.siteVisitFee,
+    materialsTotal: effectiveMaterials,
+    siteVisitFee: effectiveSiteVisit,
     vatRate: request ? money(request.vatRate) : 0,
-    currencySymbol: currencySymbol(invoice.currencyCode),
-    lineItems: invoiceLineItems(invoice, purpose),
+    currencySymbol: sym,
+    formattedTotalAmount: formatCur(breakdown.totalAmount),
+    paymentSummaryList,
+    lineItems: labeledLineItems,
     serviceSummary: {
       categoryName: job.category?.name ?? '',
       subcategoryName: job.subcategory?.name ?? '',
