@@ -38,7 +38,9 @@ import {
 import {
   buildCustomerPaymentSummaryList,
   computeInvoiceBreakdown,
+  formatPlatformFeeLabel,
   generateBookingRef,
+  resolvePlatformFeeDisplayMeta,
 } from '../jobs/jobs.service';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
@@ -90,8 +92,28 @@ const computePromoDiscount = (
 };
 
 const invoiceJobInclude = {
-  category: { select: { id: true, name: true } },
-  subcategory: { select: { id: true, name: true } },
+  category: {
+    select: {
+      id: true,
+      name: true,
+      customPricingEnabled: true,
+      customPricingType: true,
+      customPricingPercentage: true,
+      customPricingFixedEur: true,
+      customPricingFixedGbp: true,
+    },
+  },
+  subcategory: {
+    select: {
+      id: true,
+      name: true,
+      customPricingEnabled: true,
+      customPricingType: true,
+      customPricingPercentage: true,
+      customPricingFixedEur: true,
+      customPricingFixedGbp: true,
+    },
+  },
   offer: {
     select: {
       id: true,
@@ -502,13 +524,21 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     return `${isNegative ? '-' : ''}${sym} ${abs.toFixed(2)}`;
   };
 
+  const feeMeta = resolvePlatformFeeDisplayMeta(job);
+  const platformFeeLabel = formatPlatformFeeLabel({
+    platformFee: breakdown.platformFee,
+    platformFeeType: feeMeta.platformFeeType,
+    platformFeePercentage: feeMeta.platformFeePercentage,
+    currencySymbol: sym,
+  });
+
   const labelForKey: Record<string, string> = {
     serviceCharge: purpose === 'SITE_VISIT_FEE' ? 'Site Visit Fee' : 'Base Service Amount',
     traderOfferDiscount: 'Trader Discount',
     materialsTotal: 'Materials & Consumables',
     siteVisitFee: 'Site Visit Fee',
     traderVat: `Trader VAT (${fmtPct(serviceVatPct)})`,
-    platformFee: 'Platform Service Fee',
+    platformFee: platformFeeLabel,
     platformFeeVat: `VAT on Platform Fee (${fmtPct(feeVatPct)})`,
     tax: 'VAT',
     promoDiscount: 'Promo / Voucher Discount',
@@ -531,6 +561,9 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
     siteVisitFee: purpose === 'SITE_VISIT_FEE' ? 0 : effectiveSiteVisit,
     promoDiscount: breakdown.promoDiscount,
     platformFee: breakdown.platformFee,
+    platformFeeType: feeMeta.platformFeeType,
+    platformFeePercentage: feeMeta.platformFeePercentage,
+    currencySymbol: sym,
     traderVatAmount: breakdown.traderVatAmount,
     traderVatPercent: serviceVatPct,
     platformFeeVat: breakdown.platformFeeVat,

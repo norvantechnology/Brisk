@@ -294,6 +294,66 @@ export const computeInvoiceBreakdown = (input: {
   };
 };
 
+type CustomPricingMetaSource = {
+  customPricingEnabled?: boolean | null;
+  customPricingType?: string | null;
+  customPricingPercentage?: Prisma.Decimal | number | null;
+  customPricingFixedEur?: Prisma.Decimal | number | null;
+  customPricingFixedGbp?: Prisma.Decimal | number | null;
+} | null;
+
+export const resolvePlatformFeeDisplayMeta = (job: {
+  category?: CustomPricingMetaSource;
+  subcategory?: CustomPricingMetaSource;
+}): { platformFeeType: 'FIXED' | 'PERCENTAGE'; platformFeePercentage: number | null } => {
+  const source = job.subcategory?.customPricingEnabled
+    ? job.subcategory
+    : job.category?.customPricingEnabled
+      ? job.category
+      : null;
+
+  if (source) {
+    const type = source.customPricingType === 'FIXED' ? 'FIXED' : 'PERCENTAGE';
+    const pct =
+      type === 'PERCENTAGE' && source.customPricingPercentage != null
+        ? Number(source.customPricingPercentage)
+        : null;
+    return { platformFeeType: type, platformFeePercentage: pct };
+  }
+
+  const globalType =
+    (getPlatformSetting('pricing.platform_fee.type') as string) === 'FIXED'
+      ? 'FIXED'
+      : 'PERCENTAGE';
+  const globalPct =
+    globalType === 'PERCENTAGE'
+      ? Number(getPlatformSetting('pricing.platform_fee.percentage') ?? 10)
+      : null;
+  return { platformFeeType: globalType, platformFeePercentage: globalPct };
+};
+
+export const formatPlatformFeeLabel = (input: {
+  platformFee: number;
+  platformFeeType?: string | null;
+  platformFeePercentage?: number | null;
+  currencySymbol?: string;
+}): string => {
+  const sym = input.currencySymbol ?? '€';
+  if (input.platformFeeType === 'FIXED') {
+    const amt = Number.isInteger(input.platformFee)
+      ? String(input.platformFee)
+      : input.platformFee.toFixed(2);
+    return `Platform Service Fee (Flat ${sym}${amt})`;
+  }
+  if (input.platformFeePercentage != null && Number.isFinite(input.platformFeePercentage)) {
+    const pct = Number.isInteger(input.platformFeePercentage)
+      ? String(input.platformFeePercentage)
+      : String(Number(input.platformFeePercentage.toFixed(2)));
+    return `Platform Service Fee (${pct}%)`;
+  }
+  return 'Platform Service Fee';
+};
+
 /** Customer-facing Payment Summary rows matching the BRISK Disclosed Agent table format. */
 export const buildCustomerPaymentSummaryList = (input: {
   serviceFee: number;
@@ -304,7 +364,9 @@ export const buildCustomerPaymentSummaryList = (input: {
   promoDiscount?: number;
   discount?: number;
   platformFee: number;
+  platformFeeType?: string | null;
   platformFeePercentage?: number | null;
+  currencySymbol?: string;
   traderVatAmount?: number;
   traderVatPercent?: number | null;
   platformFeeVat?: number;
@@ -321,6 +383,9 @@ export const buildCustomerPaymentSummaryList = (input: {
     promoDiscount = 0,
     discount = 0,
     platformFee,
+    platformFeeType,
+    platformFeePercentage,
+    currencySymbol = '€',
     traderVatAmount = 0,
     traderVatPercent,
     platformFeeVat = 0,
@@ -374,7 +439,15 @@ export const buildCustomerPaymentSummaryList = (input: {
   }
 
   if (platformFee > 0) {
-    rows.push({ label: 'Platform Service Fee', amount: formatCur(platformFee) });
+    rows.push({
+      label: formatPlatformFeeLabel({
+        platformFee,
+        platformFeeType,
+        platformFeePercentage,
+        currencySymbol,
+      }),
+      amount: formatCur(platformFee),
+    });
   }
   if (platformFeeVat > 0) {
     rows.push({
@@ -409,7 +482,17 @@ const jobInclude = {
     },
   },
   address: true,
-  category: { select: { id: true, name: true } },
+  category: {
+    select: {
+      id: true,
+      name: true,
+      customPricingEnabled: true,
+      customPricingType: true,
+      customPricingPercentage: true,
+      customPricingFixedEur: true,
+      customPricingFixedGbp: true,
+    },
+  },
   subcategory: {
     select: {
       id: true,
@@ -419,6 +502,11 @@ const jobInclude = {
       priceEnabled: true,
       priceEnteredBy: true,
       qaFormSchema: true,
+      customPricingEnabled: true,
+      customPricingType: true,
+      customPricingPercentage: true,
+      customPricingFixedEur: true,
+      customPricingFixedGbp: true,
     },
   },
   trader: {
@@ -2155,14 +2243,19 @@ const buildCustomerJobView = async (
       : invoiceData?.traderVatRate != null
         ? round2(invoiceData.traderVatRate * 100)
         : defaultServiceVatPct;
+  const resolvedFeeMeta = resolvePlatformFeeDisplayMeta(job);
+  const feeTypeForLabel =
+    invoiceData?.platformFeeType ?? resolvedFeeMeta.platformFeeType;
   const feePct =
-    invoiceData?.platformFeeType === 'FIXED'
+    feeTypeForLabel === 'FIXED'
       ? null
       : invoiceData?.platformFeePercentage != null
         ? invoiceData.platformFeePercentage
-        : processingFee > 0 && serviceFee - discount > 0
-          ? round2((processingFee / (serviceFee - discount)) * 100)
-          : null;
+        : resolvedFeeMeta.platformFeePercentage != null
+          ? resolvedFeeMeta.platformFeePercentage
+          : processingFee > 0 && serviceFee - discount > 0
+            ? round2((processingFee / (serviceFee - discount)) * 100)
+            : null;
 
   const invTraderDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
   const invPromoDiscount = invoice ? money(invoice.promoDiscount) : 0;
@@ -2176,7 +2269,9 @@ const buildCustomerJobView = async (
     promoDiscount: invPromoDiscount,
     discount,
     platformFee: processingFee,
+    platformFeeType: feeTypeForLabel,
     platformFeePercentage: feePct,
+    currencySymbol,
     traderVatAmount: invTraderVat,
     traderVatPercent: invTraderVatPct,
     platformFeeVat: invFeeVat,

@@ -325,6 +325,17 @@ export const getJobQuoteDetail = async (
     return `${isNegative ? '-' : ''}${customerMeta.symbol} ${abs.toFixed(2)}`;
   };
 
+  const resolvedFeeMeta = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId,
+    categoryId: job.categoryId,
+  });
+  const activePricingRule = pricingRule ?? resolvedFeeMeta;
+  const feeTypeForLabel =
+    activePricingRule?.type ??
+    ((getPlatformSetting('pricing.platform_fee.type') as string) === 'FIXED'
+      ? 'FIXED'
+      : 'PERCENTAGE');
+
   const paymentSummaryList = buildCustomerPaymentSummaryList({
     serviceFee,
     traderDiscount: bd.traderDiscount,
@@ -332,7 +343,14 @@ export const getJobQuoteDetail = async (
     promoDiscount: bd.promoDiscount,
     discount,
     platformFee: processingFee,
-    platformFeePercentage: bd.platformFeePercentage,
+    platformFeeType: feeTypeForLabel,
+    platformFeePercentage:
+      feeTypeForLabel === 'FIXED'
+        ? null
+        : bd.platformFeePercentage ??
+          activePricingRule?.percentage ??
+          Number(getPlatformSetting('pricing.platform_fee.percentage') ?? 10),
+    currencySymbol: customerMeta.symbol,
     traderVatAmount: bd.traderVatAmount,
     traderVatPercent: bd.traderVatPercent,
     platformFeeVat: bd.platformFeeVat,
