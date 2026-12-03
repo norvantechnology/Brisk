@@ -2214,7 +2214,10 @@ const buildCustomerJobView = async (
     !hasAcceptedQuote &&
     !hasPaymentRequests &&
     !invoice &&
-    (job.quoteType === 'QUOTED' || quotesCount > 0);
+    (job.quoteType === 'REMOTE' ||
+      job.quoteType === 'ONSITE' ||
+      job.status === JobStatus.QUOTED ||
+      quotesCount > 0);
 
   const quoteEstimateAmount = (job as any).quotes?.[0] ? money((job as any).quotes[0].quotedAmount) : null;
   const computedTotal = round2(serviceFee + materialsTotal + (isSiteVisit ? siteVisitFeePart : 0) + processingFee + vatAmount - discount);
