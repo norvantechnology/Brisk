@@ -1466,7 +1466,7 @@ export const listMyJobsByTab = async (
       job.booking?.invoice?.status === InvoiceStatus.PAID ||
       job.paymentRequests.some((p) => p.type === 'FULL_JOB' && p.status === 'PAID');
     const isQuotedPendingPayment =
-      !cancelled && !isPaymentCompleted && !isSiteVisit && (hasQuotes || (job._count?.quotes ?? 0) > 0);
+      !cancelled && !isPaymentCompleted && (hasQuotes || (job._count?.quotes ?? 0) > 0);
 
     return {
       id: job.id,
@@ -2086,7 +2086,7 @@ const buildCustomerJobView = async (
     (job.status === JobStatus.PUBLISHED || job.status === JobStatus.QUOTED);
   const isPaymentCompleted = paymentStatus === 'PAID' || job.status === JobStatus.COMPLETED;
   const isQuotedPendingPayment =
-    !cancelled && !isPaymentCompleted && !isSiteVisit && (hasQuotes || quotesCount > 0);
+    !cancelled && !isPaymentCompleted && (hasQuotes || quotesCount > 0);
 
   const view = {
     id: job.id,
