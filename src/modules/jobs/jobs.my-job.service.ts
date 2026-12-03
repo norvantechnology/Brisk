@@ -278,6 +278,8 @@ export const getJobQuoteDetail = async (
           inv.traderVatRate != null
             ? round2(money(inv.traderVatRate) * 100)
             : Number(getPlatformSetting(isGbpCust ? 'pricing.vat.uk_standard_rate' : 'pricing.vat.trader_standard_rate') ?? (isGbpCust ? 20 : 13.5)),
+        traderDiscount: money(inv.traderOfferDiscount),
+        promoDiscount: money(inv.promoDiscount),
         discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
         tax: money(inv.tax),
         totalAmount: money(inv.totalAmount),
@@ -302,6 +304,8 @@ export const getJobQuoteDetail = async (
           platformFeeVat: calculated.platformFeeVat,
           traderVatAmount: calculated.traderVatAmount,
           traderVatPercent: round2(calculated.traderVatRate * 100),
+          traderDiscount: calculated.traderOfferDiscount,
+          promoDiscount: calculated.promoDiscount,
           discount: round2(calculated.traderOfferDiscount + calculated.promoDiscount),
           tax: calculated.tax,
           totalAmount: calculated.totalAmount,
@@ -323,7 +327,9 @@ export const getJobQuoteDetail = async (
 
   const paymentSummaryList = buildCustomerPaymentSummaryList({
     serviceFee,
+    traderDiscount: bd.traderDiscount,
     siteVisitFee,
+    promoDiscount: bd.promoDiscount,
     discount,
     platformFee: processingFee,
     platformFeePercentage: bd.platformFeePercentage,

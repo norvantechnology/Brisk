@@ -294,12 +294,14 @@ export const computeInvoiceBreakdown = (input: {
   };
 };
 
-/** Customer-facing Payment Summary rows with explicit Platform Fee % and Service/Platform VAT split. */
+/** Customer-facing Payment Summary rows matching the BRISK Disclosed Agent table format. */
 export const buildCustomerPaymentSummaryList = (input: {
   serviceFee: number;
   serviceLabel?: 'Service Fee' | 'Site Visit Fee';
+  traderDiscount?: number;
   materialsTotal?: number;
   siteVisitFee?: number;
+  promoDiscount?: number;
   discount?: number;
   platformFee: number;
   platformFeePercentage?: number | null;
@@ -313,11 +315,12 @@ export const buildCustomerPaymentSummaryList = (input: {
   const {
     serviceFee,
     serviceLabel = 'Service Fee',
+    traderDiscount = 0,
     materialsTotal = 0,
     siteVisitFee = 0,
+    promoDiscount = 0,
     discount = 0,
     platformFee,
-    platformFeePercentage,
     traderVatAmount = 0,
     traderVatPercent,
     platformFeeVat = 0,
@@ -329,46 +332,61 @@ export const buildCustomerPaymentSummaryList = (input: {
   const pct = (v?: number | null) =>
     v != null && Number.isFinite(v) ? `${Number.isInteger(v) ? v : Number(v.toFixed(2))}%` : null;
 
-  const feePct = pct(platformFeePercentage);
   const serviceVatPct = pct(traderVatPercent);
   const feeVatPct = pct(platformFeeVatPercent);
+  const effectiveTraderDiscount = traderDiscount > 0 ? traderDiscount : promoDiscount > 0 ? 0 : discount;
+  const effectivePromoDiscount = promoDiscount;
+  const round2Val = (n: number) => Math.round(n * 100) / 100;
 
   const rows: Array<{ label: string; amount: string }> = [];
-  if (serviceFee > 0) rows.push({ label: serviceLabel, amount: formatCur(serviceFee) });
-  if (materialsTotal > 0) rows.push({ label: 'Materials', amount: formatCur(materialsTotal) });
-  if (siteVisitFee > 0) rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee) });
-  if (discount > 0) rows.push({ label: 'Discount', amount: formatCur(-discount) });
-  if (platformFee > 0) {
+  if (serviceFee > 0) {
     rows.push({
-      label: feePct ? `Platform Fee (${feePct})` : 'Platform Fee',
-      amount: formatCur(platformFee),
+      label: serviceLabel === 'Site Visit Fee' ? 'Site Visit Fee' : 'Base Service Amount',
+      amount: formatCur(serviceFee),
+    });
+  }
+  if (effectiveTraderDiscount > 0) {
+    rows.push({ label: 'Trader Discount', amount: formatCur(-effectiveTraderDiscount) });
+  }
+  if (materialsTotal > 0) {
+    rows.push({ label: 'Materials & Consumables', amount: formatCur(materialsTotal) });
+  }
+  if (siteVisitFee > 0) {
+    rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee) });
+  }
+
+  const effectiveTraderVat = traderVatAmount > 0 ? traderVatAmount : platformFeeVat === 0 ? totalVat : 0;
+  if (effectiveTraderVat > 0) {
+    rows.push({
+      label: serviceVatPct ? `Trader VAT (${serviceVatPct})` : 'Trader VAT',
+      amount: formatCur(effectiveTraderVat),
     });
   }
 
-  if (traderVatAmount > 0 && platformFeeVat > 0) {
-    rows.push({
-      label: serviceVatPct ? `VAT on Service (${serviceVatPct})` : 'VAT on Service',
-      amount: formatCur(traderVatAmount),
-    });
+  const traderSubtotal = round2Val(
+    Math.max(0, serviceFee - effectiveTraderDiscount) +
+      materialsTotal +
+      siteVisitFee +
+      effectiveTraderVat
+  );
+  if (traderSubtotal > 0 && (platformFee > 0 || serviceLabel !== 'Site Visit Fee')) {
+    rows.push({ label: 'Trader Subtotal', amount: formatCur(traderSubtotal) });
+  }
+
+  if (platformFee > 0) {
+    rows.push({ label: 'Platform Service Fee', amount: formatCur(platformFee) });
+  }
+  if (platformFeeVat > 0) {
     rows.push({
       label: feeVatPct ? `VAT on Platform Fee (${feeVatPct})` : 'VAT on Platform Fee',
       amount: formatCur(platformFeeVat),
     });
-    rows.push({ label: 'Total VAT', amount: formatCur(totalVat) });
-  } else if (totalVat > 0) {
-    if (platformFeeVat > 0 && traderVatAmount === 0) {
-      rows.push({
-        label: feeVatPct ? `VAT on Platform Fee (${feeVatPct})` : 'VAT on Platform Fee',
-        amount: formatCur(platformFeeVat),
-      });
-    } else if (traderVatAmount > 0 && platformFeeVat === 0) {
-      rows.push({
-        label: serviceVatPct ? `VAT (${serviceVatPct})` : 'VAT',
-        amount: formatCur(traderVatAmount),
-      });
-    } else {
-      rows.push({ label: 'VAT', amount: formatCur(totalVat) });
-    }
+  }
+  if (effectivePromoDiscount > 0) {
+    rows.push({
+      label: 'Promo / Voucher Discount',
+      amount: formatCur(-effectivePromoDiscount),
+    });
   }
 
   return rows;
@@ -2117,7 +2135,7 @@ const buildCustomerJobView = async (
     processingFee === 0;
   const shownSiteVisitFee =
     siteVisitFeePart > 0 &&
-    (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
+      (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
       ? siteVisitFeePart
       : 0;
 
@@ -2146,11 +2164,16 @@ const buildCustomerJobView = async (
           ? round2((processingFee / (serviceFee - discount)) * 100)
           : null;
 
+  const invTraderDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
+  const invPromoDiscount = invoice ? money(invoice.promoDiscount) : 0;
+
   const paymentSummaryList = buildCustomerPaymentSummaryList({
     serviceFee,
     serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
+    traderDiscount: invTraderDiscount,
     materialsTotal,
     siteVisitFee: shownSiteVisitFee,
+    promoDiscount: invPromoDiscount,
     discount,
     platformFee: processingFee,
     platformFeePercentage: feePct,
