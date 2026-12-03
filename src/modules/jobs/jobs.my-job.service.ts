@@ -265,10 +265,10 @@ export const getJobQuoteDetail = async (
             ? null
             : pricingRule?.percentage ??
               (money(inv.platformFee) > 0 &&
-              money(inv.serviceCharge) + money(inv.siteVisitFee) - money(inv.traderOfferDiscount) > 0
+              money(inv.serviceCharge) - money(inv.traderOfferDiscount) > 0
                 ? round2(
                     (money(inv.platformFee) /
-                      (money(inv.serviceCharge) + money(inv.siteVisitFee) - money(inv.traderOfferDiscount))) *
+                      (money(inv.serviceCharge) - money(inv.traderOfferDiscount))) *
                       100
                   )
                 : null),

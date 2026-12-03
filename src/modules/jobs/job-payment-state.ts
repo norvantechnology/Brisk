@@ -107,7 +107,7 @@ export const buildJobPaymentBreakdown = (input: {
     ? 0
     : feeType === 'FIXED'
       ? round2(isGbp ? feeFixedGbp : feeFixedEur)
-      : round2(traderNet * (feePercentage / 100));
+      : round2(discountedBase * (feePercentage / 100));
 
   const platformFeeVatRate =
     (isGbp

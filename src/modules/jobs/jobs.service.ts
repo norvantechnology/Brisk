@@ -256,7 +256,7 @@ export const computeInvoiceBreakdown = (input: {
       ? isGbp
         ? feeFixedGbp
         : feeFixedEur
-      : round2(traderNet * (feePercentage / 100));
+      : round2(discountedBase * (feePercentage / 100));
 
   const platformFeeVatRate =
     (isGbp
@@ -2142,8 +2142,8 @@ const buildCustomerJobView = async (
       ? null
       : invoiceData?.platformFeePercentage != null
         ? invoiceData.platformFeePercentage
-        : processingFee > 0 && serviceFee + shownSiteVisitFee + materialsTotal - discount > 0
-          ? round2((processingFee / (serviceFee + shownSiteVisitFee + materialsTotal - discount)) * 100)
+        : processingFee > 0 && serviceFee - discount > 0
+          ? round2((processingFee / (serviceFee - discount)) * 100)
           : null;
 
   const paymentSummaryList = buildCustomerPaymentSummaryList({
