@@ -24,6 +24,7 @@ import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolve
 import { logger } from '../../utils/logger';
 import { resolveTimeSlotConfig } from './jobs.form-config';
 import {
+  buildCustomerPaymentSummaryList,
   customerJobAmountSelect,
   customerHasFinalPaymentRequest,
   customerStatusBadgeFor,
@@ -118,6 +119,9 @@ export const getJobQuoteDetail = async (
                   serviceCharge: true,
                   siteVisitFee: true,
                   platformFee: true,
+                  platformFeeVat: true,
+                  traderVatRate: true,
+                  traderVatAmount: true,
                   traderOfferDiscount: true,
                   promoDiscount: true,
                   tax: true,
@@ -246,11 +250,34 @@ export const getJobQuoteDetail = async (
       })
     : null;
 
+  const isGbpCust = customerCurrency.toUpperCase() === 'GBP';
+  const defaultFeeVatPct = isGbpCust
+    ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+    : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
+
   const bd = inv
     ? {
         serviceCharge: money(inv.serviceCharge),
         siteVisitFee: money(inv.siteVisitFee),
         platformFee: money(inv.platformFee),
+        platformFeePercentage:
+          pricingRule?.type === 'FIXED'
+            ? null
+            : pricingRule?.percentage ??
+              (money(inv.platformFee) > 0 &&
+              money(inv.serviceCharge) + money(inv.siteVisitFee) - money(inv.traderOfferDiscount) > 0
+                ? round2(
+                    (money(inv.platformFee) /
+                      (money(inv.serviceCharge) + money(inv.siteVisitFee) - money(inv.traderOfferDiscount))) *
+                      100
+                  )
+                : null),
+        platformFeeVat: money(inv.platformFeeVat),
+        traderVatAmount: money(inv.traderVatAmount),
+        traderVatPercent:
+          inv.traderVatRate != null
+            ? round2(money(inv.traderVatRate) * 100)
+            : Number(getPlatformSetting(isGbpCust ? 'pricing.vat.uk_standard_rate' : 'pricing.vat.trader_standard_rate') ?? (isGbpCust ? 20 : 13.5)),
         discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
         tax: money(inv.tax),
         totalAmount: money(inv.totalAmount),
@@ -271,6 +298,10 @@ export const getJobQuoteDetail = async (
           serviceCharge: calculated.serviceCharge,
           siteVisitFee: calculated.siteVisitFee,
           platformFee: calculated.platformFee,
+          platformFeePercentage: calculated.platformFeePercentage,
+          platformFeeVat: calculated.platformFeeVat,
+          traderVatAmount: calculated.traderVatAmount,
+          traderVatPercent: round2(calculated.traderVatRate * 100),
           discount: round2(calculated.traderOfferDiscount + calculated.promoDiscount),
           tax: calculated.tax,
           totalAmount: calculated.totalAmount,
@@ -290,48 +321,19 @@ export const getJobQuoteDetail = async (
     return `${isNegative ? '-' : ''}${customerMeta.symbol} ${abs.toFixed(2)}`;
   };
 
-  const paymentSummaryList = [
-    ...(serviceFee > 0
-      ? [
-          {
-            label: 'Service Fee',
-            amount: formatCur(serviceFee),
-          },
-        ]
-      : []),
-    ...(siteVisitFee > 0
-      ? [
-          {
-            label: 'Site Visit Fee',
-            amount: formatCur(siteVisitFee),
-          },
-        ]
-      : []),
-    ...(discount > 0
-      ? [
-          {
-            label: 'Discount',
-            amount: formatCur(-discount),
-          },
-        ]
-      : []),
-    ...(processingFee > 0
-      ? [
-          {
-            label: 'Platform Fee',
-            amount: formatCur(processingFee),
-          },
-        ]
-      : []),
-    ...(vatAmount > 0
-      ? [
-          {
-            label: 'VAT',
-            amount: formatCur(vatAmount),
-          },
-        ]
-      : []),
-  ];
+  const paymentSummaryList = buildCustomerPaymentSummaryList({
+    serviceFee,
+    siteVisitFee,
+    discount,
+    platformFee: processingFee,
+    platformFeePercentage: bd.platformFeePercentage,
+    traderVatAmount: bd.traderVatAmount,
+    traderVatPercent: bd.traderVatPercent,
+    platformFeeVat: bd.platformFeeVat,
+    platformFeeVatPercent: defaultFeeVatPct,
+    totalVat: vatAmount,
+    formatCur,
+  });
 
   return {
     quoteId: quote.id,

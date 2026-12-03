@@ -280,7 +280,10 @@ export const computeInvoiceBreakdown = (input: {
     siteVisitFee: siteVisitPart,
     traderNet,
     platformFee,
+    platformFeeType: feeType,
+    platformFeePercentage: feeType === 'PERCENTAGE' ? feePercentage : null,
     platformFeeVat,
+    platformFeeVatRate,
     twoThirdsRuleTriggered,
     traderVatRate,
     traderVatAmount,
@@ -289,6 +292,86 @@ export const computeInvoiceBreakdown = (input: {
     currencyCode: input.currencyCode ?? 'EUR',
     purpose: input.purpose ?? 'SERVICE',
   };
+};
+
+/** Customer-facing Payment Summary rows with explicit Platform Fee % and Service/Platform VAT split. */
+export const buildCustomerPaymentSummaryList = (input: {
+  serviceFee: number;
+  serviceLabel?: 'Service Fee' | 'Site Visit Fee';
+  materialsTotal?: number;
+  siteVisitFee?: number;
+  discount?: number;
+  platformFee: number;
+  platformFeePercentage?: number | null;
+  traderVatAmount?: number;
+  traderVatPercent?: number | null;
+  platformFeeVat?: number;
+  platformFeeVatPercent?: number | null;
+  totalVat: number;
+  formatCur: (amt: number) => string;
+}): Array<{ label: string; amount: string }> => {
+  const {
+    serviceFee,
+    serviceLabel = 'Service Fee',
+    materialsTotal = 0,
+    siteVisitFee = 0,
+    discount = 0,
+    platformFee,
+    platformFeePercentage,
+    traderVatAmount = 0,
+    traderVatPercent,
+    platformFeeVat = 0,
+    platformFeeVatPercent,
+    totalVat,
+    formatCur,
+  } = input;
+
+  const pct = (v?: number | null) =>
+    v != null && Number.isFinite(v) ? `${Number.isInteger(v) ? v : Number(v.toFixed(2))}%` : null;
+
+  const feePct = pct(platformFeePercentage);
+  const serviceVatPct = pct(traderVatPercent);
+  const feeVatPct = pct(platformFeeVatPercent);
+
+  const rows: Array<{ label: string; amount: string }> = [];
+  if (serviceFee > 0) rows.push({ label: serviceLabel, amount: formatCur(serviceFee) });
+  if (materialsTotal > 0) rows.push({ label: 'Materials', amount: formatCur(materialsTotal) });
+  if (siteVisitFee > 0) rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee) });
+  if (discount > 0) rows.push({ label: 'Discount', amount: formatCur(-discount) });
+  if (platformFee > 0) {
+    rows.push({
+      label: feePct ? `Platform Fee (${feePct})` : 'Platform Fee',
+      amount: formatCur(platformFee),
+    });
+  }
+
+  if (traderVatAmount > 0 && platformFeeVat > 0) {
+    rows.push({
+      label: serviceVatPct ? `VAT on Service (${serviceVatPct})` : 'VAT on Service',
+      amount: formatCur(traderVatAmount),
+    });
+    rows.push({
+      label: feeVatPct ? `VAT on Platform Fee (${feeVatPct})` : 'VAT on Platform Fee',
+      amount: formatCur(platformFeeVat),
+    });
+    rows.push({ label: 'Total VAT', amount: formatCur(totalVat) });
+  } else if (totalVat > 0) {
+    if (platformFeeVat > 0 && traderVatAmount === 0) {
+      rows.push({
+        label: feeVatPct ? `VAT on Platform Fee (${feeVatPct})` : 'VAT on Platform Fee',
+        amount: formatCur(platformFeeVat),
+      });
+    } else if (traderVatAmount > 0 && platformFeeVat === 0) {
+      rows.push({
+        label: serviceVatPct ? `VAT (${serviceVatPct})` : 'VAT',
+        amount: formatCur(traderVatAmount),
+      });
+    } else {
+      rows.push({ label: 'VAT', amount: formatCur(totalVat) });
+    }
+  }
+
+  return rows;
 };
 
 const jobInclude = {
@@ -357,6 +440,9 @@ const jobInclude = {
           traderOfferDiscount: true,
           promoDiscount: true,
           platformFee: true,
+          platformFeeVat: true,
+          traderVatRate: true,
+          traderVatAmount: true,
           tax: true,
           currencyCode: true,
           payments: {
@@ -1257,11 +1343,11 @@ export const resolveCustomerJobAmount = (
   );
   const isUpfrontInvoiceCovered = Boolean(
     invoice &&
-      invoice.status !== InvoiceStatus.UNPAID &&
-      invoice.status !== InvoiceStatus.REFUNDED &&
-      (!job.siteVisitRequested ||
-        money(invoice.platformFee) > 0 ||
-        job.quotes.length > 0)
+    invoice.status !== InvoiceStatus.UNPAID &&
+    invoice.status !== InvoiceStatus.REFUNDED &&
+    (!job.siteVisitRequested ||
+      money(invoice.platformFee) > 0 ||
+      job.quotes.length > 0)
   );
   const paidRequests = job.paymentRequests.filter(
     (p) => p.status === 'PAID' && !(isUpfrontInvoiceCovered && p.type === 'FULL_JOB')
@@ -1851,16 +1937,16 @@ const buildCustomerJobView = async (
 
   const serviceFee = hasPaymentRequests
     ? (isUpfrontFullCovered
-        ? round2(
-            money(upfrontInvoice?.serviceCharge) +
-              sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.serviceCharge)
-          )
-        : round2(
-            sum(requests, (r) => r.serviceCharge) +
-              (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
-                ? money(upfrontInvoice.serviceCharge)
-                : 0)
-          ))
+      ? round2(
+        money(upfrontInvoice?.serviceCharge) +
+        sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.serviceCharge)
+      )
+      : round2(
+        sum(requests, (r) => r.serviceCharge) +
+        (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
+          ? money(upfrontInvoice.serviceCharge)
+          : 0)
+      ))
     : round2(invoiceData ? invoiceData.serviceCharge : 0);
 
   // Platform Fee is flat €10.00 (+VAT) per job — deduplicate across requests and booking invoice
@@ -2013,64 +2099,58 @@ const buildCustomerJobView = async (
     return `${isNegative ? '-' : ''}${currencySymbol} ${abs.toFixed(2)}`;
   };
 
-  const paymentSummaryList = [
-    ...(serviceFee > 0
-      ? [
-        {
-          label:
-            isSiteVisit &&
-              !hasPaymentRequests &&
-              !isQuotedServiceInvoice &&
-              siteVisitFeePart === 0 &&
-              processingFee === 0
-              ? 'Site Visit Fee'
-              : 'Service Fee',
-          amount: formatCur(serviceFee),
-        },
-      ]
-      : []),
-    ...(materialsTotal > 0
-      ? [
-        {
-          label: 'Materials',
-          amount: formatCur(materialsTotal),
-        },
-      ]
-      : []),
-    ...(siteVisitFeePart > 0 &&
-      (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
-      ? [
-        {
-          label: 'Site Visit Fee',
-          amount: formatCur(siteVisitFeePart),
-        },
-      ]
-      : []),
-    ...(discount > 0
-      ? [
-        {
-          label: 'Discount',
-          amount: formatCur(-discount),
-        },
-      ]
-      : []),
-    ...(processingFee > 0
-      ? [
-        {
-          label: 'Platform Fee',
-          amount: formatCur(processingFee),
-        },
-      ]
-      : []),
-    ...(vatAmount > 0
-      ? [
-        {
-          label: 'VAT',
-          amount: formatCur(vatAmount),
-        },
-      ]
-      : []),
-  ];
+  const showSiteVisitAsService =
+    isSiteVisit &&
+    !hasPaymentRequests &&
+    !isQuotedServiceInvoice &&
+    siteVisitFeePart === 0 &&
+    processingFee === 0;
+  const shownSiteVisitFee =
+    siteVisitFeePart > 0 &&
+    (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
+      ? siteVisitFeePart
+      : 0;
+
+  const isGbpJob = currencyCode.toUpperCase() === 'GBP';
+  const defaultServiceVatPct = isGbpJob
+    ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+    : Number(getPlatformSetting('pricing.vat.trader_standard_rate') ?? 13.5);
+  const defaultFeeVatPct = isGbpJob
+    ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
+    : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
+
+  const invTraderVat = invoice ? money(invoice.traderVatAmount) : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0);
+  const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
+  const invTraderVatPct =
+    invoice?.traderVatRate != null
+      ? round2(money(invoice.traderVatRate) * 100)
+      : invoiceData?.traderVatRate != null
+        ? round2(invoiceData.traderVatRate * 100)
+        : defaultServiceVatPct;
+  const feePct =
+    invoiceData?.platformFeeType === 'FIXED'
+      ? null
+      : invoiceData?.platformFeePercentage != null
+        ? invoiceData.platformFeePercentage
+        : processingFee > 0 && serviceFee + shownSiteVisitFee + materialsTotal - discount > 0
+          ? round2((processingFee / (serviceFee + shownSiteVisitFee + materialsTotal - discount)) * 100)
+          : null;
+
+  const paymentSummaryList = buildCustomerPaymentSummaryList({
+    serviceFee,
+    serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
+    materialsTotal,
+    siteVisitFee: shownSiteVisitFee,
+    discount,
+    platformFee: processingFee,
+    platformFeePercentage: feePct,
+    traderVatAmount: invTraderVat,
+    traderVatPercent: invTraderVatPct,
+    platformFeeVat: invFeeVat,
+    platformFeeVatPercent: defaultFeeVatPct,
+    totalVat: vatAmount,
+    formatCur,
+  });
 
   if (paymentSummaryList.length === 0 && quoteEstimateAmount != null) {
     paymentSummaryList.push({
