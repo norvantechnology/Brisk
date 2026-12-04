@@ -2421,12 +2421,32 @@ const buildCustomerJobView = async (
     totalAmount,
     formattedTotalAmount: formatCur(totalAmount),
     paymentSummary: {
-      serviceFee: isSiteVisit ? 0 : serviceFee,
-      siteVisitFee: isSiteVisit ? (siteVisitFeePart > 0 ? siteVisitFeePart : serviceFee) : siteVisitFeePart,
-      processingFee,
-      discount,
-      vatPercentage,
-      vatAmount,
+      serviceFee: isAwaitingQuoteAcceptance ? 0 : isSiteVisit ? 0 : serviceFee,
+      traderDiscount: isAwaitingQuoteAcceptance ? 0 : invTraderDiscount,
+      materialsTotal: isAwaitingQuoteAcceptance ? 0 : materialsTotal,
+      siteVisitFee: isAwaitingQuoteAcceptance
+        ? 0
+        : isSiteVisit
+          ? siteVisitFeePart > 0
+            ? siteVisitFeePart
+            : serviceFee
+          : siteVisitFeePart,
+      traderVat: isAwaitingQuoteAcceptance ? 0 : invTraderVat,
+      traderSubtotal: isAwaitingQuoteAcceptance
+        ? 0
+        : round2(
+            Math.max(0, serviceFee - invTraderDiscount) +
+              materialsTotal +
+              shownSiteVisitFee +
+              invTraderVat
+          ),
+      processingFee: isAwaitingQuoteAcceptance ? 0 : processingFee,
+      vatOnPlatformFee: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
+      platformFeeVat: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
+      promoDiscount: isAwaitingQuoteAcceptance ? 0 : invPromoDiscount,
+      discount: isAwaitingQuoteAcceptance ? 0 : discount,
+      vatPercentage: isAwaitingQuoteAcceptance ? 0 : vatPercentage,
+      vatAmount: isAwaitingQuoteAcceptance ? 0 : vatAmount,
       totalPaid,
       amountDue,
       totalAmount,
@@ -2437,9 +2457,9 @@ const buildCustomerJobView = async (
       cardBrand: card?.brand ?? null,
       cardLast4: card?.last4 ?? null,
       /** Legacy keys — same values as serviceFee / processingFee / -discount / billed total. */
-      baseRate: isSiteVisit ? 0 : serviceFee,
-      platformFee: processingFee,
-      offerApplied: discount > 0 ? -discount : 0,
+      baseRate: isAwaitingQuoteAcceptance ? 0 : isSiteVisit ? 0 : serviceFee,
+      platformFee: isAwaitingQuoteAcceptance ? 0 : processingFee,
+      offerApplied: !isAwaitingQuoteAcceptance && discount > 0 ? -discount : 0,
       netPayout: totalAmount,
       confirmedPayments,
     },
@@ -2512,6 +2532,7 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     },
     totalAmount: view.totalAmount,
     formattedTotalAmount: view.formattedTotalAmount,
+    paymentSummary: view.paymentSummary,
     paymentSummaryList: view.paymentSummaryList,
     isPartPayment: view.isPartPayment,
     hasPendingPartial: view.hasPendingPartial,

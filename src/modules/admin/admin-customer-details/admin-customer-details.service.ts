@@ -1228,6 +1228,57 @@ export const getAdminJobDetail = async (where: Prisma.JobWhereInput, notFoundMes
 
   if (!job) throw new NotFoundError(notFoundMessage);
   const paymentDetails = resolveJobPaymentDetails(job);
+  const activeRequests = (job.paymentRequests ?? []).filter(
+    (r) => r.status === 'PAID' || r.status === 'SENT'
+  );
+  const inv = job.booking?.invoice ?? null;
+  const invMatchesRequest = Boolean(inv && activeRequests.some((r) => r.invoice?.id === inv.id));
+  const invIsSiteVisitOnly = Boolean(
+    inv &&
+      job.siteVisitRequested &&
+      money(inv.platformFee) === 0 &&
+      money(inv.siteVisitFee) === 0 &&
+      !job.quotes?.some((q) => q.status === 'ACCEPTED')
+  );
+  const upfrontCoveredFull = Boolean(
+    inv && !invMatchesRequest && !invIsSiteVisitOnly && activeRequests.some((r) => r.type === 'FULL_JOB')
+  );
+  const countedRequests = upfrontCoveredFull
+    ? activeRequests.filter((r) => r.type !== 'FULL_JOB')
+    : activeRequests;
+
+  const invTraderVat =
+    inv && !invMatchesRequest
+      ? inv.traderVatAmount != null
+        ? money(inv.traderVatAmount)
+        : Math.max(0, money(inv.tax) - money(inv.platformFeeVat))
+      : 0;
+  const invTraderNet =
+    inv && !invMatchesRequest
+      ? round2(
+          Math.max(0, money(inv.serviceCharge) - money(inv.traderOfferDiscount)) +
+            money(inv.materialsTotal) +
+            money(inv.siteVisitFee)
+        )
+      : 0;
+  const reqTraderVat = round2(
+    countedRequests.reduce(
+      (sum, r) => sum + Math.max(0, money(r.vatAmount) - money(r.platformFeeVat)),
+      0
+    )
+  );
+  const reqTraderNet = round2(
+    countedRequests.reduce(
+      (sum, r) => sum + money(r.serviceCharge) + money(r.materialsTotal) + money(r.siteVisitFee),
+      0
+    )
+  );
+
+  const traderVat = round2(invTraderVat + reqTraderVat);
+  const traderSubtotal = round2(invTraderNet + reqTraderNet + traderVat);
+  const vatOnPlatformFee = round2(
+    Math.max(inv ? money(inv.platformFeeVat) : 0, ...activeRequests.map((r) => money(r.platformFeeVat)))
+  );
 
   const traderPayoutBalance = buildJobPayoutBalance({
     id: job.id,
@@ -1250,7 +1301,12 @@ export const getAdminJobDetail = async (where: Prisma.JobWhereInput, notFoundMes
     paymentMethodLabel: paymentDetails.paymentMethodLabel,
     isKlarna: paymentDetails.isKlarna,
     paymentStatus: paymentDetails.paymentStatus,
-    paymentDetails,
+    paymentDetails: {
+      ...paymentDetails,
+      traderVat,
+      traderSubtotal,
+      vatOnPlatformFee,
+    },
     title: job.title,
     description: job.description,
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
