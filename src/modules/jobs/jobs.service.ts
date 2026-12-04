@@ -221,11 +221,13 @@ export const computeInvoiceBreakdown = (input: {
 
   const traderVatRate = !isVatReg
     ? 0
-    : hasCustomJobVat
-      ? input.pricingRule!.customVatRate! / 100
-      : twoThirdsRuleTriggered
-        ? traderTwoThirdsVatRate
-        : traderStandardVatRate;
+    : isSiteVisit
+      ? traderTwoThirdsVatRate
+      : hasCustomJobVat
+        ? input.pricingRule!.customVatRate! / 100
+        : twoThirdsRuleTriggered
+          ? traderTwoThirdsVatRate
+          : traderStandardVatRate;
 
   // Note: For 0%-rated jobs (e.g. Solar Installation), the job supply is 0% VAT,
   // while any Site Visit Fee still carries standard 13.5% (or UK 20%) VAT obligations.

@@ -77,11 +77,13 @@ export const buildJobPaymentBreakdown = (input: {
   const isVatReg = input.isTraderVatRegistered !== false;
   const traderVatRate = !isVatReg
     ? 0
-    : hasCustomJobVat
-      ? input.pricingRule!.customVatRate! / 100
-      : twoThirdsRuleTriggered
-        ? traderTwoThirdsVatRate
-        : traderStandardVatRate;
+    : input.siteVisitOnly
+      ? traderTwoThirdsVatRate
+      : hasCustomJobVat
+        ? input.pricingRule!.customVatRate! / 100
+        : twoThirdsRuleTriggered
+          ? traderTwoThirdsVatRate
+          : traderStandardVatRate;
   const traderVatAmount = !isVatReg
     ? 0
     : hasCustomJobVat
