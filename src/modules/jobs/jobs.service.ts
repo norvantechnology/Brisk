@@ -1685,7 +1685,7 @@ export const listMyJobsByTab = async (
       id: job.id,
       jobRef: job.jobRef,
       title: job.title,
-      status: isQuotationAccepted ? 'QUOTATION_ACCEPTED' : toDisplayStatus(displayStatus),
+      status: toDisplayStatus(displayStatus),
       statusLabel,
       date: formatDisplayDay(dateAt),
       dateAt,
@@ -2356,19 +2356,19 @@ const buildCustomerJobView = async (
     isSiteVisit,
     canReschedule,
     photos: job.photos.filter((p) => p.kind !== JobPhotoKind.PROOF).map((p) => p.photoUrl),
-    status: isQuotationAccepted
-      ? 'QUOTATION_ACCEPTED'
-      : toDisplayStatus(
-          cancelled
-            ? JobStatus.CANCELLED
-            : showPendingRating
-              ? 'PENDING_RATING'
-              : hasPendingPartial
-                ? 'PARTIAL_PAYMENT'
-                : finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING
-                  ? 'WORK_COMPLETED'
-                  : job.status
-        ),
+    status: toDisplayStatus(
+      cancelled
+        ? JobStatus.CANCELLED
+        : showPendingRating
+          ? 'PENDING_RATING'
+          : hasPendingPartial
+            ? 'PARTIAL_PAYMENT'
+            : finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING
+              ? 'WORK_COMPLETED'
+              : isQuotationAccepted
+                ? 'QUOTATION_ACCEPTED'
+                : job.status
+    ),
     statusBadge: showPendingRating
       ? 'Pending Rating'
       : isQuotationAccepted
