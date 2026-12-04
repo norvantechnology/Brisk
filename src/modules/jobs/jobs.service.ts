@@ -1400,7 +1400,7 @@ export const customerJobAmountSelect = {
     where: { status: { in: [QuoteStatus.ACCEPTED, QuoteStatus.PENDING] } },
     orderBy: [{ status: 'asc' as const }, { updatedAt: 'desc' as const }],
     take: 1,
-    select: { quotedAmount: true, currencyCode: true },
+    select: { id: true, status: true, quotedAmount: true, currencyCode: true },
   },
   booking: {
     select: {
@@ -1630,6 +1630,16 @@ export const listMyJobsByTab = async (
       (p) => p.type === 'PARTIAL' && p.status === 'SENT'
     );
 
+    const acceptedQuote = job.quotes.find((q) => q.status === QuoteStatus.ACCEPTED) ?? null;
+    const isQuotationAccepted =
+      !cancelled &&
+      !showPendingRating &&
+      !hasPendingPartial &&
+      !(finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING) &&
+      !isRescheduled &&
+      (job.status === JobStatus.QUOTED || job.status === JobStatus.PUBLISHED) &&
+      Boolean(acceptedQuote);
+
     const displayStatus = cancelled
       ? JobStatus.CANCELLED
       : showPendingRating
@@ -1640,7 +1650,9 @@ export const listMyJobsByTab = async (
             ? 'WORK_COMPLETED'
             : isRescheduled
               ? 'RESCHEDULED'
-              : job.status;
+              : isQuotationAccepted
+                ? 'QUOTATION_ACCEPTED'
+                : job.status;
 
     const statusLabel = showPendingRating
       ? 'Pending Rating'
@@ -1648,12 +1660,14 @@ export const listMyJobsByTab = async (
         ? 'Partial Payment'
         : isRescheduled
           ? 'Rescheduled'
-          : customerStatusBadgeFor(
-            job.status,
-            job.booking?.status ?? null,
-            job.booking?.finishedAt ?? null,
-            { paymentRequested, hasPendingPartial }
-          );
+          : isQuotationAccepted
+            ? 'Quotation Accepted'
+            : customerStatusBadgeFor(
+                job.status,
+                job.booking?.status ?? null,
+                job.booking?.finishedAt ?? null,
+                { paymentRequested, hasPendingPartial }
+              );
 
     const isDirectOpen = job.traderId != null && job.status === JobStatus.PUBLISHED;
     const hasQuotes =
@@ -1671,7 +1685,7 @@ export const listMyJobsByTab = async (
       id: job.id,
       jobRef: job.jobRef,
       title: job.title,
-      status: toDisplayStatus(displayStatus),
+      status: isQuotationAccepted ? 'QUOTATION_ACCEPTED' : toDisplayStatus(displayStatus),
       statusLabel,
       date: formatDisplayDay(dateAt),
       dateAt,
@@ -1707,6 +1721,7 @@ export const listMyJobsByTab = async (
           : '',
       hasQuotes,
       quotesCount: job._count?.quotes ?? 0,
+      quoteId: acceptedQuote?.id ?? null,
       quoteAmount: job.quotes[0] ? money(job.quotes[0].quotedAmount) : null,
       invoiceId,
       downloadUrl: finished && job.traderId ? `/jobs/${job.id}/invoice/download` : null,
@@ -2319,6 +2334,17 @@ const buildCustomerJobView = async (
   const isQuotedPendingPayment =
     !cancelled && !isPaymentCompleted && (hasQuotes || quotesCount > 0);
 
+  const acceptedQuote =
+    ((job as any).quotes ?? []).find((q: { id: string; status: string }) => q.status === 'ACCEPTED') ??
+    null;
+  const isQuotationAccepted =
+    !cancelled &&
+    !showPendingRating &&
+    !hasPendingPartial &&
+    !(finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING) &&
+    (job.status === JobStatus.QUOTED || job.status === JobStatus.PUBLISHED) &&
+    Boolean(acceptedQuote);
+
   const view = {
     id: job.id,
     jobRef: job.jobRef ? (job.jobRef.startsWith('#') ? job.jobRef : `#${job.jobRef}`) : null,
@@ -2330,25 +2356,29 @@ const buildCustomerJobView = async (
     isSiteVisit,
     canReschedule,
     photos: job.photos.filter((p) => p.kind !== JobPhotoKind.PROOF).map((p) => p.photoUrl),
-    status: toDisplayStatus(
-      cancelled
-        ? JobStatus.CANCELLED
-        : showPendingRating
-          ? 'PENDING_RATING'
-          : hasPendingPartial
-            ? 'PARTIAL_PAYMENT'
-            : finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING
-              ? 'WORK_COMPLETED'
-              : job.status
-    ),
+    status: isQuotationAccepted
+      ? 'QUOTATION_ACCEPTED'
+      : toDisplayStatus(
+          cancelled
+            ? JobStatus.CANCELLED
+            : showPendingRating
+              ? 'PENDING_RATING'
+              : hasPendingPartial
+                ? 'PARTIAL_PAYMENT'
+                : finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING
+                  ? 'WORK_COMPLETED'
+                  : job.status
+        ),
     statusBadge: showPendingRating
       ? 'Pending Rating'
-      : customerStatusBadgeFor(
-        job.status,
-        job.booking?.status ?? null,
-        job.booking?.finishedAt ?? null,
-        { paymentRequested, hasPendingPartial }
-      ),
+      : isQuotationAccepted
+        ? 'Quotation Accepted'
+        : customerStatusBadgeFor(
+            job.status,
+            job.booking?.status ?? null,
+            job.booking?.finishedAt ?? null,
+            { paymentRequested, hasPendingPartial }
+          ),
     hasPendingPartial,
     isPartPayment: requests.some((r) => r.type === 'PARTIAL'),
     flowType: hasPendingPartial
@@ -2358,6 +2388,7 @@ const buildCustomerJobView = async (
         : '',
     hasQuotes,
     quotesCount,
+    quoteId: acceptedQuote?.id ?? null,
     quoteAmount: quoteEstimateAmount,
     quotes: ((job as any).quotes ?? []).map((q: any) => ({
       id: q.id,
@@ -2539,6 +2570,7 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     flowType: view.flowType,
     hasQuotes: view.hasQuotes,
     quotesCount: view.quotesCount,
+    quoteId: view.quoteId,
     quoteAmount: view.quoteAmount,
     quotes: view.quotes,
     downloadUrl: view.downloadUrl,
