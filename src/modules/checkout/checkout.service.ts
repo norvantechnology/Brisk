@@ -627,10 +627,11 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
       { key: 'COMPANY' },
     ],
     /** True when a promo discount is on the invoice. */
-    promoApplied: money(invoice.promoDiscount) > 0,
+    promoApplied: money(invoice.promoDiscount) > 0 || Boolean(invoice.appliedPromoCode?.trim()),
     /** Currently applied promo code (uppercase), or null if none. */
     promoCode: invoice.appliedPromoCode ?? null,
-    alreadyApplied: false,
+    alreadyApplied: money(invoice.promoDiscount) > 0 || Boolean(invoice.appliedPromoCode?.trim()),
+    canApplyPromo: !(money(invoice.promoDiscount) > 0 || Boolean(invoice.appliedPromoCode?.trim())),
   };
 };
 
@@ -828,7 +829,14 @@ export const getInvoice = async (userId: string, invoiceId: string) => {
   assertInvoiceOwner(invoice, userId);
   const consistent = await ensureInvoiceTotalsConsistent(invoice);
   const base = serializeInvoice(consistent);
-  const briskOffers = await loadBriskOffersSheet(invoiceContext(consistent).job.categoryId, userId);
+  const briskOffers = base.alreadyApplied
+    ? {
+        applyPath: '/invoices/{invoiceId}/apply-promo',
+        categoryFilters: [],
+        items: [],
+        promoCodes: [],
+      }
+    : await loadBriskOffersSheet(invoiceContext(consistent).job.categoryId, userId);
   return {
     ...base,
     briskOffers,
@@ -906,9 +914,12 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
   if (invoice.paymentRequestId) {
     throw new BadRequestError('Promo codes cannot be applied to a trader payment request.');
   }
+  if (money(invoice.promoDiscount) > 0 || Boolean(invoice.appliedPromoCode?.trim())) {
+    throw new BadRequestError(
+      'A promo code has already been applied to this invoice and cannot be reapplied or replaced.'
+    );
+  }
 
-  // One promo at a time (no stacking). Same code → idempotent "already applied".
-  // Different code while UNPAID → replace previous promo.
   const code = input.code.trim().toUpperCase();
   const promo = await prisma.promoCode.findFirst({
     where: {
@@ -964,38 +975,7 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
     pricingRule,
   });
 
-  const storedCode = invoice.appliedPromoCode?.trim().toUpperCase() ?? null;
-  const existingDiscount = money(invoice.promoDiscount);
-  const sameCodeAlreadyApplied =
-    existingDiscount > 0 &&
-    (storedCode === code || (!storedCode && existingDiscount === breakdown.promoDiscount));
-
   const promoCode = promo.code.toUpperCase();
-
-  if (sameCodeAlreadyApplied) {
-    // Idempotent: heal totals / persist missing code, never stack.
-    await prisma.invoice.update({
-      where: { id: invoiceId },
-      data: {
-        promoDiscount: breakdown.promoDiscount,
-        appliedPromoCode: promoCode,
-        platformFee: breakdown.platformFee,
-        platformFeeVat: breakdown.platformFeeVat,
-        traderVatRate: breakdown.traderVatRate,
-        traderVatAmount: breakdown.traderVatAmount,
-        twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
-        tax: breakdown.tax,
-        totalAmount: breakdown.totalAmount,
-      },
-    });
-
-    return {
-      invoiceId,
-      promoApplied: true,
-      alreadyApplied: true,
-      promoCode,
-    };
-  }
 
   const updated = await prisma.invoice.update({
     where: { id: invoiceId },
