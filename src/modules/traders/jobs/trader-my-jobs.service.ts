@@ -925,7 +925,6 @@ type PaymentSummarySource = {
     trader?: { isVatRegistered?: boolean } | null;
     invoice?: {
       serviceCharge: Prisma.Decimal;
-      materialsTotal?: Prisma.Decimal | null;
       platformFee: Prisma.Decimal;
       platformFeeVat: Prisma.Decimal;
       traderVatAmount: Prisma.Decimal;
@@ -2065,17 +2064,12 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   const platformFee = invoice ? money(invoice.platformFee) : breakdown.platformFee;
   const platformFeeVat = invoice ? money(invoice.platformFeeVat) : breakdown.platformFeeVat;
   const materialCost = breakdown.materialsTotal;
-  const hasUnbilledMaterials = materialCost > money(invoice?.materialsTotal);
   // Preserve 13.5% precision instead of rounding to 14%
   const vatRate = round2(breakdown.vatRate * 100);
 
   // Trader VAT only (13.5% / 23% on their service charge — excludes platform fee VAT)
-  const traderVatAmount =
-    invoice && !hasUnbilledMaterials
-      ? money(invoice.traderVatAmount)
-      : breakdown.traderVatAmount;
-  const totalAmount =
-    invoice && !hasUnbilledMaterials ? money(invoice.totalAmount) : breakdown.totalAmount;
+  const traderVatAmount = invoice ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
+  const totalAmount = invoice ? money(invoice.totalAmount) : breakdown.totalAmount;
 
   // Net payout = Trader Net + Trader VAT (BRISK charges 0% commission; platform fee is paid by customer)
   const platformFeeGross = round2(platformFee + platformFeeVat);
@@ -3655,7 +3649,10 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
     throw new ConflictError('Job is already assigned to another trader.');
   }
   const canClaimPaidUnassigned =
-    (job.status === JobStatus.SCHEDULED || job.status === JobStatus.ACCEPTED) && !job.traderId;
+    (job.status === JobStatus.PAYMENT_PENDING ||
+      job.status === JobStatus.SCHEDULED ||
+      job.status === JobStatus.ACCEPTED) &&
+    !job.traderId;
   const quote = job.quotes[0];
   if (!quote || (!OPEN_FOR_QUOTES.includes(job.status) && !canClaimPaidUnassigned)) {
     throw new NotFoundError('This job is no longer waiting for your confirmation.', {
@@ -3671,13 +3668,23 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
       where: {
         id: job.id,
         OR: [
-          { traderId: null, status: { in: [...OPEN_FOR_QUOTES, JobStatus.SCHEDULED, JobStatus.ACCEPTED] } },
+          {
+            traderId: null,
+            status: {
+              in: [...OPEN_FOR_QUOTES, JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED],
+            },
+          },
           { traderId: quote.traderId, status: { in: OPEN_FOR_QUOTES } },
         ],
       },
       data: {
         traderId: quote.traderId,
-        status: job.scheduledDate ? JobStatus.SCHEDULED : JobStatus.ACCEPTED,
+        status:
+          job.status === JobStatus.PAYMENT_PENDING
+            ? JobStatus.PAYMENT_PENDING
+            : job.scheduledDate
+              ? JobStatus.SCHEDULED
+              : JobStatus.ACCEPTED,
         serviceCharge: amount,
       },
     });
@@ -4638,10 +4645,15 @@ const awaitingTraderConfirmationWhere = (traderId: string): Prisma.QuoteWhereInp
   traderId,
   status: QuoteStatus.ACCEPTED,
   job: {
-    status: { in: OPEN_FOR_QUOTES },
     AND: [
       {
-        OR: [{ traderId: null }, { traderId }],
+        OR: [
+          { status: { in: OPEN_FOR_QUOTES }, OR: [{ traderId: null }, { traderId }] },
+          {
+            traderId: null,
+            status: { in: [JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED] },
+          },
+        ],
       },
       {
         OR: [{ booking: null }, { booking: { traderId } }],
