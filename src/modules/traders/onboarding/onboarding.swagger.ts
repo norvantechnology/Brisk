@@ -461,6 +461,10 @@
  *                 type: string
  *                 example: "QQ123456C"
  *                 description: UK — National Insurance Number (alias of `ppsNumber`, stored in the same field).
+ *               vatNumber:
+ *                 type: string
+ *                 example: IE1234567X
+ *                 description: Optional VAT Number (same as Company Verification).
  *               bio:
  *                 type: string
  *                 maxLength: 300

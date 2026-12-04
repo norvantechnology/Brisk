@@ -288,6 +288,7 @@ const serializeOnboardingStatus = async (
             ...rawStepData.personal_info,
             fullLegalName: trader.fullLegalName ?? rawStepData.personal_info.fullLegalName,
             ppsNumber: trader.ppsNumber ?? rawStepData.personal_info.ppsNumber,
+            vatNumber: trader.vatNumber ?? rawStepData.personal_info.vatNumber,
             bio: trader.bio ?? rawStepData.personal_info.bio,
             yearsExperience: trader.yearsExperience ?? rawStepData.personal_info.yearsExperience,
             addressLine1: trader.addressLine1 ?? rawStepData.personal_info.addressLine1,
@@ -980,6 +981,7 @@ export const saveSoloProfile = async (
     data: {
       fullLegalName: input.fullLegalName,
       ppsNumber: personalId,
+      vatNumber: input.vatNumber,
       bio: input.bio,
       yearsExperience: input.yearsExperience ?? 0,
       addressLine1: input.addressLine1,
