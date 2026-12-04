@@ -1032,6 +1032,12 @@ router.get(
  *                     siteVisitFee: null
  *                     serviceCharge: 250
  *       404: { description: Job not found. }
+ */
+router.get(
+  '/customers/:id/jobs/:jobId',
+  validate(customerJobIdParamSchema),
+  controller.getJob
+);
 
 /**
  * @swagger
