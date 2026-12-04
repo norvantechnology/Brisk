@@ -1391,6 +1391,7 @@ export const toDisplayStatus = (status: string) => status.replace(/_/g, ' ');
 /** Fields needed by resolveCustomerJobAmount (My Jobs card + Job Progress pricing). */
 export const customerJobAmountSelect = {
   status: true,
+  quoteType: true,
   traderId: true,
   siteVisitRequested: true,
   serviceCharge: true,
@@ -1637,7 +1638,10 @@ export const listMyJobsByTab = async (
       !hasPendingPartial &&
       !(finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING) &&
       !isRescheduled &&
-      (job.status === JobStatus.QUOTED || job.status === JobStatus.PUBLISHED) &&
+      job.quoteType !== 'FIXED' &&
+      (job.status === JobStatus.QUOTED ||
+        job.status === JobStatus.PUBLISHED ||
+        job.status === JobStatus.PAYMENT_PENDING) &&
       Boolean(acceptedQuote);
 
     const displayStatus = cancelled
@@ -2342,7 +2346,10 @@ const buildCustomerJobView = async (
     !showPendingRating &&
     !hasPendingPartial &&
     !(finished && !paymentRequested && job.status === JobStatus.PAYMENT_PENDING) &&
-    (job.status === JobStatus.QUOTED || job.status === JobStatus.PUBLISHED) &&
+    job.quoteType !== 'FIXED' &&
+    (job.status === JobStatus.QUOTED ||
+      job.status === JobStatus.PUBLISHED ||
+      job.status === JobStatus.PAYMENT_PENDING) &&
     Boolean(acceptedQuote);
 
   const view = {
