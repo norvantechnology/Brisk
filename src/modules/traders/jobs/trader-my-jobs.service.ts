@@ -2067,9 +2067,11 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   // Preserve 13.5% precision instead of rounding to 14%
   const vatRate = round2(breakdown.vatRate * 100);
 
-  // Trader VAT only (13.5% / 23% on their service charge — excludes platform fee VAT)
-  const traderVatAmount = invoice ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
-  const totalAmount = invoice ? money(invoice.totalAmount) : breakdown.totalAmount;
+  // Trader VAT only (13.5% / 23% on their service charge + materials — excludes platform fee VAT)
+  const traderVatAmount =
+    invoice && materialCost === 0 ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
+  const totalAmount =
+    invoice && materialCost === 0 ? money(invoice.totalAmount) : breakdown.totalAmount;
 
   // Net payout = Trader Net + Trader VAT (BRISK charges 0% commission; platform fee is paid by customer)
   const platformFeeGross = round2(platformFee + platformFeeVat);
@@ -4486,7 +4488,7 @@ export const requestPayment = async (userId: string, jobId: string) => {
     return pr;
   });
 
-  // Notify Brisk admin that the trader has submitted a payment request (not the customer).
+  // Notify Brisk admin that the trader has submitted a payment request.
   await notifyBriskPaymentRequest(trader.id, paymentRequest, job);
 
   const screenPayload = await buildPaymentRequestScreenPayload(
@@ -4502,6 +4504,21 @@ export const requestPayment = async (userId: string, jobId: string) => {
       country: trader.country,
     }
   );
+
+  // If extra materials/charges created a remaining customer balance, notify the customer to pay.
+  if (hasRemainingCustomerBalance) {
+    pushUserNotification([job.customerId], {
+      type: 'PAYMENT_REQUESTED',
+      title: 'Additional Payment Requested',
+      message: `Your trader requested payment of ${screenPayload.currencySymbol}${money(paymentRequest.totalAmount).toFixed(2)} for "${job.title}".`,
+      data: {
+        type: 'PAYMENT_REQUESTED',
+        jobId: job.id,
+        paymentRequestId: paymentRequest.id,
+        invoiceId: paymentRequest.invoiceId ?? '',
+      },
+    });
+  }
 
   return {
     ...screenPayload,

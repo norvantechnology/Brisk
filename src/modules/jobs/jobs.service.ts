@@ -2503,8 +2503,17 @@ const buildCustomerJobView = async (
     },
     paymentSummaryList,
     confirmedPayments,
-    invoiceId: pendingPartialRequest?.invoice?.id ?? invoice?.id ?? null,
-    invoiceNumber: pendingPartialRequest?.invoice?.invoiceNumber ?? invoice?.invoiceNumber ?? null,
+    ...(() => {
+      const pendingSentRequest =
+        pendingPartialRequest ??
+        sentRequests.find((r) => r.invoice && r.invoice.status !== InvoiceStatus.PAID) ??
+        sentRequests[0] ??
+        null;
+      return {
+        invoiceId: pendingSentRequest?.invoice?.id ?? invoice?.id ?? null,
+        invoiceNumber: pendingSentRequest?.invoice?.invoiceNumber ?? invoice?.invoiceNumber ?? null,
+      };
+    })(),
     downloadUrl: finished && job.traderId ? `/jobs/${job.id}/invoice/download` : null,
     invoiceUrl: finished && job.traderId ? `/jobs/${job.id}/invoice/download` : null,
     receiptUrl: lastCardPayment ? `/payments/${lastCardPayment.id}/receipt` : null,
