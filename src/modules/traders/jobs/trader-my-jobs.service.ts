@@ -3098,9 +3098,9 @@ export const upsertQuote = async (
   if (!hasAmount) {
     // Case 2: Only Site Visit (no quotation amount submitted yet)
     return {
-      id: siteVisitPayload?.id ?? jobId,
+      id: siteVisitPayload?.requestId ?? jobId,
       quoteId: null,
-      siteVisitId: siteVisitPayload?.id ?? null,
+      siteVisitId: siteVisitPayload?.requestId ?? null,
       jobId,
       isSiteVisitRequired: true,
       isSiteVisit: true,
@@ -3171,7 +3171,7 @@ export const upsertQuote = async (
   return {
     id: quote.id,
     quoteId: quote.id,
-    siteVisitId: siteVisitPayload?.id ?? null,
+    siteVisitId: siteVisitPayload?.requestId ?? null,
     jobId,
     isSiteVisitRequired,
     isSiteVisit: isSiteVisitRequired,
