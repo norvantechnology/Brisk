@@ -2175,37 +2175,57 @@ const buildCustomerJobView = async (
   );
 
   const fullJobRequest = requests.find((r) => r.type === 'FULL_JOB');
+  const isUpfrontPaidBooking = Boolean(
+    invoice &&
+    invoice.status === InvoiceStatus.PAID &&
+    (!isSiteVisit || isQuotedServiceInvoice)
+  );
   const isUpfrontFullCovered = Boolean(
-    upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice) && fullJobRequest
+    (upfrontInvoice || (isUpfrontPaidBooking && fullJobRequest)) &&
+    (!isSiteVisit || isQuotedServiceInvoice) &&
+    fullJobRequest
   );
 
-  const materialsTotal = sum(requests, (r) => r.materialsTotal);
+  const nonFullMaterials = sum(
+    requests.filter((r) => r.type !== 'FULL_JOB'),
+    (r) => r.materialsTotal
+  );
+  const materialsTotal = fullJobRequest
+    ? round2(Math.max(money(fullJobRequest.materialsTotal), nonFullMaterials))
+    : round2(sum(requests, (r) => r.materialsTotal));
+
+  // Site Visit Fee is charged at most ONCE per job — never sum across booking invoice + payment requests.
+  const maxRequestSiteVisit = requests.reduce(
+    (max, r) => Math.max(max, money(r.siteVisitFee)),
+    0
+  );
   const siteVisitFeePart = round2(
-    sum(
-      requests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
-      (r) => r.siteVisitFee
-    ) +
-    (invoice && money(invoice.siteVisitFee) > 0
-      ? money(invoice.siteVisitFee)
-      : upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
+    Math.max(
+      invoice ? money(invoice.siteVisitFee) : 0,
+      maxRequestSiteVisit,
+      upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
         ? money(upfrontInvoice.serviceCharge)
-        : !invoice && isSiteVisit && invoiceData
-          ? invoiceData.siteVisitFee
-          : 0)
+        : 0,
+      !invoice && isSiteVisit && invoiceData ? invoiceData.siteVisitFee : 0
+    )
   );
 
+  const nonFullServiceFee = sum(
+    requests.filter((r) => r.type !== 'FULL_JOB'),
+    (r) => r.serviceCharge
+  );
   const serviceFee = hasPaymentRequests
     ? (isUpfrontFullCovered
       ? round2(
-        money(upfrontInvoice?.serviceCharge) +
-        sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.serviceCharge)
-      )
+          money(invoice?.serviceCharge ?? fullJobRequest?.serviceCharge) ||
+            nonFullServiceFee
+        )
       : round2(
-        sum(requests, (r) => r.serviceCharge) +
-        (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
-          ? money(upfrontInvoice.serviceCharge)
-          : 0)
-      ))
+          sum(requests, (r) => r.serviceCharge) +
+          (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
+            ? money(upfrontInvoice.serviceCharge)
+            : 0)
+        ))
     : round2(invoiceData ? invoiceData.serviceCharge : 0);
 
   // Platform Fee is flat €10.00 (+VAT) per job — deduplicate across requests and booking invoice
@@ -2223,24 +2243,38 @@ const buildCustomerJobView = async (
   const vatAmount = hasPaymentRequests
     ? (isUpfrontFullCovered
       ? round2(
-        money(upfrontInvoice?.tax) +
-        sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
-      )
+          Math.max(
+            money(fullJobRequest?.vatAmount),
+            round2(
+              money(invoice?.tax) +
+              sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
+            )
+          )
+        )
       : round2(sum(requests, (r) => r.vatAmount) + (upfrontInvoice ? money(upfrontInvoice.tax) : 0)))
     : round2(invoice ? money(invoice.tax) : (invoiceData ? invoiceData.tax : 0));
 
   const paidRequests = requests.filter((r) => r.status === 'PAID');
   const sentRequests = requests.filter((r) => r.status === 'SENT');
 
+  const paidBookingAmount =
+    invoice && invoice.status === InvoiceStatus.PAID && (Boolean(upfrontInvoice) || isUpfrontFullCovered || !hasPaymentRequests)
+      ? money(invoice.totalAmount)
+      : 0;
+  const unpaidBookingAmount =
+    invoice && invoice.status === InvoiceStatus.UNPAID && (Boolean(unpaidInvoice) || !hasPaymentRequests)
+      ? money(invoice.totalAmount)
+      : 0;
+
   const totalPaid = round2(
-    (upfrontInvoice ? money(upfrontInvoice.totalAmount) : (invoice && invoice.status === InvoiceStatus.PAID && !hasPaymentRequests ? money(invoice.totalAmount) : 0)) +
+    paidBookingAmount +
     sum(
       paidRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
       (r) => r.totalAmount
     )
   );
   const amountDue = round2(
-    (unpaidInvoice ? money(unpaidInvoice.totalAmount) : (invoice && invoice.status === InvoiceStatus.UNPAID && !hasPaymentRequests ? money(invoice.totalAmount) : 0)) +
+    unpaidBookingAmount +
     sum(
       sentRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
       (r) => r.totalAmount
@@ -2391,8 +2425,13 @@ const buildCustomerJobView = async (
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
 
-  const invTraderVat = invoice ? money(invoice.traderVatAmount) : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0);
   const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
+  const invTraderVat =
+    fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
+      ? round2(Math.max(0, money(fullJobRequest.vatAmount) - invFeeVat))
+      : invoice
+        ? money(invoice.traderVatAmount)
+        : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0);
   const invTraderVatPct =
     invoice?.traderVatRate != null
       ? round2(money(invoice.traderVatRate) * 100)

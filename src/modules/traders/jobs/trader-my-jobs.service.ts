@@ -1081,7 +1081,14 @@ const createPaymentRequest = async (
   data: Prisma.TraderPaymentRequestUncheckedCreateInput,
   existingPaidInvoiceId?: string | null
 ) => {
-  const request = await tx.traderPaymentRequest.create({ data });
+  const createData = existingPaidInvoiceId
+    ? {
+        ...data,
+        status: TraderPaymentRequestStatus.PAID,
+        paidAt: data.paidAt ?? new Date(),
+      }
+    : data;
+  const request = await tx.traderPaymentRequest.create({ data: createData });
   if (existingPaidInvoiceId) {
     const invoice = await tx.invoice.update({
       where: { id: existingPaidInvoiceId },
@@ -2659,6 +2666,9 @@ const ensureRemainingMaterialPaymentSettled = async (
       });
     }
 
+    const materialBase = round2(Math.min(materialsTotal, remainingBalance));
+    const materialVat = round2(Math.max(0, remainingBalance - materialBase));
+
     return createPaymentRequest(tx, {
       jobId: job.id,
       traderId: trader.id,
@@ -2669,14 +2679,14 @@ const ensureRemainingMaterialPaymentSettled = async (
       description: materialNames
         ? `Remaining payment for additional materials: ${materialNames}`
         : 'Remaining payment for additional materials added during the job.',
-      serviceCharge: remainingBalance,
-      materialsTotal: 0,
+      serviceCharge: 0,
+      materialsTotal: materialBase,
       siteVisitFee: 0,
       platformFee: 0,
       platformFeeVat: 0,
       twoThirdsRuleTriggered: false,
-      vatRate: 0,
-      vatAmount: 0,
+      vatRate: materialBase > 0 && materialVat > 0 ? round2(materialVat / materialBase) : 0,
+      vatAmount: materialVat,
       totalAmount: remainingBalance,
       currencyCode: currency.currencyCode,
     });
@@ -5239,14 +5249,13 @@ const buildJobInvoicePdf = async (
 
   const summary = buildSubmitPaymentSummary(job);
   const invoice = job.booking?.invoice;
-  const paymentStatus =
-    invoice?.status === InvoiceStatus.PAID ? 'PAID' : resolvePaymentStatusLabel(job);
+  const paymentStatus = resolvePaymentStatusLabel(job);
   const invoiceNumber =
     invoice?.invoiceNumber ||
     `INV-${(job.jobRef || job.id.slice(0, 8)).replace(/^#/, '')}`;
 
   const promoDiscount = invoice ? money(invoice.promoDiscount) : 0;
-  const customerVat = invoice ? money(invoice.tax) : round2(summary.vatAmount + summary.platformFeeVat);
+  const customerVat = round2(summary.vatAmount + summary.platformFeeVat);
 
   const lines = options.forTrader
     ? [
