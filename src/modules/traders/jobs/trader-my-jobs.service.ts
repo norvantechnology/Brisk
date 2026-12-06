@@ -2029,6 +2029,9 @@ const buildCancelledTimeline = (job: MyJobRow, cancelledAt: Date) => {
 const resolvePaymentStatusLabel = (job: MyJobRow): string => {
   const invoice = job.booking?.invoice;
   if (invoice?.status === 'REFUNDED') return 'REFUNDED';
+  const alreadyPaid = getJobPaidAmount(job);
+  const breakdown = computePaymentBreakdown(job);
+  if (alreadyPaid >= breakdown.totalAmount && breakdown.totalAmount > 0) return 'PAID';
   const finalRequest = job.paymentRequests.find(
     (p) =>
       p.type === TraderPaymentRequestType.FULL_JOB &&
@@ -2043,9 +2046,6 @@ const resolvePaymentStatusLabel = (job: MyJobRow): string => {
   const latestPayment = invoice?.payments?.[0];
   if (latestPayment?.status === 'COMPLETED') return 'PAID';
   if (latestPayment?.status === 'FAILED') return 'FAILED';
-  const alreadyPaid = getJobPaidAmount(job);
-  const breakdown = computePaymentBreakdown(job);
-  if (alreadyPaid >= breakdown.totalAmount && breakdown.totalAmount > 0) return 'PAID';
   if (alreadyPaid > 0) return 'PARTIALLY_PAID';
   const hasOpenPartial = job.paymentRequests.some(
     (p) =>
@@ -2240,7 +2240,8 @@ const buildOutcomePaymentSummary = (
     vatRate: summary.vatRate,
     vatAmount: moneyLabel(summary.vatAmount),
     netPayout: moneyLabel(summary.netPayout),
-    totalAmount: moneyLabel(summary.totalAmount),
+    totalAmount: moneyLabel(summary.netPayout),
+    customerTotalAmount: moneyLabel(summary.totalAmount),
     currencyCode: currency.currencyCode,
     currencySymbol: currency.currencySymbol,
     paymentStatus: resolvePaymentStatusLabel(job),
