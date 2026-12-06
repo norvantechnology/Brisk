@@ -2231,7 +2231,7 @@ const buildOutcomePaymentSummary = (
 
   return {
     baseRate: moneyLabel(summary.baseRate),
-    platformFee: moneyLabel(summary.platformFee),
+    platformFee: moneyLabel(0),
     offerApplied: moneyLabel(summary.offerApplied),
     materialsTotal: moneyLabel(summary.materialsTotal),
     materialCost: moneyLabel(summary.materialCost),
@@ -2241,7 +2241,6 @@ const buildOutcomePaymentSummary = (
     vatAmount: moneyLabel(summary.vatAmount),
     netPayout: moneyLabel(summary.netPayout),
     totalAmount: moneyLabel(summary.netPayout),
-    customerTotalAmount: moneyLabel(summary.totalAmount),
     currencyCode: currency.currencyCode,
     currencySymbol: currency.currencySymbol,
     paymentStatus: resolvePaymentStatusLabel(job),
@@ -2392,7 +2391,7 @@ export const getJobOutcomeDetail = async (
   const outcomePaymentSummary = buildOutcomePaymentSummary(job, currency);
   const paymentSummaryList = buildOutcomePaymentSummaryList(summaryNumbers, currency);
   const netPayout = formatMoneyFixed2(currency.currencySymbol, summaryNumbers.netPayout);
-  const totalAmount = formatMoneyFixed2(currency.currencySymbol, summaryNumbers.totalAmount);
+  const totalAmount = netPayout;
 
   return {
     id: job.id,
@@ -2637,10 +2636,21 @@ const ensureRemainingMaterialPaymentSettled = async (
       jobCountry: job.address?.country ?? job.customer.country,
       traderCountry: trader.user.country ?? trader.country,
     });
+    const paidMaterialAmount = round2(
+      requests
+        .filter(
+          (r) =>
+            r.status === TraderPaymentRequestStatus.PAID &&
+            (money(r.materialsTotal) > 0 || r.title === 'Additional Materials Payment')
+        )
+        .reduce((s, r) => s + money(r.totalAmount), 0)
+    );
+    const materialGross = round2(materialsTotal * (1 + bd.vatRate));
+    const netRemaining = round2(Math.max(0, bd.totalAmount - alreadyPaid));
     return {
       breakdown: bd,
       currency: curr,
-      remainingBalance: round2(Math.max(0, bd.totalAmount - alreadyPaid)),
+      remainingBalance: Math.min(round2(Math.max(0, materialGross - paidMaterialAmount)), netRemaining > 0 ? netRemaining : materialGross),
     };
   })();
 
@@ -4185,7 +4195,9 @@ export const getPartialPaymentScreen = async (userId: string, jobId: string) => 
         r.status === TraderPaymentRequestStatus.PAID
     )
     .map((r) => {
-      const amount = money(r.totalAmount);
+      const amount = round2(
+        Math.max(0, money(r.totalAmount) - money(r.platformFee) - money(r.platformFeeVat))
+      );
       const rowCurrencyCode = r.currencyCode || currency.currencyCode;
       const rowCurrencySymbol =
         rowCurrencyCode === currency.currencyCode
