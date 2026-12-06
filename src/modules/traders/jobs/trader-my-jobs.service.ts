@@ -2590,6 +2590,115 @@ export const arriveAtJob = async (userId: string, jobId: string) => {
   return getMyJobDetail(userId, jobId);
 };
 
+const ensureRemainingMaterialPaymentSettled = async (
+  trader: TraderContext,
+  job: MyJobRow,
+  userId: string,
+  photoUrls: string[]
+) => {
+  const requests = await loadJobPaymentRequests(job.id, trader.id);
+  const openPartial = requests.find(
+    (r) =>
+      r.type === TraderPaymentRequestType.PARTIAL &&
+      r.status === TraderPaymentRequestStatus.SENT
+  );
+  if (openPartial) {
+    throw new BadRequestError(
+      'A partial/material payment request is currently pending. Wait for the customer to pay or cancel it before finishing the job.',
+      {
+        code: 'MATERIAL_PAYMENT_PENDING',
+        data: {
+          paymentRequestId: openPartial.id,
+          remainingBalance: money(openPartial.totalAmount),
+        },
+      }
+    );
+  }
+
+  const materialsTotal = round2(job.materials.reduce((s, m) => s + money(m.price), 0));
+  if (materialsTotal <= 0) return;
+
+  const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
+  if (alreadyPaid <= 0) return;
+
+  const { breakdown, currency, remainingBalance } = await (async () => {
+    const { breakdown: bd } = await buildFullJobPaymentRequestData(job, trader);
+    const curr = await resolveDiscoverCurrency({
+      customerPreferredCurrency: job.customer.preferredCurrency,
+      traderPreferredCurrency: trader.user.preferredCurrency,
+      jobCountry: job.address?.country ?? job.customer.country,
+      traderCountry: trader.user.country ?? trader.country,
+    });
+    return {
+      breakdown: bd,
+      currency: curr,
+      remainingBalance: round2(Math.max(0, bd.totalAmount - alreadyPaid)),
+    };
+  })();
+
+  if (remainingBalance <= 0.001) return;
+
+  const existingUrls = new Set(
+    job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
+  );
+  const newPhotoUrls = photoUrls.filter((u) => !existingUrls.has(u));
+  const materialNames = job.materials
+    .map((m) => m.name)
+    .filter(Boolean)
+    .join(', ');
+
+  const paymentRequest = await prisma.$transaction(async (tx) => {
+    if (newPhotoUrls.length > 0) {
+      await tx.jobPhoto.createMany({
+        data: newPhotoUrls.map((photoUrl) => ({
+          jobId: job.id,
+          photoUrl,
+          kind: JobPhotoKind.PROOF,
+          uploadedById: userId,
+        })),
+      });
+    }
+
+    return createPaymentRequest(tx, {
+      jobId: job.id,
+      traderId: trader.id,
+      customerId: job.customerId,
+      type: TraderPaymentRequestType.PARTIAL,
+      status: TraderPaymentRequestStatus.SENT,
+      title: 'Additional Materials Payment',
+      description: materialNames
+        ? `Remaining payment for additional materials: ${materialNames}`
+        : 'Remaining payment for additional materials added during the job.',
+      serviceCharge: remainingBalance,
+      materialsTotal: 0,
+      siteVisitFee: 0,
+      platformFee: 0,
+      platformFeeVat: 0,
+      twoThirdsRuleTriggered: false,
+      vatRate: 0,
+      vatAmount: 0,
+      totalAmount: remainingBalance,
+      currencyCode: currency.currencyCode,
+    });
+  });
+
+  await notifyPaymentRequested(trader.id, paymentRequest);
+
+  throw new BadRequestError(
+    `Remaining material payment (${currency.currencySymbol} ${remainingBalance.toFixed(2)}) has been requested from the customer. You can proceed to the next step once the customer completes the payment.`,
+    {
+      code: 'MATERIAL_PAYMENT_PENDING',
+      data: {
+        paymentRequestId: paymentRequest.id,
+        invoiceId: paymentRequest.invoiceId,
+        remainingBalance,
+        totalJobAmount: breakdown.totalAmount,
+        alreadyPaid,
+      },
+    }
+  );
+};
+
 export const finishJob = async (userId: string, jobId: string) => {
   const trader = await getTraderContext(userId);
   const job = await assertMyJob(trader.id, jobId);
@@ -2610,6 +2719,8 @@ export const finishJob = async (userId: string, jobId: string) => {
   if (proofCount <= 0) {
     throw new BadRequestError('Upload at least one work-proof photo before finishing.');
   }
+
+  await ensureRemainingMaterialPaymentSettled(trader, job, userId, []);
 
   const now = new Date();
   // Finish only marks work done — trader must still open Payment Request and send it.
@@ -2725,30 +2836,27 @@ export const submitJobCompletion = async (
   }
 
   // ── Mark as Finished path ────────────────────────────────────────────────
-  const requests = await loadJobPaymentRequests(jobId, trader.id);
-  const hasOpenPartial = requests.some(
-    (r) =>
-      r.type === TraderPaymentRequestType.PARTIAL &&
-      r.status === TraderPaymentRequestStatus.SENT
+  await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
+
+  const existingProofUrls = new Set(
+    job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
   );
-  if (hasOpenPartial) {
-    throw new BadRequestError(
-      'A partial payment request is currently pending. Wait for the customer to pay or cancel it before finishing the job.'
-    );
-  }
+  const newProofUrls = photoUrls.filter((u) => !existingProofUrls.has(u));
 
   const now = new Date();
   // Proof + finish only — do not auto-send payment request (trader navigates to Request Payment).
   // Keep job in progress until trader explicitly submits payment request.
   await prisma.$transaction(async (tx) => {
-    await tx.jobPhoto.createMany({
-      data: photoUrls.map((photoUrl) => ({
-        jobId,
-        photoUrl,
-        kind: JobPhotoKind.PROOF,
-        uploadedById: userId,
-      })),
-    });
+    if (newProofUrls.length > 0) {
+      await tx.jobPhoto.createMany({
+        data: newProofUrls.map((photoUrl) => ({
+          jobId,
+          photoUrl,
+          kind: JobPhotoKind.PROOF,
+          uploadedById: userId,
+        })),
+      });
+    }
     await tx.booking.update({
       where: { id: job.booking!.id },
       data: { finishedAt: now, status: BookingStatus.COMPLETED },
