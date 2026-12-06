@@ -3893,7 +3893,7 @@ export const getCustomerSiteVisitProposal = async (
     traderVatPercent: round2(siteVisitBd.traderVatRate * 100),
     platformFeeVat: 0,
     totalVat: siteVisitBd.tax,
-    formatCur,
+    formatCur: fmtCur,
   });
   const availableSlots = (traderSerialized.slots ?? []).slice(0, 3);
   const isReschedule = visit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED;
