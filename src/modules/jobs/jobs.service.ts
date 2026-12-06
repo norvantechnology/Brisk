@@ -1966,9 +1966,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           ? 'SITE VISIT CONFIRMED'
           : visit.status === TraderSiteVisitStatus.COMPLETED
             ? 'SITE VISIT COMPLETED'
-            : visit.status === TraderSiteVisitStatus.REJECTED
-              ? 'REJECTED'
-              : 'SITE VISIT REQUESTED';
+            : 'SITE VISIT REQUESTED';
       const displayPriceLabel =
         siteVisitFeeAmount != null
           ? `${customerMeta.symbol}${siteVisitFeeAmount}`
@@ -1991,7 +1989,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         originalCurrencySymbol: customerMeta.symbol,
         exchangeRate: 1,
         displayPriceLabel,
-        notes: visit.notes,
+        notes: null as string | null,
         estimatedDays: null as number | null,
         status: visit.status,
         selectionStatus,
