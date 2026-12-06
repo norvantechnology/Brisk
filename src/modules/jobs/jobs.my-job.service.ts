@@ -164,7 +164,175 @@ export const getJobQuoteDetail = async (
       },
     },
   });
-  if (!quote) throw new NotFoundError('Quotation not found for this job.');
+  if (!quote) {
+    const visitReq = await prisma.traderSiteVisitRequest.findFirst({
+      where: {
+        jobId,
+        job: { customerId },
+        status: { not: 'CANCELLED' },
+        OR: [{ id: quoteId }, { jobId: quoteId }],
+      },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        slots: { orderBy: { sortOrder: 'asc' }, take: 3 },
+        job: {
+          select: {
+            id: true,
+            jobRef: true,
+            title: true,
+            status: true,
+            siteVisitFee: true,
+            categoryId: true,
+            subcategoryId: true,
+          },
+        },
+        trader: {
+          select: {
+            id: true,
+            userId: true,
+            businessName: true,
+            bio: true,
+            traderType: true,
+            profilePhotoUrl: true,
+            coverImageUrl: true,
+            yearsExperience: true,
+            avgRating: true,
+            topRated: true,
+            verificationStatus: true,
+            isVatRegistered: true,
+            city: true,
+            county: true,
+            country: true,
+            createdAt: true,
+            user: { select: { fullName: true, profilePhotoUrl: true } },
+            _count: { select: { ratingsReceived: true } },
+          },
+        },
+      },
+    });
+    if (!visitReq || !visitReq.job) {
+      throw new NotFoundError('Quotation not found for this job.');
+    }
+
+    const vJob = visitReq.job;
+    const vt = visitReq.trader;
+    const [vJobsCompleted, vReviews, vLastChat] = await Promise.all([
+      prisma.booking.count({ where: { traderId: vt.id, finishedAt: { not: null } } }),
+      prisma.ratingReview.findMany({
+        where: { traderId: vt.id },
+        orderBy: { createdAt: 'desc' },
+        take: query.reviewsLimit,
+        include: { customer: { select: { fullName: true, profilePhotoUrl: true } } },
+      }),
+      prisma.chatMessage.findFirst({
+        where: { jobId, senderId: { in: [customerId, vt.userId] } },
+        orderBy: { sentAt: 'desc' },
+        select: { message: true, imageUrl: true },
+      }),
+    ]);
+
+    const feeAmt = vJob.siteVisitFee != null ? money(vJob.siteVisitFee) : 0;
+    const vPricingRule = await resolvePricingRuleForJob({
+      subcategoryId: vJob.subcategoryId,
+      categoryId: vJob.categoryId,
+    });
+    const vBd = computeInvoiceBreakdown({
+      serviceCharge: feeAmt,
+      traderOfferDiscount: 0,
+      siteVisitFee: feeAmt,
+      isTraderVatRegistered: vt.isVatRegistered ?? true,
+      currencyCode: 'EUR',
+      purpose: 'SITE_VISIT_FEE',
+      pricingRule: vPricingRule,
+    });
+    const vSym = '€';
+    const vFormatCur = (amt: number) => `${amt < 0 ? '-' : ''}${vSym} ${Math.abs(amt).toFixed(2)}`;
+    const vSummaryList = buildCustomerPaymentSummaryList({
+      serviceFee: feeAmt,
+      serviceLabel: 'Site Visit Fee',
+      platformFee: 0,
+      currencySymbol: vSym,
+      traderVatAmount: vBd.traderVatAmount,
+      traderVatPercent: round2(vBd.traderVatRate * 100),
+      platformFeeVat: 0,
+      totalVat: vBd.tax,
+      formatCur: vFormatCur,
+    });
+    const vAvailableSlots = (visitReq.slots ?? []).map((s) => ({
+      id: s.id,
+      date: s.visitDate.toISOString().slice(0, 10),
+      timeSlot: s.timeSlot,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      isSelected: s.isSelected,
+    }));
+    const vIsOpen = visitReq.status === 'PENDING' || visitReq.status === 'RESCHEDULE_REQUIRED';
+    const vChatMsg = vLastChat ? (vLastChat.message?.trim() || (vLastChat.imageUrl ? 'Photo' : null)) : null;
+
+    return {
+      quoteId: null,
+      jobId: vJob.id,
+      jobRef: vJob.jobRef,
+      jobTitle: vJob.title,
+      jobStatus: toDisplayStatus(vJob.status),
+      isSiteVisitRequired: true,
+      isSiteVisit: true,
+      siteVisitRequestId: visitReq.id,
+      requestId: visitReq.id,
+      availableSlots: vAvailableSlots,
+      quoteAmount: null,
+      siteVisitFee: feeAmt,
+      totalPayable: vBd.totalAmount,
+      isReschedule: visitReq.status === 'RESCHEDULE_REQUIRED',
+      amount: null,
+      currencyCode: 'EUR',
+      currencySymbol: vSym,
+      originalAmount: null,
+      originalCurrencyCode: 'EUR',
+      originalCurrencySymbol: vSym,
+      exchangeRate: 1,
+      displayPriceLabel: vFormatCur(feeAmt),
+      totalAmount: vBd.totalAmount,
+      formattedTotalAmount: vFormatCur(vBd.totalAmount),
+      paymentSummaryList: vSummaryList,
+      notes: null,
+      estimatedDays: null,
+      status: visitReq.status,
+      selectionStatus: vIsOpen ? 'PENDING' : visitReq.status,
+      invoiceId: null,
+      canAccept: vIsOpen,
+      requestedAt: visitReq.createdAt,
+      createdAt: visitReq.createdAt,
+      trader: {
+        id: vt.id,
+        displayName: traderName(vt),
+        fullName: vt.user.fullName,
+        businessName: vt.businessName,
+        traderType: vt.traderType,
+        profilePhotoUrl: vt.profilePhotoUrl ?? vt.user.profilePhotoUrl ?? null,
+        coverImageUrl: vt.coverImageUrl,
+        bio: vt.bio,
+        location: [vt.city, vt.county, vt.country].filter(Boolean).join(', '),
+        yearsExperience: vt.yearsExperience ?? 0,
+        avgRating: Number(vt.avgRating ?? 0),
+        reviewsCount: vt._count.ratingsReceived,
+        jobsCompleted: vJobsCompleted,
+        isTopRated: vt.topRated,
+        isVerified: vt.verificationStatus === 'VERIFIED',
+        chatMsg: vChatMsg,
+        memberSince: vt.createdAt,
+      },
+      reviews: vReviews.map((r) => ({
+        id: r.id,
+        rating: r.stars,
+        review: r.review,
+        createdAt: r.createdAt,
+        date: formatDisplayDay(r.createdAt),
+        customerName: shortName(r.customer.fullName),
+        customerPhotoUrl: r.customer.profilePhotoUrl,
+      })),
+    };
+  }
 
   const [jobsCompleted, reviews, currency, lastChat, traderVisit] = await Promise.all([
     prisma.booking.count({ where: { traderId: quote.traderId, finishedAt: { not: null } } }),

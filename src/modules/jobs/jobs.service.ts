@@ -3852,10 +3852,18 @@ export const getCustomerSiteVisitProposal = async (
             select: {
               id: true,
               businessName: true,
+              bio: true,
+              traderType: true,
               profilePhotoUrl: true,
+              coverImageUrl: true,
+              yearsExperience: true,
               avgRating: true,
               topRated: true,
               verificationStatus: true,
+              city: true,
+              county: true,
+              country: true,
+              createdAt: true,
               user: { select: { fullName: true, profilePhotoUrl: true } },
               _count: { select: { ratingsReceived: true } },
             },
@@ -3898,8 +3906,35 @@ export const getCustomerSiteVisitProposal = async (
   const availableSlots = (traderSerialized.slots ?? []).slice(0, 3);
   const isReschedule = visit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED;
 
+  const visitTrader = (visit as any).trader;
+  const enrichedTrader = traderSerialized.trader
+    ? {
+        ...traderSerialized.trader,
+        displayName:
+          visitTrader?.businessName ||
+          visitTrader?.user?.fullName ||
+          traderSerialized.trader.name,
+        fullName: visitTrader?.user?.fullName ?? null,
+        businessName: visitTrader?.businessName ?? null,
+        traderType: visitTrader?.traderType ?? null,
+        coverImageUrl: visitTrader?.coverImageUrl ?? null,
+        bio: visitTrader?.bio ?? null,
+        location: [visitTrader?.city, visitTrader?.county, visitTrader?.country]
+          .filter(Boolean)
+          .join(', '),
+        yearsExperience: visitTrader?.yearsExperience ?? 0,
+        isTopRated: Boolean(visitTrader?.topRated),
+        memberSince: visitTrader?.createdAt ?? null,
+      }
+    : null;
+
   return {
     ...traderSerialized,
+    trader: enrichedTrader,
+    reviews: [],
+    quoteId: null,
+    siteVisitRequestId: visit.id,
+    canAccept: traderSerialized.canConfirm,
     jobId: job.id,
     jobRef: job.jobRef ?? null,
     title: job.title,
