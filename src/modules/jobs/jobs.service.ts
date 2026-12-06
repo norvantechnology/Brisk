@@ -786,6 +786,8 @@ const serializeCustomerSiteVisitTrader = (v: SiteVisitRequestRow) => {
 
   return {
     requestId: v.id,
+    quoteId: v.id,
+    siteVisitRequestId: v.id,
     trader: v.trader
       ? {
         id: v.trader.id,
@@ -1789,6 +1791,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
       description: true,
       status: true,
       traderId: true,
+      siteVisitFee: true,
       category: { select: { id: true, name: true } },
       subcategory: { select: { id: true, name: true } },
       booking: { select: { invoice: { select: { status: true } } } },
@@ -1816,6 +1819,41 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
       },
     },
   });
+
+  const siteVisitRequests = await prisma.traderSiteVisitRequest.findMany({
+    where: {
+      jobId,
+      status: { not: TraderSiteVisitStatus.CANCELLED },
+    },
+    orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+    include: {
+      slots: {
+        orderBy: [{ sortOrder: 'asc' }, { visitDate: 'asc' }],
+        take: 3,
+      },
+      trader: {
+        select: {
+          id: true,
+          businessName: true,
+          profilePhotoUrl: true,
+          avgRating: true,
+          topRated: true,
+          verificationStatus: true,
+          yearsExperience: true,
+          city: true,
+          user: { select: { fullName: true, profilePhotoUrl: true } },
+          _count: { select: { ratingsReceived: true } },
+        },
+      },
+    },
+  });
+
+  const visitByTraderId = new Map<string, (typeof siteVisitRequests)[number]>();
+  for (const visit of siteVisitRequests) {
+    if (!visitByTraderId.has(visit.traderId)) {
+      visitByTraderId.set(visit.traderId, visit);
+    }
+  }
 
   const customer = await prisma.user.findUnique({
     where: { id: customerId },
@@ -1866,11 +1904,18 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           ? `${customerMeta.symbol}${displayAmount} (approx ${originalSymbol}${originalAmount})`
           : `${customerMeta.symbol}${displayAmount}`;
 
+      const traderVisit = visitByTraderId.get(q.traderId) ?? null;
+
       return {
         id: q.id,
         quoteId: q.id,
+        siteVisitRequestId: traderVisit?.id ?? null,
         jobId: q.jobId,
+        isSiteVisitRequired: Boolean(traderVisit),
+        isSiteVisit: false,
+        siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
         amount: displayAmount,
+        quoteAmount: displayAmount,
         currencyCode: customerCurrency,
         currencySymbol: customerMeta.symbol,
         originalAmount,
@@ -1883,6 +1928,13 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         status: q.status,
         selectionStatus: toDisplayStatus(selectionStatus),
         canAccept: isOpen && q.status === QuoteStatus.PENDING,
+        availableSlots: traderVisit
+          ? traderVisit.slots.map((s) => ({
+              id: s.id,
+              date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
+              isSelected: s.isSelected,
+            }))
+          : [],
         requestedAt: q.requestedAt,
         createdAt: q.createdAt,
         trader: {
@@ -1901,11 +1953,78 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
     })
   );
 
+  const quotedTraderIds = new Set(quotes.map((q) => q.traderId));
+  const siteVisitFeeAmount = job.siteVisitFee != null ? money(job.siteVisitFee) : null;
+  const siteVisitOnlyItems = siteVisitRequests
+    .filter((visit) => !quotedTraderIds.has(visit.traderId))
+    .map((visit) => {
+      const isVisitOpen =
+        visit.status === TraderSiteVisitStatus.PENDING ||
+        visit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED;
+      const selectionStatus =
+        visit.status === TraderSiteVisitStatus.CONFIRMED
+          ? 'SITE VISIT CONFIRMED'
+          : visit.status === TraderSiteVisitStatus.COMPLETED
+            ? 'SITE VISIT COMPLETED'
+            : visit.status === TraderSiteVisitStatus.REJECTED
+              ? 'REJECTED'
+              : 'SITE VISIT REQUESTED';
+      const displayPriceLabel =
+        siteVisitFeeAmount != null
+          ? `${customerMeta.symbol}${siteVisitFeeAmount}`
+          : 'Site Visit';
+
+      return {
+        id: visit.id,
+        quoteId: visit.id,
+        siteVisitRequestId: visit.id,
+        jobId: visit.jobId,
+        isSiteVisitRequired: true,
+        isSiteVisit: true,
+        siteVisitFee: siteVisitFeeAmount,
+        amount: null as number | null,
+        quoteAmount: null as number | null,
+        currencyCode: customerCurrency,
+        currencySymbol: customerMeta.symbol,
+        originalAmount: siteVisitFeeAmount ?? 0,
+        originalCurrencyCode: customerCurrency,
+        originalCurrencySymbol: customerMeta.symbol,
+        exchangeRate: 1,
+        displayPriceLabel,
+        notes: visit.notes,
+        estimatedDays: null as number | null,
+        status: visit.status,
+        selectionStatus,
+        canAccept: isOpen && isVisitOpen,
+        availableSlots: visit.slots.map((s) => ({
+          id: s.id,
+          date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
+          isSelected: s.isSelected,
+        })),
+        requestedAt: visit.createdAt,
+        createdAt: visit.createdAt,
+        trader: {
+          id: visit.trader.id,
+          displayName: visit.trader.businessName || visit.trader.user.fullName,
+          fullName: visit.trader.user.fullName,
+          profilePhotoUrl: visit.trader.profilePhotoUrl ?? visit.trader.user.profilePhotoUrl ?? null,
+          avgRating: Number(visit.trader.avgRating ?? 0),
+          reviewsCount: visit.trader._count.ratingsReceived,
+          topRated: visit.trader.topRated,
+          isVerified: visit.trader.verificationStatus === 'VERIFIED',
+          yearsExperience: visit.trader.yearsExperience ?? 0,
+          city: visit.trader.city,
+        },
+      };
+    });
+
+  const allItems = [...items, ...siteVisitOnlyItems];
+
   return {
     jobId: job.id,
     jobStatus: toDisplayStatus(job.status),
     assignedTraderId: job.traderId,
-    awaitingTraderConfirmation: items.some(
+    awaitingTraderConfirmation: allItems.some(
       (i) => i.selectionStatus === 'PAYMENT PENDING' || i.selectionStatus === 'AWAITING TRADER CONFIRMATION'
     ),
     job: {
@@ -1917,7 +2036,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
       category: job.category,
       subcategory: job.subcategory,
     },
-    quotes: items,
+    quotes: allItems,
   };
 };
 
