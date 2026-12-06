@@ -3758,6 +3758,8 @@ export const confirmSiteVisitProposal = async (
       : null,
     timeSlot: updated.timeSlot,
     slotId: selectedSlotId,
+    scheduledDate: scheduledDateWithTime.toISOString(),
+    visitStatusBadge: 'Confirmed',
   };
 };
 
@@ -3870,6 +3872,32 @@ export const getCustomerSiteVisitProposal = async (
     ? formatAddressLine(fullJob.address)
     : [fullJob?.addressLine, fullJob?.city, fullJob?.postcode].filter(Boolean).join(', ') || null;
 
+  const siteVisitFeeAmt = job.siteVisitFee != null ? money(job.siteVisitFee) : 0;
+  const siteVisitCurrency = job.offer?.currencyCode || 'EUR';
+  const sym = (await getCurrencyMeta(siteVisitCurrency)).symbol;
+  const fmtCur = (amt: number) => `${amt < 0 ? '-' : ''}${sym} ${Math.abs(amt).toFixed(2)}`;
+  const siteVisitBd = computeInvoiceBreakdown({
+    serviceCharge: siteVisitFeeAmt,
+    traderOfferDiscount: 0,
+    siteVisitFee: siteVisitFeeAmt,
+    isTraderVatRegistered: true,
+    purpose: 'SITE_VISIT_FEE',
+    currencyCode: siteVisitCurrency,
+  });
+  const visitSummaryList = buildCustomerPaymentSummaryList({
+    serviceFee: siteVisitFeeAmt,
+    serviceLabel: 'Site Visit Fee',
+    platformFee: 0,
+    currencySymbol: sym,
+    traderVatAmount: siteVisitBd.traderVatAmount,
+    traderVatPercent: round2(siteVisitBd.traderVatRate * 100),
+    platformFeeVat: 0,
+    totalVat: siteVisitBd.tax,
+    formatCur,
+  });
+  const availableSlots = (traderSerialized.slots ?? []).slice(0, 3);
+  const isReschedule = visit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED;
+
   return {
     ...traderSerialized,
     jobId: job.id,
@@ -3879,10 +3907,18 @@ export const getCustomerSiteVisitProposal = async (
     status: job.status,
     jobType: 'SITE_VISIT',
     jobTypeLabel: 'Site Visit',
+    isSiteVisitRequired: true,
     isSiteVisit: true,
+    availableSlots,
+    quoteAmount: null,
+    siteVisitFee: siteVisitFeeAmt,
+    totalAmount: siteVisitBd.totalAmount,
+    totalPayable: siteVisitBd.totalAmount,
+    formattedTotalAmount: fmtCur(siteVisitBd.totalAmount),
+    paymentSummaryList: visitSummaryList,
+    isReschedule,
     scheduledDate: job.scheduledDate ? job.scheduledDate.toISOString() : null,
     timeSlot: job.timeSlot ?? null,
-    siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : 0,
     quoteType: job.quoteType ?? JobQuoteType.ONSITE,
     categoryId: job.categoryId,
     categoryName: fullJob?.category?.name ?? null,

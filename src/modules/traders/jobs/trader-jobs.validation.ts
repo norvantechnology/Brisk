@@ -117,15 +117,49 @@ export const jobsQueueQuerySchema = z.object({
 
 export type JobsQueueQuery = z.infer<typeof jobsQueueQuerySchema>['query'];
 
-/** POST Submit Quote from Discover Job Details */
+/** POST Submit Quote / Site Visit from Discover Job Details */
 export const discoverQuoteBodySchema = z.object({
   params: z.object({
     id: z.string().uuid('Invalid job ID.'),
   }),
-  body: z.object({
-    amount: z.number().positive('amount must be a positive number.'),
-    notes: z.string().max(2000).optional(),
-  }),
+  body: z
+    .object({
+      amount: z.number().positive('amount must be a positive number.').nullable().optional(),
+      isSiteVisitRequired: z.boolean().optional(),
+      slots: z
+        .array(
+          z.object({
+            date: z
+              .string()
+              .trim()
+              .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+            timeSlot: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'ANYTIME']),
+            startTime: z.string().trim().optional(),
+            endTime: z.string().trim().optional(),
+          })
+        )
+        .max(3, 'You can add up to 3 time slots.')
+        .optional(),
+      currencyCode: z.string().trim().max(10).optional(),
+      notes: z.string().max(2000).optional(),
+    })
+    .superRefine((body, ctx) => {
+      if (body.isSiteVisitRequired) {
+        if (!body.slots || body.slots.length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'At least 1 time slot (maximum 3) is required when isSiteVisitRequired is true.',
+            path: ['slots'],
+          });
+        }
+      } else if (body.amount == null || !(body.amount > 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'amount must be a positive number.',
+          path: ['amount'],
+        });
+      }
+    }),
 });
 
 /** POST Request / Accept Job from Discover Job Details */

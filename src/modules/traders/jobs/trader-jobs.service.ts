@@ -518,12 +518,12 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Customer confirmed schedule — complete visit from Jobs Queue (not Discover quote yet).
+  // Customer confirmed schedule — show Scheduled Visit + Reschedule Visit CTA on Top Card.
   if (siteVisit.status === 'CONFIRMED') {
     return {
-      canSelectDateTime: false,
+      canSelectDateTime: true,
       canRequestSiteVisit: false,
-      canRequestReschedule: false,
+      canRequestReschedule: true,
       canSubmitQuote: false,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob,
@@ -531,15 +531,15 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Visit finished — submit quotation from Jobs Queue (Discover = new jobs only).
+  // Visit finished — trader can submit or update final quotation.
   if (siteVisit.status === 'COMPLETED') {
     if (quote.hasSubmittedQuote) {
       return {
         canSelectDateTime: false,
         canRequestSiteVisit: false,
         canRequestReschedule: false,
-        canSubmitQuote: false,
-        canUpdateQuote: quote.canUpdateQuote,
+        canSubmitQuote: true,
+        canUpdateQuote: true,
         canRequestJob: quote.canRequestJob,
         primaryAction: quote.canRequestJob
           ? ('REQUEST_JOB' as const)
@@ -551,7 +551,7 @@ const resolvePrimaryActions = (
       canRequestSiteVisit: false,
       canRequestReschedule: false,
       canSubmitQuote: true,
-      canUpdateQuote: false,
+      canUpdateQuote: true,
       canRequestJob: false,
       primaryAction: 'SUBMIT_QUOTE' as const,
     };
@@ -1290,7 +1290,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
   const activeVisit =
     visitRow && visitRow.status !== TraderSiteVisitStatus.CANCELLED ? visitRow : null;
 
-  const isSiteVisitPreview = isSiteVisitJob(job);
+  const isSiteVisitPreview = Boolean(activeVisit);
   let quoteState = resolveDiscoverQuoteFlags({
     quote: quoteRow,
     jobStatus: job.status,
@@ -1337,7 +1337,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     quoteState,
     currency
   );
-  const isSiteVisit = list.isSiteVisit || isSiteVisitPreview;
+  const isSiteVisit = Boolean(activeVisit);
   const baseSiteVisit = toSiteVisitPayload(activeVisit);
   const needsReschedule = jobNeedsReschedule(job, activeVisit?.status);
   // Align siteVisit.status with list badge when job needs reschedule but trader has no visit yet
@@ -1684,7 +1684,7 @@ export const getSiteVisitSlots = async (userId: string, jobId: string) => {
   };
 };
 
-const upsertSiteVisit = async (
+export const upsertSiteVisit = async (
   traderId: string,
   jobId: string,
   body: {
@@ -1747,12 +1747,13 @@ const upsertSiteVisit = async (
   }
 
   const nextStatus =
-    mode === 'reschedule' ||
-      existing?.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED
-      ? TraderSiteVisitStatus.PENDING
-      : existing?.status === TraderSiteVisitStatus.CONFIRMED
-        ? TraderSiteVisitStatus.CONFIRMED
-        : TraderSiteVisitStatus.PENDING;
+    mode === 'reschedule'
+      ? TraderSiteVisitStatus.RESCHEDULE_REQUIRED
+      : existing?.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED
+        ? TraderSiteVisitStatus.PENDING
+        : existing?.status === TraderSiteVisitStatus.CONFIRMED
+          ? TraderSiteVisitStatus.CONFIRMED
+          : TraderSiteVisitStatus.PENDING;
 
   const row = await prisma.$transaction(async (tx) => {
     const hasActiveOwn =

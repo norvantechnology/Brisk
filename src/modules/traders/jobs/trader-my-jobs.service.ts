@@ -19,7 +19,8 @@ import { prisma } from '../../../config/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../utils/errors';
 import { buildPaginationMeta } from '../../../utils/pagination';
 import { dateRangeWhere } from '../../../utils/list-filters';
-import { SITE_VISIT_SLOT_DEFS } from './trader-jobs.service';
+import { SITE_VISIT_SLOT_DEFS, upsertSiteVisit } from './trader-jobs.service';
+import { getPlatformSetting } from '../../settings/platform-settings.service';
 import {
   computeInvoiceBreakdown,
   computeTraderOfferDiscount,
@@ -596,6 +597,9 @@ const assertJobForQuote = async (traderId: string, jobId: string) => {
     id: true,
     status: true,
     traderId: true,
+    siteVisitFee: true,
+    siteVisitRequested: true,
+    subcategory: { select: { siteVisitFee: true } },
     offer: { select: { currencyCode: true } },
     customer: { select: { preferredCurrency: true, country: true } },
     address: { select: { country: true } },
@@ -3034,10 +3038,84 @@ const notifyPaymentRequested = async (
 export const upsertQuote = async (
   userId: string,
   jobId: string,
-  body: { amount: number; notes?: string; currencyCode?: string }
+  body: {
+    amount?: number | null;
+    isSiteVisitRequired?: boolean;
+    slots?: Array<{
+      date: string;
+      timeSlot: SiteVisitTimeSlot;
+      startTime?: string;
+      endTime?: string;
+    }>;
+    notes?: string;
+    currencyCode?: string;
+  }
 ) => {
   const trader = await getTraderContext(userId);
   const target = await assertJobForQuote(trader.id, jobId);
+
+  const isSiteVisitRequired = Boolean(body.isSiteVisitRequired);
+  const hasAmount = body.amount != null && Number(body.amount) > 0;
+
+  if (!isSiteVisitRequired && !hasAmount) {
+    throw new BadRequestError('amount must be a positive number.');
+  }
+  if (isSiteVisitRequired && (!body.slots || body.slots.length === 0)) {
+    throw new BadRequestError('At least 1 time slot (maximum 3) is required when isSiteVisitRequired is true.');
+  }
+
+  let resolvedSiteVisitFee = target.siteVisitFee != null ? money(target.siteVisitFee) : 0;
+  let siteVisitPayload: Awaited<ReturnType<typeof upsertSiteVisit>> | null = null;
+
+  if (isSiteVisitRequired) {
+    const subFee = target.subcategory?.siteVisitFee != null ? Number(target.subcategory.siteVisitFee) : null;
+    const defaultFee = Number(getPlatformSetting('site_visit.default_fee') ?? 30);
+    resolvedSiteVisitFee =
+      resolvedSiteVisitFee > 0
+        ? resolvedSiteVisitFee
+        : subFee != null && subFee > 0
+          ? subFee
+          : defaultFee;
+
+    if (!target.siteVisitRequested || target.siteVisitFee == null || money(target.siteVisitFee) <= 0) {
+      await prisma.job.update({
+        where: { id: jobId },
+        data: {
+          siteVisitRequested: true,
+          siteVisitFee: resolvedSiteVisitFee,
+        },
+      });
+    }
+
+    siteVisitPayload = await upsertSiteVisit(
+      trader.id,
+      jobId,
+      { slots: body.slots },
+      'request'
+    );
+  }
+
+  if (!hasAmount) {
+    // Case 2: Only Site Visit (no quotation amount submitted yet)
+    return {
+      id: siteVisitPayload?.id ?? jobId,
+      quoteId: null,
+      siteVisitId: siteVisitPayload?.id ?? null,
+      jobId,
+      isSiteVisitRequired: true,
+      isSiteVisit: true,
+      siteVisitFee: resolvedSiteVisitFee,
+      amount: null,
+      slots: siteVisitPayload?.slots ?? [],
+      siteVisit: siteVisitPayload,
+      jobStatus: JobStatus.PUBLISHED,
+      assignmentStatus: 'WAITING_FOR_CUSTOMER',
+      hasSubmittedQuote: false,
+      canUpdateQuote: false,
+      canSubmitQuote: false,
+      isWaitingForCustomerConfirmation: true,
+    };
+  }
 
   const existing = await prisma.quote.findFirst({
     where: { jobId, traderId: trader.id },
@@ -3064,7 +3142,7 @@ export const upsertQuote = async (
     ? await prisma.quote.update({
         where: { id: existing.id },
         data: {
-          quotedAmount: body.amount,
+          quotedAmount: body.amount!,
           currencyCode: traderCurrency,
           notes: body.notes ?? existing.notes,
           status:
@@ -3077,7 +3155,7 @@ export const upsertQuote = async (
         data: {
           jobId,
           traderId: trader.id,
-          quotedAmount: body.amount,
+          quotedAmount: body.amount!,
           currencyCode: traderCurrency,
           notes: body.notes,
           status: QuoteStatus.PENDING,
@@ -3089,13 +3167,20 @@ export const upsertQuote = async (
 
   // Keep job PUBLISHED on Discover until customer confirms the trader.
   const isJobRequested = Boolean(quote.requestedAt);
-  const isWaitingForCustomerConfirmation = isJobRequested; // open marketplace only at this point
+  const isWaitingForCustomerConfirmation = isJobRequested || isSiteVisitRequired;
   return {
     id: quote.id,
+    quoteId: quote.id,
+    siteVisitId: siteVisitPayload?.id ?? null,
     jobId,
+    isSiteVisitRequired,
+    isSiteVisit: isSiteVisitRequired,
+    siteVisitFee: isSiteVisitRequired ? resolvedSiteVisitFee : null,
     amount: money(quote.quotedAmount),
     currencyCode: quote.currencyCode,
     notes: quote.notes,
+    slots: siteVisitPayload?.slots ?? [],
+    siteVisit: siteVisitPayload,
     status: quote.status,
     jobStatus: JobStatus.PUBLISHED,
     assignmentStatus: isWaitingForCustomerConfirmation
@@ -4585,6 +4670,9 @@ export const completeSiteVisit = async (userId: string, jobId: string) => {
     completedAt: updated.completedAt,
     durationMinutes: updated.durationMinutes,
     siteVisitFee: fee,
+    isSiteVisitDone: true,
+    canSubmitQuote: true,
+    canUpdateQuote: true,
     /** Optional fee request; primary next step is quotation (Jobs Queue). */
     canRequestSiteVisitPayment: fee > 0,
     primaryAction: 'SUBMIT_QUOTE' as const,

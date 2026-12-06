@@ -166,7 +166,7 @@ export const getJobQuoteDetail = async (
   });
   if (!quote) throw new NotFoundError('Quotation not found for this job.');
 
-  const [jobsCompleted, reviews, currency, lastChat] = await Promise.all([
+  const [jobsCompleted, reviews, currency, lastChat, traderVisit] = await Promise.all([
     prisma.booking.count({ where: { traderId: quote.traderId, finishedAt: { not: null } } }),
     prisma.ratingReview.findMany({
       where: { traderId: quote.traderId },
@@ -182,6 +182,16 @@ export const getJobQuoteDetail = async (
       },
       orderBy: { sentAt: 'desc' },
       select: { message: true, imageUrl: true },
+    }),
+    prisma.traderSiteVisitRequest.findFirst({
+      where: {
+        jobId,
+        traderId: quote.traderId,
+        status: { not: 'CANCELLED' },
+      },
+      include: {
+        slots: { orderBy: { sortOrder: 'asc' }, take: 3 },
+      },
     }),
   ]);
 
@@ -359,12 +369,31 @@ export const getJobQuoteDetail = async (
     formatCur,
   });
 
+  const availableSlots = (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
+    id: s.id,
+    date: s.visitDate.toISOString().slice(0, 10),
+    timeSlot: s.timeSlot,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    isSelected: s.isSelected,
+  }));
+  const isSiteVisitRequired = Boolean(traderVisit) || isSiteVisit;
+  const isReschedule = traderVisit?.status === 'RESCHEDULE_REQUIRED';
+
   return {
     quoteId: quote.id,
     jobId: job.id,
     jobRef: job.jobRef,
     jobTitle: job.title,
     jobStatus: toDisplayStatus(job.status),
+    isSiteVisitRequired,
+    isSiteVisit: isSiteVisitRequired,
+    siteVisitRequestId: traderVisit?.id ?? null,
+    availableSlots,
+    quoteAmount: displayAmount,
+    siteVisitFee: uncollectedSiteVisitFee,
+    totalPayable: totalAmount,
+    isReschedule,
     amount: displayAmount,
     currencyCode: customerCurrency,
     currencySymbol: customerMeta.symbol,
