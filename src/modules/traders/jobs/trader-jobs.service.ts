@@ -613,7 +613,7 @@ const resolvePrimaryActions = (
       canSubmitQuote: quote.canSubmitQuote,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob,
-      primaryAction: 'REQUEST_SITE_VISIT' as const,
+      primaryAction: 'SUBMIT_QUOTE' as const,
     };
   }
 
