@@ -1331,7 +1331,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
   const activeVisit =
     visitRow && visitRow.status !== TraderSiteVisitStatus.CANCELLED ? visitRow : null;
 
-  const isSiteVisitPreview = Boolean(activeVisit);
+  const isSiteVisitPreview = Boolean(activeVisit) || isSiteVisitJob(job);
   let quoteState = resolveDiscoverQuoteFlags({
     quote: quoteRow,
     jobStatus: job.status,
@@ -1378,7 +1378,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     quoteState,
     currency
   );
-  const isSiteVisit = Boolean(activeVisit);
+  const isSiteVisit = Boolean(activeVisit) || isSiteVisitJob(job);
   const baseSiteVisit = toSiteVisitPayload(activeVisit);
   const needsReschedule = jobNeedsReschedule(job, activeVisit?.status);
   // Align siteVisit.status with list badge when job needs reschedule but trader has no visit yet
