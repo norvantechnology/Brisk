@@ -336,6 +336,7 @@ const toSiteVisitPayload = (row: SiteVisitRow | null) => {
       requestId: row.id,
       slots: [],
       slotCount: 0,
+      hasRealSlots: false,
       isSiteVisitDone,
       completedAt: row.completedAt ?? null,
     };
@@ -352,6 +353,7 @@ const toSiteVisitPayload = (row: SiteVisitRow | null) => {
     requestId: row.id,
     slots,
     slotCount: slots.length,
+    hasRealSlots: slotRows.length > 0,
     isSiteVisitDone,
     completedAt: row.completedAt ?? null,
   };
@@ -576,7 +578,7 @@ const resolvePrimaryActions = (
   if (siteVisit.status === 'RESCHEDULE_REQUIRED' || needsReschedule) {
     const hasTraderProposedSlots =
       siteVisit.status === 'RESCHEDULE_REQUIRED' &&
-      (siteVisit.slots?.length ?? 0) > 0;
+      Boolean('hasRealSlots' in siteVisit && siteVisit.hasRealSlots);
     if (hasTraderProposedSlots) {
       return {
         canSelectDateTime: false,
