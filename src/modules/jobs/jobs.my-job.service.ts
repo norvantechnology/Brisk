@@ -285,7 +285,7 @@ export const getJobQuoteDetail = async (
     const vSlotsFormatted = (visitReq.slots ?? []).map((s) => ({
       id: s.id,
       date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
-      isSelected: s.isSelected,
+      isSelected: visitReq.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
     }));
     const vSelectionStatus =
       visitReq.status === 'RESCHEDULE_REQUIRED'
@@ -580,7 +580,7 @@ export const getJobQuoteDetail = async (
   const slots = (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
     id: s.id,
     date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
-    isSelected: s.isSelected,
+    isSelected: traderVisit?.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
   }));
   const isSiteVisitRequired = Boolean(traderVisit) || isSiteVisit;
   const isReschedule = traderVisit?.status === 'RESCHEDULE_REQUIRED';
