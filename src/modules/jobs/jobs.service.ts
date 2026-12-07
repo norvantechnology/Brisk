@@ -3897,12 +3897,7 @@ export const confirmSiteVisitProposal = async (
   const siteVisitPaid =
     (visitFeeCheck?.paymentRequests?.length ?? 0) > 0 ||
     visitFeeCheck?.booking?.invoice?.status === InvoiceStatus.PAID;
-  if (requiresSiteVisitPayment && !siteVisitPaid) {
-    throw new BadRequestError(
-      'Site visit payment must be completed before confirming the site visit.',
-      { code: 'SITE_VISIT_PAYMENT_REQUIRED' }
-    );
-  }
+  const shouldMarkConfirmed = !requiresSiteVisitPayment || siteVisitPaid;
 
   const slots = request.slots ?? [];
   let visitDate = request.visitDate;
@@ -3957,7 +3952,7 @@ export const confirmSiteVisitProposal = async (
     const row = await tx.traderSiteVisitRequest.update({
       where: { id: request.id },
       data: {
-        status: TraderSiteVisitStatus.CONFIRMED,
+        ...(shouldMarkConfirmed ? { status: TraderSiteVisitStatus.CONFIRMED } : {}),
         visitDate,
         timeSlot,
       },
@@ -3999,7 +3994,9 @@ export const confirmSiteVisitProposal = async (
     return row;
   });
 
-  await notifyTraderSiteVisit('SITE_VISIT_CONFIRMED', updated);
+  if (shouldMarkConfirmed) {
+    await notifyTraderSiteVisit('SITE_VISIT_CONFIRMED', updated);
+  }
 
   return {
     requestId: updated.id,
@@ -4012,7 +4009,7 @@ export const confirmSiteVisitProposal = async (
     timeSlot: updated.timeSlot,
     slotId: selectedSlotId,
     scheduledDate: scheduledDateWithTime.toISOString(),
-    visitStatusBadge: 'Confirmed',
+    visitStatusBadge: shouldMarkConfirmed ? 'Confirmed' : 'Payment Pending',
   };
 };
 

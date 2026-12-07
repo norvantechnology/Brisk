@@ -12,6 +12,7 @@ import {
   RefundStatus,
   TraderPaymentRequestStatus,
   TraderPaymentRequestType,
+  TraderSiteVisitStatus,
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
@@ -1415,6 +1416,22 @@ export const finalizeInvoicePayment = async (
             },
           });
         }
+      }
+
+      if (booking?.traderId && (job.siteVisitRequested || isOnlySiteVisitFeePayment)) {
+        await tx.traderSiteVisitRequest.updateMany({
+          where: {
+            jobId: job.id,
+            traderId: booking.traderId,
+            status: {
+              in: [
+                TraderSiteVisitStatus.PENDING,
+                TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
+              ],
+            },
+          },
+          data: { status: TraderSiteVisitStatus.CONFIRMED },
+        });
       }
 
       const nextStatus = isOnlySiteVisitFeePayment
