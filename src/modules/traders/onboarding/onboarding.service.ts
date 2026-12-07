@@ -186,7 +186,7 @@ const ensureTraderForUser = async (userId: string) => {
 
   if (!trader) {
     trader = await prisma.trader.create({
-      data: { userId },
+      data: { userId, isVatRegistered: false },
       include: traderInclude,
     });
   }
@@ -975,13 +975,15 @@ export const saveSoloProfile = async (
   );
 
   const location = await resolveEnabledLocation(input.country, input.county);
+  const cleanVatNumber = input.vatNumber?.trim() || null;
 
   await prisma.trader.update({
     where: { id: trader.id },
     data: {
       fullLegalName: input.fullLegalName,
       ppsNumber: personalId,
-      vatNumber: input.vatNumber,
+      vatNumber: cleanVatNumber,
+      isVatRegistered: Boolean(cleanVatNumber),
       bio: input.bio,
       yearsExperience: input.yearsExperience ?? 0,
       addressLine1: input.addressLine1,
@@ -1029,13 +1031,15 @@ export const saveCompanyProfile = async (
   }
 
   const location = await resolveEnabledLocation(input.country, input.county);
+  const cleanVatNumber = input.vatNumber?.trim() || null;
 
   await prisma.trader.update({
     where: { id: trader.id },
     data: {
       businessName: input.companyName,
       croNumber: input.croNumber,
-      vatNumber: input.vatNumber,
+      vatNumber: cleanVatNumber,
+      isVatRegistered: Boolean(cleanVatNumber),
       directorFullName: input.directorFullName,
       bio: input.bio,
       yearsExperience: input.yearsExperience ?? 0,
