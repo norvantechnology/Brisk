@@ -5,6 +5,8 @@ import {
   Prisma,
   QuoteStatus,
   SiteVisitTimeSlot,
+  TraderPaymentRequestStatus,
+  TraderPaymentRequestType,
   TraderSiteVisitStatus,
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -206,7 +208,10 @@ export const getJobQuoteDetail = async (
               },
             },
             paymentRequests: {
-              where: { type: 'SITE_VISIT_FEE', status: 'PAID' },
+              where: {
+                type: TraderPaymentRequestType.SITE_VISIT_FEE,
+                status: TraderPaymentRequestStatus.PAID,
+              },
               select: { id: true },
               take: 1,
             },

@@ -9,6 +9,8 @@ import {
   QuoteStatus,
   BookingStatus,
   InvoiceStatus,
+  TraderPaymentRequestStatus,
+  TraderPaymentRequestType,
   TraderSiteVisitStatus,
   VerificationStatus,
 } from '@prisma/client';
@@ -3881,7 +3883,10 @@ export const confirmSiteVisitProposal = async (
       siteVisitFee: true,
       booking: { select: { invoice: { select: { status: true } } } },
       paymentRequests: {
-        where: { type: 'SITE_VISIT_FEE', status: 'PAID' },
+        where: {
+          type: TraderPaymentRequestType.SITE_VISIT_FEE,
+          status: TraderPaymentRequestStatus.PAID,
+        },
         select: { id: true },
         take: 1,
       },
