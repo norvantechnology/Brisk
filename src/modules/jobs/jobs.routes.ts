@@ -522,7 +522,8 @@ router.get('/mine', ...customerOnly, validate(myJobsTabQuerySchema), controller.
  *     description: |
  *       Single API for home **Site Visit Request** and the per-job bottom sheet.
  *       `data` is a **job array**. Each job has card fields + nested `traders[]`
- *       (photo, rating, `slots[]` with display `date` label, `canConfirm` / `canReject`).
+ *       (including `requestId`, `quoteId`, `siteVisitRequestId`, photo, rating, `slots[]` with display `date` label, `canConfirm` / `canReject`).
+ *       For Only Site Visit requests, `quoteId` is populated with `requestId` so Customer App can navigate directly to Trader Details.
  *
  *       While status is PENDING, every slot has `isSelected: false` (customer has not picked yet).
  *       After confirm, only the chosen slot is `isSelected: true`.
@@ -1408,10 +1409,11 @@ router.delete('/:id', ...customerOnly, validate(cancelJobSchema), controller.can
  *     tags: ['Customer / My Job']
  *     security: [{ bearerAuth: [] }]
  *     description: |
- *       Accept with `POST /jobs/{id}/quotes/{quoteId}/accept` when `canAccept=true`.
- *       Accepting does **not** create the booking yet — the trader confirms first (`selectionStatus`
- *       becomes `AWAITING TRADER CONFIRMATION`, then `CONFIRMED`). Then use `GET /jobs/{id}/progress`.
- *       `trader.jobsCompleted` / `avgRating` / `reviewsCount` come from real bookings and reviews.
+ *       Unified Trader Details API (supports Only Quote, Only Site Visit, and Site Visit + Quote).
+ *       Returns `hasSiteVisit`, `requestId`, `slots[]` (`id`, `date`, `isSelected` — `false` for newly proposed reschedule slots),
+ *       payment breakdown (`amount`, `totalAmount`, `formattedTotalAmount`, `currencySymbol`, `currencyCode`, `paymentSummaryList`),
+ *       and `selectionStatus` (`ACCEPT QUOTE` | `RESCHEDULE` | `PAYMENT PENDING` | `COMPLETED`).
+ *       Accept via `POST /jobs/{id}/quotes/{quoteId}/accept` (chained after `confirm` slot when `hasSiteVisit=true`).
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
  *       - { in: path, name: quoteId, required: true, schema: { type: string, format: uuid } }

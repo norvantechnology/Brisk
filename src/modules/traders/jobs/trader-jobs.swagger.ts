@@ -423,21 +423,57 @@
  *         timeSlot: { type: string, enum: [MORNING, AFTERNOON, EVENING, ANYTIME] }
  *     TraderQuoteRequestBody:
  *       type: object
- *       required: [amount]
  *       properties:
- *         amount: { type: number, example: 450, description: Quote amount EUR }
+ *         isSiteVisitRequired:
+ *           type: boolean
+ *           default: false
+ *           description: true = Only Site Visit or Site Visit + Quote; false = Only Quotation
+ *         amount:
+ *           type: number
+ *           nullable: true
+ *           example: 150
+ *           description: Required when isSiteVisitRequired=false; optional/null for Only Site Visit
+ *         slots:
+ *           type: array
+ *           maxItems: 3
+ *           description: Required (1–3 slots) when isSiteVisitRequired=true
+ *           items:
+ *             type: object
+ *             required: [date, timeSlot]
+ *             properties:
+ *               date: { type: string, example: '2026-12-10', description: YYYY-MM-DD }
+ *               timeSlot: { type: string, enum: [MORNING, AFTERNOON, EVENING, ANYTIME] }
+ *         currencyCode: { type: string, example: EUR }
  *         notes: { type: string, description: Optional notes }
  *     TraderQuoteResponse:
  *       type: object
- *       description: Quote upsert — job moves to Jobs Queue (hidden from Discover)
+ *       description: Unified Quote / Site Visit upsert — job moves to Jobs Queue (hidden from Discover)
  *       properties:
  *         id: { type: string, format: uuid }
+ *         quoteId: { type: string, format: uuid, nullable: true }
+ *         siteVisitId: { type: string, format: uuid, nullable: true }
  *         jobId: { type: string, format: uuid }
- *         amount: { type: number, example: 450, description: Saved amount EUR }
+ *         isSiteVisitRequired: { type: boolean }
+ *         isSiteVisit: { type: boolean }
+ *         siteVisitFee: { type: number, example: 30, description: Admin-configured Site Visit Fee }
+ *         amount: { type: number, nullable: true, example: 150 }
+ *         slots:
+ *           type: array
+ *           items:
+ *             type: object
+ *             properties:
+ *               id: { type: string, format: uuid }
+ *               date: { type: string }
+ *               timeSlot: { type: string, enum: [MORNING, AFTERNOON, EVENING, ANYTIME] }
+ *               startTime: { type: string }
+ *               endTime: { type: string }
+ *               isSelected: { type: boolean }
+ *         jobStatus: { type: string, example: QUOTED }
  *         notes: { type: string, nullable: true }
  *         status: { type: string, example: PENDING }
  *         hasSubmittedQuote: { type: boolean }
  *         canUpdateQuote: { type: boolean }
+ *         canSubmitQuote: { type: boolean }
  *         isJobRequested: { type: boolean }
  *         isWaitingForCustomerConfirmation: { type: boolean }
  *     TraderRequestJobBody:

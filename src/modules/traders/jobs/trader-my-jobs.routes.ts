@@ -938,12 +938,16 @@ router.post(
  * @swagger
  * /traders/jobs/mine/{id}/quotes:
  *   post:
- *     summary: Submit or update quote
+ *     summary: Unified Submit Quote / Site Visit (Only Quote, Only Site Visit, Site Visit + Quote)
  *     tags: ['Trader / My Jobs']
  *     security: [{ bearerAuth: [] }]
  *     description: |
- *       Upserts quote as PENDING. Job stays PUBLISHED on Discover until customer confirms.
- *       Discover alias: POST /traders/jobs/discover/{id}/quotes
+ *       Unified endpoint handling all three trader submission options:
+ *       1. **Only Quotation** (`isSiteVisitRequired: false`, `amount` required)
+ *       2. **Only Site Visit** (`isSiteVisitRequired: true`, `amount: null`/omitted, 1–3 `slots` required; sets job status `QUOTED`)
+ *       3. **Site Visit + Quotation** (`isSiteVisitRequired: true`, `amount` required, 1–3 `slots` required)
+ *       `siteVisitFee` is automatically resolved from Brisk Admin configuration (never sent by client).
+ *       Discover alias: `POST /traders/jobs/discover/{id}/quotes`
  *     parameters:
  *       - in: path
  *         name: id
@@ -955,12 +959,31 @@ router.post(
  *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/TraderQuoteRequestBody'
- *           example:
- *             amount: 450
- *             notes: Includes parts and labour
+ *           examples:
+ *             onlyQuote:
+ *               summary: Case 1 — Only Quotation
+ *               value:
+ *                 isSiteVisitRequired: false
+ *                 amount: 150
+ *                 notes: Includes parts and labour
+ *             onlySiteVisit:
+ *               summary: Case 2 — Only Site Visit
+ *               value:
+ *                 isSiteVisitRequired: true
+ *                 amount: null
+ *                 slots:
+ *                   - { date: '2026-12-10', timeSlot: MORNING }
+ *                   - { date: '2026-12-11', timeSlot: AFTERNOON }
+ *             siteVisitAndQuote:
+ *               summary: Case 3 — Site Visit + Quotation
+ *               value:
+ *                 isSiteVisitRequired: true
+ *                 amount: 150
+ *                 slots:
+ *                   - { date: '2026-12-10', timeSlot: MORNING }
  *     responses:
  *       200:
- *         description: Quote upserted as PENDING
+ *         description: Quote and/or Site Visit submitted successfully
  *         content:
  *           application/json:
  *             schema:
@@ -974,14 +997,22 @@ router.post(
  *               message: Quote submitted successfully.
  *               data:
  *                 id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+ *                 quoteId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+ *                 siteVisitId: b2c3d4e5-f6a7-8901-bcde-f12345678901
  *                 jobId: 8a8fb0e5-a330-4c62-8e76-a358bd792b84
- *                 amount: 450
- *                 notes: Includes parts and labour
- *                 status: PENDING
+ *                 isSiteVisitRequired: true
+ *                 isSiteVisit: true
+ *                 siteVisitFee: 30
+ *                 amount: 150
+ *                 slots:
+ *                   - { id: '...', date: '2026-12-10', timeSlot: MORNING, startTime: '08:00', endTime: '12:00', isSelected: false }
+ *                 jobStatus: QUOTED
  *                 hasSubmittedQuote: true
  *                 canUpdateQuote: true
- *                 isJobRequested: false
- *                 isWaitingForCustomerConfirmation: false
+ *                 canSubmitQuote: false
+ *                 isWaitingForCustomerConfirmation: true
+ *       400:
+ *         description: Validation error (missing slots when isSiteVisitRequired=true, >3 slots, or missing amount when isSiteVisitRequired=false)
  *       404:
  *         description: Job not found or no longer available for quoting
  *       409:
@@ -1470,7 +1501,7 @@ router.post(
  *         schema: { type: string, format: uuid }
  *     responses:
  *       200:
- *         description: Site Visit Completed success payload
+ *         description: Site Visit Completed — returns `isSiteVisitDone=true`, `canSubmitQuote=true`, `canUpdateQuote=true` so trader can submit/update final quote
  *       409:
  *         description: Already completed
  */

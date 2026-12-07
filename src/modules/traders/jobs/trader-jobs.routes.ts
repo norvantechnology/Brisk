@@ -420,10 +420,10 @@ router.post(
  *     tags: ['Trader / Discover Jobs']
  *     security: [{ bearerAuth: [] }]
  *     description: |
- *       Same body as request. For existing visit in RESCHEDULE_REQUIRED (or past preferred date).
- *       Sets visit to **PENDING** again (new slots proposed → wait for customer).
- *       Response: `primaryAction=WAITING_FOR_CONFIRMATION`.
- *       After customer confirms → `CONFIRMED` + `BACK_TO_JOB` (Confirmed / Rescheduled Confirmed screen).
+ *       Propose 1–3 new slots for an existing site visit in `CONFIRMED` or `RESCHEDULE_REQUIRED` state.
+ *       Updates visit to `RESCHEDULE_REQUIRED` (`visitStatusBadge: "RESCHEDULE REQUESTED"`), notifies customer,
+ *       and allows customer to confirm a new slot without re-payment.
+ *       After customer confirms → `visitStatusBadge: "Confirmed"`.
  *     parameters:
  *       - in: path
  *         name: id
