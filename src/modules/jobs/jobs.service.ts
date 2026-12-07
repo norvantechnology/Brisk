@@ -777,7 +777,10 @@ const serializeSiteVisitProposal = (v: SiteVisitRequestRow) => {
  * GET /jobs/site-visit-requests trader card — matches mobile home/bottom-sheet JSON.
  * Slot `date` is a display label; use slot `id` as `slotId` on confirm.
  */
-const serializeCustomerSiteVisitTrader = (v: SiteVisitRequestRow) => {
+const serializeCustomerSiteVisitTrader = (
+  v: SiteVisitRequestRow,
+  realQuoteId?: string | null
+) => {
   const slotRows = buildSiteVisitSlotRows(v);
   const traderName = v.trader?.businessName || v.trader?.user?.fullName || null;
   const isOpen =
@@ -786,7 +789,7 @@ const serializeCustomerSiteVisitTrader = (v: SiteVisitRequestRow) => {
 
   return {
     requestId: v.id,
-    quoteId: v.id,
+    quoteId: realQuoteId ?? v.id,
     siteVisitRequestId: v.id,
     trader: v.trader
       ? {
@@ -3648,6 +3651,11 @@ export const listCustomerSiteVisitRequestJobs = async (customerId: string) => {
         },
       },
       siteVisitRequests: jobInclude.siteVisitRequests,
+      quotes: {
+        where: { status: { notIn: [QuoteStatus.REJECTED, QuoteStatus.EXPIRED] } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, traderId: true },
+      },
     },
   });
 
@@ -3657,7 +3665,13 @@ export const listCustomerSiteVisitRequestJobs = async (customerId: string) => {
         r.status === TraderSiteVisitStatus.PENDING ||
         r.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED
     );
-    const traders = activeRequests.map(serializeCustomerSiteVisitTrader);
+    const quoteByTrader = new Map<string, string>();
+    for (const q of job.quotes ?? []) {
+      if (!quoteByTrader.has(q.traderId)) quoteByTrader.set(q.traderId, q.id);
+    }
+    const traders = activeRequests.map((r) =>
+      serializeCustomerSiteVisitTrader(r, quoteByTrader.get(r.traderId) ?? null)
+    );
     const pendingCount = traders.length;
     const subtitle =
       job.description?.trim().split(/\n/)[0]?.trim().slice(0, 120) || null;
