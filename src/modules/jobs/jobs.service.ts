@@ -3878,7 +3878,7 @@ export const confirmSiteVisitProposal = async (
   }
 
   const visitFeeCheck = await prisma.job.findUnique({
-    where: { id: job.id },
+    where: { id: jobId },
     select: {
       siteVisitFee: true,
       booking: { select: { invoice: { select: { status: true } } } },
