@@ -452,7 +452,7 @@ const resolveDiscoverQuoteFlags = (params: {
   if (!hasSubmittedQuote || !quote) {
     return {
       ...emptyQuoteState(),
-      canSubmitQuote: !(params.isSiteVisit ?? false) || Boolean(params.hasActiveVisit),
+      canSubmitQuote: isAvailableForQuoting,
       canRequestJob: false,
       assignmentStatus: 'NONE',
     };
@@ -610,7 +610,7 @@ const resolvePrimaryActions = (
       canSelectDateTime: true,
       canRequestSiteVisit: true,
       canRequestReschedule: false,
-      canSubmitQuote: false,
+      canSubmitQuote: quote.canSubmitQuote,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob,
       primaryAction: 'REQUEST_SITE_VISIT' as const,
