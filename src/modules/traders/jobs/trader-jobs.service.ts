@@ -570,8 +570,24 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Past preferred date / RESCHEDULE_REQUIRED visit — same UI as Figma reschedule card
+  // Past preferred date / RESCHEDULE_REQUIRED visit:
+  // - Trader already proposed new slots (slots.length > 0) → wait for Customer confirmation.
+  // - Customer initiated reschedule / rejected (slots.length === 0 or needsReschedule) → Trader selects new slots.
   if (siteVisit.status === 'RESCHEDULE_REQUIRED' || needsReschedule) {
+    const hasTraderProposedSlots =
+      siteVisit.status === 'RESCHEDULE_REQUIRED' &&
+      (siteVisit.slots?.length ?? 0) > 0;
+    if (hasTraderProposedSlots) {
+      return {
+        canSelectDateTime: false,
+        canRequestSiteVisit: false,
+        canRequestReschedule: false,
+        canSubmitQuote: false,
+        canUpdateQuote: quote.canUpdateQuote,
+        canRequestJob: false,
+        primaryAction: 'WAITING_FOR_CONFIRMATION' as const,
+      };
+    }
     return {
       canSelectDateTime: true,
       canRequestSiteVisit: false,
@@ -838,9 +854,9 @@ const toListItem = (
 
   const iconUrl = job.category
     ? resolveCategoryIconUrl({
-        iconName: job.category.iconName,
-        urlSlug: job.category.urlSlug,
-      })
+      iconName: job.category.iconName,
+      urlSlug: job.category.urlSlug,
+    })
     : null;
 
   return {
@@ -1950,12 +1966,12 @@ export const listJobsQueue = async (
 
   const searchWhere: Prisma.JobWhereInput = search
     ? {
-        OR: [
-          { title: { contains: search, mode: 'insensitive' } },
-          { jobRef: { contains: search, mode: 'insensitive' } },
-          { city: { contains: search, mode: 'insensitive' } },
-        ],
-      }
+      OR: [
+        { title: { contains: search, mode: 'insensitive' } },
+        { jobRef: { contains: search, mode: 'insensitive' } },
+        { city: { contains: search, mode: 'insensitive' } },
+      ],
+    }
     : {};
 
   const openJobWhere: Prisma.JobWhereInput = {
@@ -2159,6 +2175,10 @@ export const listJobsQueue = async (
       // Customer asked to reschedule — stay on Queue (not Discover).
       const isRescheduleRequiredSiteVisit =
         !awaitingTraderAccept && visitStatus === 'RESCHEDULE_REQUIRED';
+      const isCustomerInitiatedReschedule =
+        isRescheduleRequiredSiteVisit && (visit?.slots?.length ?? 0) === 0;
+      const isTraderWaitingReschedule =
+        isRescheduleRequiredSiteVisit && (visit?.slots?.length ?? 0) > 0;
       const isSiteVisitQueue =
         isPendingSiteVisit ||
         isConfirmedSiteVisit ||
@@ -2238,9 +2258,9 @@ export const listJobsQueue = async (
 
       const iconUrl = job.category
         ? resolveCategoryIconUrl({
-            iconName: job.category.iconName,
-            urlSlug: job.category.urlSlug,
-          })
+          iconName: job.category.iconName,
+          urlSlug: job.category.urlSlug,
+        })
         : null;
 
       return {
@@ -2269,6 +2289,7 @@ export const listJobsQueue = async (
         isJobRequested: Boolean(quote?.requestedAt),
         isWaitingForCustomerConfirmation:
           isPendingSiteVisit ||
+          isTraderWaitingReschedule ||
           (!awaitingTraderAccept &&
             !isConfirmedSiteVisit &&
             !isCompletedSiteVisitAwaitingQuote &&
@@ -2281,7 +2302,7 @@ export const listJobsQueue = async (
         canSubmitQuote: isCompletedSiteVisitAwaitingQuote,
         canRequestReschedule:
           isConfirmedSiteVisit ||
-          isRescheduleRequiredSiteVisit ||
+          isCustomerInitiatedReschedule ||
           Boolean(isPendingSiteVisit && isRescheduleRequest),
         assignmentStatus: awaitingTraderAccept
           ? 'CUSTOMER_ACCEPTED'
@@ -2303,7 +2324,7 @@ export const listJobsQueue = async (
             ? ('COMPLETE_SITE_VISIT' as const)
             : isCompletedSiteVisitAwaitingQuote
               ? ('SUBMIT_QUOTE' as const)
-              : isRescheduleRequiredSiteVisit
+              : isCustomerInitiatedReschedule
                 ? ('REQUEST_RESCHEDULE' as const)
                 : ('VIEW_DETAILS' as const),
         primaryActionLabel: awaitingTraderAccept

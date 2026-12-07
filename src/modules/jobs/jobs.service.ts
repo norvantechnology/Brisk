@@ -434,9 +434,9 @@ export const buildCustomerPaymentSummaryList = (input: {
 
   const traderSubtotal = round2Val(
     Math.max(0, serviceFee - effectiveTraderDiscount) +
-      materialsTotal +
-      siteVisitFee +
-      effectiveTraderVat
+    materialsTotal +
+    siteVisitFee +
+    effectiveTraderVat
   );
   if (traderSubtotal > 0 && (platformFee > 0 || serviceLabel !== 'Site Visit Fee')) {
     rows.push({ label: 'Trader Subtotal', amount: formatCur(traderSubtotal), isSubTotal: true });
@@ -1468,8 +1468,16 @@ export const resolveCustomerJobAmount = (
       money(invoice.platformFee) > 0 ||
       job.quotes.length > 0)
   );
+  const isSiteVisitMirrorPaid = Boolean(
+    invoice &&
+    invoice.status !== InvoiceStatus.UNPAID &&
+    (job.siteVisitRequested || money(invoice.siteVisitFee) > 0)
+  );
   const paidRequests = job.paymentRequests.filter(
-    (p) => p.status === 'PAID' && !(isUpfrontInvoiceCovered && p.type === 'FULL_JOB')
+    (p) =>
+      p.status === 'PAID' &&
+      !(isUpfrontInvoiceCovered && p.type === 'FULL_JOB') &&
+      !(isSiteVisitMirrorPaid && p.type === 'SITE_VISIT_FEE')
   );
   const charged = round2(
     (invoice && invoice.status !== InvoiceStatus.UNPAID ? money(invoice.totalAmount) : 0) +
@@ -1672,11 +1680,11 @@ export const listMyJobsByTab = async (
           : isQuotationAccepted
             ? 'Quotation Accepted'
             : customerStatusBadgeFor(
-                job.status,
-                job.booking?.status ?? null,
-                job.booking?.finishedAt ?? null,
-                { paymentRequested, hasPendingPartial }
-              );
+              job.status,
+              job.booking?.status ?? null,
+              job.booking?.finishedAt ?? null,
+              { paymentRequested, hasPendingPartial }
+            );
 
     const isDirectOpen = job.traderId != null && job.status === JobStatus.PUBLISHED;
     const hasQuotes =
@@ -1933,10 +1941,10 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         canAccept: isOpen && q.status === QuoteStatus.PENDING,
         availableSlots: traderVisit
           ? traderVisit.slots.map((s) => ({
-              id: s.id,
-              date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
-              isSelected: s.isSelected,
-            }))
+            id: s.id,
+            date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
+            isSelected: s.isSelected,
+          }))
           : [],
         requestedAt: q.requestedAt,
         createdAt: q.createdAt,
@@ -2220,15 +2228,15 @@ const buildCustomerJobView = async (
   const serviceFee = hasPaymentRequests
     ? (isUpfrontFullCovered
       ? round2(
-          money(invoice?.serviceCharge ?? fullJobRequest?.serviceCharge) ||
-            nonFullServiceFee
-        )
+        money(invoice?.serviceCharge ?? fullJobRequest?.serviceCharge) ||
+        nonFullServiceFee
+      )
       : round2(
-          sum(requests, (r) => r.serviceCharge) +
-          (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
-            ? money(upfrontInvoice.serviceCharge)
-            : 0)
-        ))
+        sum(requests, (r) => r.serviceCharge) +
+        (upfrontInvoice && (!isSiteVisit || isQuotedServiceInvoice)
+          ? money(upfrontInvoice.serviceCharge)
+          : 0)
+      ))
     : round2(invoiceData ? invoiceData.serviceCharge : 0);
 
   // Platform Fee is flat €10.00 (+VAT) per job — deduplicate across requests and booking invoice
@@ -2243,18 +2251,27 @@ const buildCustomerJobView = async (
     ? round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount))
     : (invoiceData ? invoiceData.discount : 0);
 
+  const isDuplicateSiteVisitReq = (r: (typeof requests)[number]) =>
+    r.type === 'SITE_VISIT_FEE' &&
+    Boolean(
+      invoice &&
+      invoice.status === InvoiceStatus.PAID &&
+      (isSiteVisit || money(invoice.siteVisitFee) > 0)
+    );
+  const nonDuplicateRequests = requests.filter((r) => !isDuplicateSiteVisitReq(r));
+
   const vatAmount = hasPaymentRequests
     ? (isUpfrontFullCovered
       ? round2(
-          Math.max(
-            money(fullJobRequest?.vatAmount),
-            round2(
-              money(invoice?.tax) +
-              sum(requests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
-            )
+        Math.max(
+          money(fullJobRequest?.vatAmount),
+          round2(
+            money(invoice?.tax) +
+            sum(nonDuplicateRequests.filter((r) => r.type !== 'FULL_JOB'), (r) => r.vatAmount)
           )
         )
-      : round2(sum(requests, (r) => r.vatAmount) + (upfrontInvoice ? money(upfrontInvoice.tax) : 0)))
+      )
+      : round2(sum(nonDuplicateRequests, (r) => r.vatAmount) + (upfrontInvoice ? money(upfrontInvoice.tax) : 0)))
     : round2(invoice ? money(invoice.tax) : (invoiceData ? invoiceData.tax : 0));
 
   const paidRequests = requests.filter((r) => r.status === 'PAID');
@@ -2272,14 +2289,18 @@ const buildCustomerJobView = async (
   const totalPaid = round2(
     paidBookingAmount +
     sum(
-      paidRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
+      paidRequests.filter(
+        (r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB') && !isDuplicateSiteVisitReq(r)
+      ),
       (r) => r.totalAmount
     )
   );
   const amountDue = round2(
     unpaidBookingAmount +
     sum(
-      sentRequests.filter((r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB')),
+      sentRequests.filter(
+        (r) => !(isUpfrontFullCovered && r.type === 'FULL_JOB') && !isDuplicateSiteVisitReq(r)
+      ),
       (r) => r.totalAmount
     )
   );
@@ -2351,27 +2372,29 @@ const buildCustomerJobView = async (
         })
       : [];
 
-  const requestConfirmedPayments = paidRequests.map((r) => {
-    const amt = money(r.totalAmount);
-    const paidDate = r.paidAt ?? r.createdAt;
-    return {
-      id: r.id,
-      transactionId: `TXN-${r.id.replace(/-/g, '').slice(-6).toUpperCase()}`,
-      type: r.type,
-      title: r.title?.trim() || r.description?.trim() || (r.type === 'PARTIAL' ? 'Installment Payment' : 'Payment'),
-      description: r.description,
-      amount: amt,
-      currencyCode: r.currencyCode,
-      currencySymbol,
-      formattedAmount: `${currencySymbol}${amt.toFixed(2)}`,
-      status: 'CONFIRMED',
-      paidAt: paidDate,
-      confirmedAt: paidDate,
-      confirmedDateLabel: paidDate ? `Confirmed on ${formatDisplayDay(paidDate)}` : null,
-      cardBrand: r.cardBrand,
-      cardLast4: r.cardLast4,
-    };
-  });
+  const requestConfirmedPayments = paidRequests
+    .filter((r) => !isDuplicateSiteVisitReq(r))
+    .map((r) => {
+      const amt = money(r.totalAmount);
+      const paidDate = r.paidAt ?? r.createdAt;
+      return {
+        id: r.id,
+        transactionId: `TXN-${r.id.replace(/-/g, '').slice(-6).toUpperCase()}`,
+        type: r.type,
+        title: r.title?.trim() || r.description?.trim() || (r.type === 'PARTIAL' ? 'Installment Payment' : 'Payment'),
+        description: r.description,
+        amount: amt,
+        currencyCode: r.currencyCode,
+        currencySymbol,
+        formattedAmount: `${currencySymbol}${amt.toFixed(2)}`,
+        status: 'CONFIRMED',
+        paidAt: paidDate,
+        confirmedAt: paidDate,
+        confirmedDateLabel: paidDate ? `Confirmed on ${formatDisplayDay(paidDate)}` : null,
+        cardBrand: r.cardBrand,
+        cardLast4: r.cardLast4,
+      };
+    });
 
   const confirmedPayments = [...upfrontPaidPayments, ...requestConfirmedPayments];
 
@@ -2399,9 +2422,9 @@ const buildCustomerJobView = async (
   const totalAmount = isAwaitingQuoteAcceptance
     ? 0
     : round2(totalPaid + amountDue) ||
-      (computedTotal > 0 ? computedTotal : null) ||
-      quoteEstimateAmount ||
-      0;
+    (computedTotal > 0 ? computedTotal : null) ||
+    quoteEstimateAmount ||
+    0;
   const formatCur = (amt: number) => {
     const isNegative = amt < 0;
     const abs = Math.abs(amt);
@@ -2461,24 +2484,24 @@ const buildCustomerJobView = async (
   const paymentSummaryList = isAwaitingQuoteAcceptance
     ? []
     : buildCustomerPaymentSummaryList({
-        serviceFee,
-        serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
-        traderDiscount: invTraderDiscount,
-        materialsTotal,
-        siteVisitFee: shownSiteVisitFee,
-        promoDiscount: invPromoDiscount,
-        discount,
-        platformFee: processingFee,
-        platformFeeType: feeTypeForLabel,
-        platformFeePercentage: feePct,
-        currencySymbol,
-        traderVatAmount: invTraderVat,
-        traderVatPercent: invTraderVatPct,
-        platformFeeVat: invFeeVat,
-        platformFeeVatPercent: defaultFeeVatPct,
-        totalVat: vatAmount,
-        formatCur,
-      });
+      serviceFee,
+      serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
+      traderDiscount: invTraderDiscount,
+      materialsTotal,
+      siteVisitFee: shownSiteVisitFee,
+      promoDiscount: invPromoDiscount,
+      discount,
+      platformFee: processingFee,
+      platformFeeType: feeTypeForLabel,
+      platformFeePercentage: feePct,
+      currencySymbol,
+      traderVatAmount: invTraderVat,
+      traderVatPercent: invTraderVatPct,
+      platformFeeVat: invFeeVat,
+      platformFeeVatPercent: defaultFeeVatPct,
+      totalVat: vatAmount,
+      formatCur,
+    });
 
   if (!isAwaitingQuoteAcceptance && paymentSummaryList.length === 0 && quoteEstimateAmount != null) {
     paymentSummaryList.push({
@@ -2560,11 +2583,11 @@ const buildCustomerJobView = async (
       : isQuotationAccepted
         ? 'Quotation Accepted'
         : customerStatusBadgeFor(
-            job.status,
-            job.booking?.status ?? null,
-            job.booking?.finishedAt ?? null,
-            { paymentRequested, hasPendingPartial }
-          ),
+          job.status,
+          job.booking?.status ?? null,
+          job.booking?.finishedAt ?? null,
+          { paymentRequested, hasPendingPartial }
+        ),
     hasPendingPartial,
     isPartPayment: requests.some((r) => r.type === 'PARTIAL'),
     flowType: hasPendingPartial
@@ -2652,11 +2675,11 @@ const buildCustomerJobView = async (
       traderSubtotal: isAwaitingQuoteAcceptance
         ? 0
         : round2(
-            Math.max(0, serviceFee - invTraderDiscount) +
-              materialsTotal +
-              shownSiteVisitFee +
-              invTraderVat
-          ),
+          Math.max(0, serviceFee - invTraderDiscount) +
+          materialsTotal +
+          shownSiteVisitFee +
+          invTraderVat
+        ),
       processingFee: isAwaitingQuoteAcceptance ? 0 : processingFee,
       vatOnPlatformFee: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
       platformFeeVat: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
@@ -3979,20 +4002,25 @@ export const rejectSiteVisitProposal = async (
     throw new BadRequestError('Only a pending or rescheduled site-visit proposal can be rejected.');
   }
 
-  const updated = await prisma.traderSiteVisitRequest.update({
-    where: { id: request.id },
-    data: {
-      status: TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
-      // Keep visitDate + timeSlot = rejected schedule for trader UI.
-    },
-    select: {
-      id: true,
-      jobId: true,
-      traderId: true,
-      status: true,
-      visitDate: true,
-      timeSlot: true,
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.traderSiteVisitSlot.deleteMany({
+      where: { requestId: request.id },
+    });
+    return tx.traderSiteVisitRequest.update({
+      where: { id: request.id },
+      data: {
+        status: TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
+        // Keep visitDate + timeSlot = rejected schedule for trader UI.
+      },
+      select: {
+        id: true,
+        jobId: true,
+        traderId: true,
+        status: true,
+        visitDate: true,
+        timeSlot: true,
+      },
+    });
   });
   await notifyTraderSiteVisit('SITE_VISIT_RESCHEDULE_REQUESTED', updated);
 
@@ -4099,23 +4127,23 @@ export const getCustomerSiteVisitProposal = async (
   const visitTrader = (visit as any).trader;
   const enrichedTrader = traderSerialized.trader
     ? {
-        ...traderSerialized.trader,
-        displayName:
-          visitTrader?.businessName ||
-          visitTrader?.user?.fullName ||
-          traderSerialized.trader.name,
-        fullName: visitTrader?.user?.fullName ?? null,
-        businessName: visitTrader?.businessName ?? null,
-        traderType: visitTrader?.traderType ?? null,
-        coverImageUrl: visitTrader?.coverImageUrl ?? null,
-        bio: visitTrader?.bio ?? null,
-        location: [visitTrader?.city, visitTrader?.county, visitTrader?.country]
-          .filter(Boolean)
-          .join(', '),
-        yearsExperience: visitTrader?.yearsExperience ?? 0,
-        isTopRated: Boolean(visitTrader?.topRated),
-        memberSince: visitTrader?.createdAt ?? null,
-      }
+      ...traderSerialized.trader,
+      displayName:
+        visitTrader?.businessName ||
+        visitTrader?.user?.fullName ||
+        traderSerialized.trader.name,
+      fullName: visitTrader?.user?.fullName ?? null,
+      businessName: visitTrader?.businessName ?? null,
+      traderType: visitTrader?.traderType ?? null,
+      coverImageUrl: visitTrader?.coverImageUrl ?? null,
+      bio: visitTrader?.bio ?? null,
+      location: [visitTrader?.city, visitTrader?.county, visitTrader?.country]
+        .filter(Boolean)
+        .join(', '),
+      yearsExperience: visitTrader?.yearsExperience ?? 0,
+      isTopRated: Boolean(visitTrader?.topRated),
+      memberSince: visitTrader?.createdAt ?? null,
+    }
     : null;
 
   return {
