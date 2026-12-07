@@ -1590,7 +1590,7 @@ const assertJobAccessibleForSiteVisit = async (traderId: string, jobId: string) 
     where: {
       id: jobId,
       OR: [
-        { status: JobStatus.PUBLISHED, traderId: null },
+        { status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED] }, traderId: null },
         {
           siteVisitRequests: {
             some: {
@@ -1622,9 +1622,6 @@ const assertJobAccessibleForSiteVisit = async (traderId: string, jobId: string) 
     },
     select: { id: true, status: true },
   });
-  if (!isSiteVisitJob(job) && !existingVisit) {
-    throw new BadRequestError('This job does not require a site visit.');
-  }
   return { job, existingVisit };
 };
 
