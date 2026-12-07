@@ -1418,6 +1418,7 @@ export const customerJobAmountSelect = {
           status: true,
           totalAmount: true,
           platformFee: true,
+          siteVisitFee: true,
           currencyCode: true,
           payments: {
             select: { refunds: { where: { status: 'COMPLETED' }, select: { refundAmount: true } } },
