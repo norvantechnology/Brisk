@@ -248,12 +248,12 @@ const normalizeSlotsInput = (body: {
 /** UI badge on scheduled-visit card — display-ready (no underscores). */
 const visitStatusBadgeFor = (
   status: string
-): 'WAITING' | 'CONFIRMED' | 'RESCHEDULE REQUESTED' | 'COMPLETED' | null => {
+): 'WAITING' | 'Confirmed' | 'RESCHEDULE REQUESTED' | 'COMPLETED' | null => {
   switch (status) {
     case 'PENDING':
       return 'WAITING';
     case 'CONFIRMED':
-      return 'CONFIRMED';
+      return 'Confirmed';
     case 'RESCHEDULE_REQUIRED':
       return 'RESCHEDULE REQUESTED';
     case 'COMPLETED':
