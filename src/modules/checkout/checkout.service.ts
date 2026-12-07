@@ -1366,16 +1366,60 @@ export const finalizeInvoicePayment = async (
             offerId: true,
             quoteType: true,
             siteVisitRequested: true,
+            quotes: {
+              where: { status: QuoteStatus.ACCEPTED },
+              select: { id: true },
+              take: 1,
+            },
           },
         },
       },
     });
     const job = booking?.job;
     if (job) {
-      const nextStatus =
-        job.quoteType === JobQuoteType.ONSITE || job.siteVisitRequested
-          ? JobStatus.SCHEDULED
-          : JobStatus.SCHEDULED;
+      const isOnlySiteVisitFeePayment =
+        Boolean(job.siteVisitRequested) &&
+        (job.quotes?.length ?? 0) === 0 &&
+        money(payment.invoice.platformFee) === 0;
+
+      if (isOnlySiteVisitFeePayment && booking?.traderId) {
+        const existingVisitPaid = await tx.traderPaymentRequest.findFirst({
+          where: {
+            jobId: job.id,
+            type: TraderPaymentRequestType.SITE_VISIT_FEE,
+            status: TraderPaymentRequestStatus.PAID,
+          },
+          select: { id: true },
+        });
+        if (!existingVisitPaid) {
+          await tx.traderPaymentRequest.create({
+            data: {
+              jobId: job.id,
+              traderId: booking.traderId,
+              customerId: userId,
+              type: TraderPaymentRequestType.SITE_VISIT_FEE,
+              status: TraderPaymentRequestStatus.PAID,
+              title: 'Site Visit Fee',
+              description: 'Paid site visit fee',
+              serviceCharge: 0,
+              materialsTotal: 0,
+              siteVisitFee: money(payment.invoice.serviceCharge),
+              platformFee: 0,
+              platformFeeVat: 0,
+              twoThirdsRuleTriggered: Boolean(payment.invoice.twoThirdsRuleTriggered),
+              vatRate: money(payment.invoice.traderVatRate),
+              vatAmount: money(payment.invoice.traderVatAmount),
+              totalAmount: money(payment.invoice.totalAmount),
+              currencyCode: payment.invoice.currencyCode || 'EUR',
+              paidAt,
+            },
+          });
+        }
+      }
+
+      const nextStatus = isOnlySiteVisitFeePayment
+        ? JobStatus.QUOTED
+        : JobStatus.SCHEDULED;
 
       if (job.offerId) {
         const existingClaim = await tx.offerClaim.findUnique({
