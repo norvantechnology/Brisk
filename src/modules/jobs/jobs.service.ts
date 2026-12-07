@@ -2272,7 +2272,7 @@ const buildCustomerJobView = async (
     Boolean(
       invoice &&
       invoice.status === InvoiceStatus.PAID &&
-      (isSiteVisit || money(invoice.siteVisitFee) > 0)
+      (money(invoice.siteVisitFee) > 0 || !isQuotedServiceInvoice)
     );
   const nonDuplicateRequests = requests.filter((r) => !isDuplicateSiteVisitReq(r));
 
@@ -2467,13 +2467,19 @@ const buildCustomerJobView = async (
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
 
+  const nonDuplicateSiteVisitVat = sum(
+    nonDuplicateRequests.filter((r) => r.type === 'SITE_VISIT_FEE'),
+    (r) => r.vatAmount
+  );
   const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
-  const invTraderVat =
-    fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
-      ? round2(Math.max(0, money(fullJobRequest.vatAmount) - invFeeVat))
+  const invTraderVat = round2(
+    (fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
+      ? Math.max(0, money(fullJobRequest.vatAmount) - invFeeVat)
       : invoice
         ? money(invoice.traderVatAmount)
-        : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0);
+        : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0)) +
+      nonDuplicateSiteVisitVat
+  );
   const invTraderVatPct =
     invoice?.traderVatRate != null
       ? round2(money(invoice.traderVatRate) * 100)
