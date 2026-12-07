@@ -353,7 +353,7 @@ const toSiteVisitPayload = (row: SiteVisitRow | null) => {
     requestId: row.id,
     slots,
     slotCount: slots.length,
-    hasRealSlots: slotRows.length > 0,
+    hasRealSlots: (row.slots?.length ?? 0) > 0,
     isSiteVisitDone,
     completedAt: row.completedAt ?? null,
   };
