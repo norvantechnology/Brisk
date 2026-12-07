@@ -199,6 +199,17 @@ export const getJobQuoteDetail = async (
             siteVisitFee: true,
             categoryId: true,
             subcategoryId: true,
+            booking: {
+              select: {
+                traderId: true,
+                invoice: { select: { id: true, status: true } },
+              },
+            },
+            paymentRequests: {
+              where: { type: 'SITE_VISIT_FEE', status: 'PAID' },
+              select: { id: true },
+              take: 1,
+            },
           },
         },
         trader: {
@@ -281,6 +292,10 @@ export const getJobQuoteDetail = async (
       endTime: s.endTime,
       isSelected: s.isSelected,
     }));
+    const vInv = vJob.booking?.invoice;
+    const vIsPaid =
+      (vJob.paymentRequests?.length ?? 0) > 0 ||
+      vInv?.status === InvoiceStatus.PAID;
     const vIsOpen = visitReq.status === 'PENDING' || visitReq.status === 'RESCHEDULE_REQUIRED';
     const vSlotsFormatted = (visitReq.slots ?? []).map((s) => ({
       id: s.id,
@@ -292,7 +307,7 @@ export const getJobQuoteDetail = async (
         ? 'RESCHEDULE'
         : visitReq.status === 'CONFIRMED' || visitReq.status === 'COMPLETED'
           ? 'COMPLETED'
-          : vJob.status === JobStatus.PAYMENT_PENDING
+          : vJob.status === JobStatus.PAYMENT_PENDING && !vIsPaid
             ? 'PAYMENT PENDING'
             : 'ACCEPT QUOTE';
     const vChatMsg = vLastChat ? (vLastChat.message?.trim() || (vLastChat.imageUrl ? 'Photo' : null)) : null;
@@ -329,8 +344,8 @@ export const getJobQuoteDetail = async (
       estimatedDays: null,
       status: visitReq.status,
       selectionStatus: vSelectionStatus,
-      invoiceId: null,
-      canAccept: vIsOpen,
+      invoiceId: vInv?.id ?? null,
+      canAccept: vIsOpen && !vIsPaid,
       requestedAt: visitReq.createdAt,
       createdAt: visitReq.createdAt,
       trader: {
@@ -618,7 +633,12 @@ export const getJobQuoteDetail = async (
     status: quote.status,
     selectionStatus,
     invoiceId,
-    canAccept: isOpen && quote.status === QuoteStatus.PENDING,
+    canAccept:
+      (isOpen && quote.status === QuoteStatus.PENDING) ||
+      (job.status === JobStatus.PAYMENT_PENDING &&
+        !isInvoicePaid &&
+        !isJobCompleted &&
+        quote.status === QuoteStatus.ACCEPTED),
     requestedAt: quote.requestedAt,
     createdAt: quote.createdAt,
     trader: {

@@ -1646,6 +1646,7 @@ export const listMyJobsByTab = async (
     );
 
     const acceptedQuote = job.quotes.find((q) => q.status === QuoteStatus.ACCEPTED) ?? null;
+    const isInvoicePaid = job.booking?.invoice?.status === InvoiceStatus.PAID;
     const isQuotationAccepted =
       !cancelled &&
       !showPendingRating &&
@@ -1656,7 +1657,8 @@ export const listMyJobsByTab = async (
       (job.status === JobStatus.QUOTED ||
         job.status === JobStatus.PUBLISHED ||
         job.status === JobStatus.PAYMENT_PENDING) &&
-      Boolean(acceptedQuote);
+      Boolean(acceptedQuote) &&
+      isInvoicePaid;
 
     const displayStatus = cancelled
       ? JobStatus.CANCELLED
@@ -1883,6 +1885,9 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
   }
   const isOpen =
     job.status === JobStatus.PUBLISHED || job.status === JobStatus.QUOTED;
+  const isJobInvoicePaid = job.booking?.invoice?.status === InvoiceStatus.PAID;
+  const isUnpaidPending =
+    job.status === JobStatus.PAYMENT_PENDING && !isJobInvoicePaid;
 
   const items = await Promise.all(
     quotes.map(async (q) => {
@@ -1939,7 +1944,9 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         estimatedDays: q.estimatedDays,
         status: q.status,
         selectionStatus: toDisplayStatus(selectionStatus),
-        canAccept: isOpen && q.status === QuoteStatus.PENDING,
+        canAccept:
+          (isOpen && q.status === QuoteStatus.PENDING) ||
+          (isUnpaidPending && q.status === QuoteStatus.ACCEPTED),
         availableSlots: traderVisit
           ? traderVisit.slots.map((s) => ({
             id: s.id,
@@ -1978,7 +1985,9 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           ? 'SITE VISIT CONFIRMED'
           : visit.status === TraderSiteVisitStatus.COMPLETED
             ? 'SITE VISIT COMPLETED'
-            : 'SITE VISIT REQUESTED';
+            : isUnpaidPending
+              ? 'PAYMENT PENDING'
+              : 'SITE VISIT REQUESTED';
       const displayPriceLabel =
         siteVisitFeeAmount != null
           ? `${customerMeta.symbol}${siteVisitFeeAmount}`
@@ -2005,7 +2014,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         estimatedDays: null as number | null,
         status: visit.status,
         selectionStatus,
-        canAccept: isOpen && isVisitOpen,
+        canAccept: (isOpen || isUnpaidPending) && isVisitOpen,
         availableSlots: visit.slots.map((s) => ({
           id: s.id,
           date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
@@ -2546,7 +2555,8 @@ const buildCustomerJobView = async (
       job.status === JobStatus.PAYMENT_PENDING ||
       job.status === JobStatus.ACCEPTED ||
       job.status === JobStatus.SCHEDULED) &&
-    (Boolean(acceptedQuote) || isRescheduleSiteVisit);
+    Boolean(acceptedQuote) &&
+    isPaymentCompleted;
   const effectiveQuoteId =
     acceptedQuote?.id ??
     (isRescheduleSiteVisit || activeSiteVisit?.status === 'CONFIRMED'
@@ -3863,6 +3873,29 @@ export const confirmSiteVisitProposal = async (
     request.status !== TraderSiteVisitStatus.RESCHEDULE_REQUIRED
   ) {
     throw new BadRequestError('Only a pending or rescheduled site-visit proposal can be confirmed.');
+  }
+
+  const visitFeeCheck = await prisma.job.findUnique({
+    where: { id: job.id },
+    select: {
+      siteVisitFee: true,
+      booking: { select: { invoice: { select: { status: true } } } },
+      paymentRequests: {
+        where: { type: 'SITE_VISIT_FEE', status: 'PAID' },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  const requiresSiteVisitPayment = money(visitFeeCheck?.siteVisitFee ?? 0) > 0;
+  const siteVisitPaid =
+    (visitFeeCheck?.paymentRequests?.length ?? 0) > 0 ||
+    visitFeeCheck?.booking?.invoice?.status === InvoiceStatus.PAID;
+  if (requiresSiteVisitPayment && !siteVisitPaid) {
+    throw new BadRequestError(
+      'Site visit payment must be completed before confirming the site visit.',
+      { code: 'SITE_VISIT_PAYMENT_REQUIRED' }
+    );
   }
 
   const slots = request.slots ?? [];
