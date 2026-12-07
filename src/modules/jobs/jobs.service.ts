@@ -2551,7 +2551,7 @@ const buildCustomerJobView = async (
               ? 'WORK_COMPLETED'
               : isQuotationAccepted
                 ? 'QUOTATION_ACCEPTED'
-                : hasPendingSiteVisit && job.status === JobStatus.PUBLISHED
+                : (hasPendingSiteVisit || effectiveQuotesCount > 0) && job.status === JobStatus.PUBLISHED
                   ? JobStatus.QUOTED
                   : job.status
     ),
