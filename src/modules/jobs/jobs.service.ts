@@ -2485,14 +2485,25 @@ const buildCustomerJobView = async (
     });
   }
 
+  const activeSiteVisit =
+    ((job as any).siteVisitRequests ?? []).find((v: any) => v.status !== 'CANCELLED') ?? null;
+  const hasPendingSiteVisit = Boolean(activeSiteVisit && activeSiteVisit.status === 'PENDING');
+  const isRescheduleSiteVisit = Boolean(
+    activeSiteVisit && activeSiteVisit.status === 'RESCHEDULE_REQUIRED'
+  );
+  const effectiveQuotesCount = Math.max(
+    quotesCount,
+    ((job as any).siteVisitRequests ?? []).filter((v: any) => v.status !== 'CANCELLED').length
+  );
+
   const isDirectOpen = job.traderId != null && job.status === JobStatus.PUBLISHED;
   const hasQuotes =
     (!job.traderId || isDirectOpen) &&
-    quotesCount > 0 &&
+    effectiveQuotesCount > 0 &&
     (job.status === JobStatus.PUBLISHED || job.status === JobStatus.QUOTED);
   const isPaymentCompleted = paymentStatus === 'PAID' || job.status === JobStatus.COMPLETED;
   const isQuotedPendingPayment =
-    !cancelled && !isPaymentCompleted && (hasQuotes || quotesCount > 0);
+    !cancelled && !isPaymentCompleted && (hasQuotes || effectiveQuotesCount > 0);
 
   const acceptedQuote =
     ((job as any).quotes ?? []).find((q: { id: string; status: string }) => q.status === 'ACCEPTED') ??
@@ -2505,8 +2516,15 @@ const buildCustomerJobView = async (
     job.quoteType !== 'FIXED' &&
     (job.status === JobStatus.QUOTED ||
       job.status === JobStatus.PUBLISHED ||
-      job.status === JobStatus.PAYMENT_PENDING) &&
-    Boolean(acceptedQuote);
+      job.status === JobStatus.PAYMENT_PENDING ||
+      job.status === JobStatus.ACCEPTED ||
+      job.status === JobStatus.SCHEDULED) &&
+    (Boolean(acceptedQuote) || isRescheduleSiteVisit);
+  const effectiveQuoteId =
+    acceptedQuote?.id ??
+    (isRescheduleSiteVisit || activeSiteVisit?.status === 'CONFIRMED'
+      ? activeSiteVisit.id
+      : null);
 
   const view = {
     id: job.id,
@@ -2530,7 +2548,9 @@ const buildCustomerJobView = async (
               ? 'WORK_COMPLETED'
               : isQuotationAccepted
                 ? 'QUOTATION_ACCEPTED'
-                : job.status
+                : hasPendingSiteVisit && job.status === JobStatus.PUBLISHED
+                  ? JobStatus.QUOTED
+                  : job.status
     ),
     statusBadge: showPendingRating
       ? 'Pending Rating'
@@ -2550,8 +2570,8 @@ const buildCustomerJobView = async (
         ? 'QUOTED'
         : '',
     hasQuotes,
-    quotesCount,
-    quoteId: acceptedQuote?.id ?? null,
+    quotesCount: effectiveQuotesCount,
+    quoteId: effectiveQuoteId,
     quoteAmount: quoteEstimateAmount,
     quotes: ((job as any).quotes ?? []).map((q: any) => ({
       id: q.id,

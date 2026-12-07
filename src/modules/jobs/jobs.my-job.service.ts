@@ -84,6 +84,21 @@ const isJobCancelled = (job: { status: JobStatus; booking?: { status: BookingSta
 // Quote detail (Trader Profile & Quote Details screen)
 // ---------------------------------------------------------------------------
 
+const SLOT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const formatSlotClock12h = (hhmm: string): string => {
+  const [hRaw, mRaw] = hhmm.split(':');
+  const h = Number(hRaw ?? 0);
+  const m = Number(mRaw ?? 0);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
+};
+const formatSlotDateLabel = (visitDate: Date, startTime: string, endTime: string): string => {
+  const mon = SLOT_MONTHS[visitDate.getUTCMonth()] ?? '';
+  const day = visitDate.getUTCDate();
+  return `${mon} ${day}, ${formatSlotClock12h(startTime)} - ${formatSlotClock12h(endTime)}`;
+};
+
 export const getJobQuoteDetail = async (
   customerId: string,
   jobId: string,
@@ -267,6 +282,19 @@ export const getJobQuoteDetail = async (
       isSelected: s.isSelected,
     }));
     const vIsOpen = visitReq.status === 'PENDING' || visitReq.status === 'RESCHEDULE_REQUIRED';
+    const vSlotsFormatted = (visitReq.slots ?? []).map((s) => ({
+      id: s.id,
+      date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
+      isSelected: s.isSelected,
+    }));
+    const vSelectionStatus =
+      visitReq.status === 'RESCHEDULE_REQUIRED'
+        ? 'RESCHEDULE'
+        : visitReq.status === 'CONFIRMED' || visitReq.status === 'COMPLETED'
+          ? 'COMPLETED'
+          : vJob.status === JobStatus.PAYMENT_PENDING
+            ? 'PAYMENT PENDING'
+            : 'ACCEPT QUOTE';
     const vChatMsg = vLastChat ? (vLastChat.message?.trim() || (vLastChat.imageUrl ? 'Photo' : null)) : null;
 
     return {
@@ -275,10 +303,12 @@ export const getJobQuoteDetail = async (
       jobRef: vJob.jobRef,
       jobTitle: vJob.title,
       jobStatus: toDisplayStatus(vJob.status),
+      hasSiteVisit: true,
       isSiteVisitRequired: true,
       isSiteVisit: true,
       siteVisitRequestId: visitReq.id,
       requestId: visitReq.id,
+      slots: vSlotsFormatted,
       availableSlots: vAvailableSlots,
       quoteAmount: null,
       siteVisitFee: feeAmt,
@@ -298,7 +328,7 @@ export const getJobQuoteDetail = async (
       notes: null,
       estimatedDays: null,
       status: visitReq.status,
-      selectionStatus: vIsOpen ? 'PENDING' : visitReq.status,
+      selectionStatus: vSelectionStatus,
       invoiceId: null,
       canAccept: vIsOpen,
       requestedAt: visitReq.createdAt,
@@ -371,11 +401,13 @@ export const getJobQuoteDetail = async (
   const isInvoicePaid = inv?.status === InvoiceStatus.PAID;
   const isJobCompleted = job.status === JobStatus.COMPLETED;
   const selectionStatus =
-    quote.status === QuoteStatus.ACCEPTED
-      ? isInvoicePaid || isJobCompleted
-        ? 'COMPLETED'
-        : 'PAYMENT PENDING'
-      : 'ACCEPT QUOTE';
+    traderVisit?.status === 'RESCHEDULE_REQUIRED'
+      ? 'RESCHEDULE'
+      : quote.status === QuoteStatus.ACCEPTED
+        ? isInvoicePaid || isJobCompleted
+          ? 'COMPLETED'
+          : 'PAYMENT PENDING'
+        : 'ACCEPT QUOTE';
   const invoiceId = quote.status === QuoteStatus.ACCEPTED && inv ? inv.id : null;
   const t = quote.trader;
   const isVerified = t.verificationStatus === 'VERIFIED';
@@ -545,6 +577,11 @@ export const getJobQuoteDetail = async (
     endTime: s.endTime,
     isSelected: s.isSelected,
   }));
+  const slots = (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
+    id: s.id,
+    date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
+    isSelected: s.isSelected,
+  }));
   const isSiteVisitRequired = Boolean(traderVisit) || isSiteVisit;
   const isReschedule = traderVisit?.status === 'RESCHEDULE_REQUIRED';
 
@@ -554,9 +591,12 @@ export const getJobQuoteDetail = async (
     jobRef: job.jobRef,
     jobTitle: job.title,
     jobStatus: toDisplayStatus(job.status),
+    hasSiteVisit: isSiteVisitRequired,
     isSiteVisitRequired,
     isSiteVisit: isSiteVisitRequired,
     siteVisitRequestId: traderVisit?.id ?? null,
+    requestId: traderVisit?.id ?? null,
+    slots,
     availableSlots,
     quoteAmount: displayAmount,
     siteVisitFee: uncollectedSiteVisitFee,

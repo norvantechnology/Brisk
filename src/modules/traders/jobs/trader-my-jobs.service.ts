@@ -3226,6 +3226,12 @@ export const upsertQuote = async (
 
   if (!hasAmount) {
     // Case 2: Only Site Visit (no quotation amount submitted yet)
+    if (target.status === JobStatus.PUBLISHED) {
+      await prisma.job.update({
+        where: { id: jobId },
+        data: { status: JobStatus.QUOTED },
+      });
+    }
     return {
       id: siteVisitPayload?.requestId ?? jobId,
       quoteId: null,
@@ -3237,7 +3243,7 @@ export const upsertQuote = async (
       amount: null,
       slots: siteVisitPayload?.slots ?? [],
       siteVisit: siteVisitPayload,
-      jobStatus: JobStatus.PUBLISHED,
+      jobStatus: target.status === JobStatus.PUBLISHED ? JobStatus.QUOTED : target.status,
       assignmentStatus: 'WAITING_FOR_CUSTOMER',
       hasSubmittedQuote: false,
       canUpdateQuote: false,
@@ -3590,22 +3596,169 @@ export const confirmQuoteAssignment = async (params: {
   if (!job) {
     throw new NotFoundError('Job not found.');
   }
+
+  const quote = job.quotes[0];
+  const visitReq = !quote
+    ? await prisma.traderSiteVisitRequest.findFirst({
+        where: {
+          jobId: job.id,
+          OR: [{ id: params.quoteId }, { jobId: params.quoteId }],
+          status: { not: TraderSiteVisitStatus.CANCELLED },
+        },
+        include: { trader: { select: { isVatRegistered: true, userId: true } } },
+      })
+    : null;
+
+  if (!quote && !visitReq) {
+    throw new NotFoundError('Quote not found or no longer available.');
+  }
+
+  const targetTraderId = quote ? quote.traderId : visitReq!.traderId;
+  if (job.traderId && job.traderId !== targetTraderId) {
+    throw new ConflictError('A trader is already confirmed for this job.');
+  }
+
   if (!OPEN_FOR_QUOTES.includes(job.status)) {
+    if (job.status === JobStatus.PAYMENT_PENDING) {
+      const existingBooking = await prisma.booking.findUnique({
+        where: { jobId: job.id },
+        include: { invoice: true },
+      });
+      if (existingBooking?.traderId === targetTraderId && existingBooking.invoice) {
+        const feeOrQuoteAmt = quote ? money(quote.quotedAmount) : money(job.siteVisitFee ?? 0);
+        const curCode = existingBooking.invoice.currencyCode || 'EUR';
+        return {
+          jobId: job.id,
+          traderId: targetTraderId,
+          quoteId: quote ? quote.id : visitReq!.id,
+          ...(visitReq ? { siteVisitRequestId: visitReq.id } : {}),
+          invoiceId: existingBooking.invoice.id,
+          selectionStatus: 'PAYMENT PENDING' as const,
+          status: 'PAYMENT PENDING',
+          assignmentStatus: 'AWAITING TRADER CONFIRMATION' as const,
+          amount: feeOrQuoteAmt,
+          totalAmount: money(existingBooking.invoice.totalAmount),
+          currencyCode: curCode,
+          originalAmount: feeOrQuoteAmt,
+          originalCurrencyCode: curCode,
+        };
+      }
+    }
     throw new BadRequestError('Job is not open for trader confirmation.');
   }
 
-  const quote = job.quotes[0];
-  if (!quote || quote.status === QuoteStatus.REJECTED || quote.status === QuoteStatus.EXPIRED) {
+  if (quote && (quote.status === QuoteStatus.REJECTED || quote.status === QuoteStatus.EXPIRED)) {
     throw new NotFoundError('Quote not found or no longer available.');
-  }
-  if (job.traderId && job.traderId !== quote.traderId) {
-    throw new ConflictError('A trader is already confirmed for this job.');
   }
 
   const pricingRule = await resolvePricingRuleForJob({
     subcategoryId: job.subcategoryId,
     categoryId: job.categoryId,
   });
+
+  if (!quote && visitReq) {
+    const feeAmt = money(job.siteVisitFee ?? 0);
+    const breakdown = computeInvoiceBreakdown({
+      serviceCharge: feeAmt,
+      traderOfferDiscount: 0,
+      siteVisitFee: feeAmt,
+      isTraderVatRegistered: visitReq.trader?.isVatRegistered ?? true,
+      currencyCode: 'EUR',
+      purpose: 'SITE_VISIT_FEE',
+      pricingRule,
+    });
+
+    const inv = await prisma.$transaction(async (tx) => {
+      await tx.job.updateMany({
+        where: {
+          id: job.id,
+          OR: [{ traderId: null }, { traderId: visitReq.traderId }],
+          status: { in: OPEN_FOR_QUOTES },
+        },
+        data: {
+          status: JobStatus.PAYMENT_PENDING,
+          siteVisitRequested: true,
+          updatedAt: new Date(),
+        },
+      });
+
+      let b = await tx.booking.findUnique({
+        where: { jobId: job.id },
+        include: { invoice: true },
+      });
+      if (!b) {
+        b = await tx.booking.create({
+          data: {
+            bookingRef: generateBookingRef(),
+            jobId: job.id,
+            traderId: visitReq.traderId,
+            customerId: job.customerId,
+            scheduledDate: job.scheduledDate ?? new Date(),
+            status: BookingStatus.SCHEDULED,
+          },
+          include: { invoice: true },
+        });
+      }
+
+      if (!b.invoice) {
+        return tx.invoice.create({
+          data: {
+            invoiceNumber: generateInvoiceNumber(),
+            bookingId: b.id,
+            serviceCharge: breakdown.serviceCharge,
+            traderOfferDiscount: 0,
+            promoDiscount: 0,
+            platformFee: 0,
+            platformFeeVat: 0,
+            materialsTotal: 0,
+            siteVisitFee: feeAmt,
+            traderVatRate: breakdown.traderVatRate,
+            traderVatAmount: breakdown.traderVatAmount,
+            twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+            tax: breakdown.tax,
+            totalAmount: breakdown.totalAmount,
+            currencyCode: breakdown.currencyCode,
+            status: InvoiceStatus.UNPAID,
+          },
+        });
+      }
+      if (b.invoice.status === InvoiceStatus.UNPAID) {
+        return tx.invoice.update({
+          where: { id: b.invoice.id },
+          data: {
+            serviceCharge: breakdown.serviceCharge,
+            platformFee: 0,
+            platformFeeVat: 0,
+            materialsTotal: 0,
+            siteVisitFee: feeAmt,
+            traderVatRate: breakdown.traderVatRate,
+            traderVatAmount: breakdown.traderVatAmount,
+            twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+            tax: breakdown.tax,
+            totalAmount: breakdown.totalAmount,
+            currencyCode: breakdown.currencyCode,
+          },
+        });
+      }
+      return b.invoice;
+    });
+
+    return {
+      jobId: job.id,
+      traderId: visitReq.traderId,
+      quoteId: visitReq.id,
+      siteVisitRequestId: visitReq.id,
+      invoiceId: inv.id,
+      selectionStatus: 'PAYMENT PENDING' as const,
+      status: 'PAYMENT PENDING',
+      assignmentStatus: 'AWAITING TRADER CONFIRMATION' as const,
+      amount: feeAmt,
+      totalAmount: money(inv.totalAmount),
+      currencyCode: inv.currencyCode,
+      originalAmount: feeAmt,
+      originalCurrencyCode: inv.currencyCode,
+    };
+  }
 
   // Row lock on the job serialises this with the trader's View & Accept (assignAcceptedQuote).
   const { previouslySelected, invoice } = await prisma.$transaction(async (tx) => {
