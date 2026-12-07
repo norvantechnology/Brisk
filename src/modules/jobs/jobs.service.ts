@@ -1926,13 +1926,14 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           : `${customerMeta.symbol}${displayAmount}`;
 
       const traderVisit = visitByTraderId.get(q.traderId) ?? null;
+      const visitCompleted = traderVisit?.status === TraderSiteVisitStatus.COMPLETED;
 
       return {
         id: q.id,
         quoteId: q.id,
-        siteVisitRequestId: traderVisit?.id ?? null,
+        siteVisitRequestId: visitCompleted ? null : (traderVisit?.id ?? null),
         jobId: q.jobId,
-        isSiteVisitRequired: Boolean(traderVisit),
+        isSiteVisitRequired: Boolean(traderVisit) && !visitCompleted,
         isSiteVisit: false,
         siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
         amount: displayAmount,

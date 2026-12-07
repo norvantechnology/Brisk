@@ -597,20 +597,27 @@ export const getJobQuoteDetail = async (
     formatCur,
   });
 
-  const availableSlots = (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
-    id: s.id,
-    date: s.visitDate.toISOString().slice(0, 10),
-    timeSlot: s.timeSlot,
-    startTime: s.startTime,
-    endTime: s.endTime,
-    isSelected: s.isSelected,
-  }));
-  const slots = (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
-    id: s.id,
-    date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
-    isSelected: traderVisit?.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
-  }));
-  const isSiteVisitRequired = Boolean(traderVisit) || isSiteVisit;
+  const visitAlreadySettled =
+    siteVisitPaid || traderVisit?.status === 'COMPLETED';
+  const availableSlots = visitAlreadySettled
+    ? []
+    : (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
+        id: s.id,
+        date: s.visitDate.toISOString().slice(0, 10),
+        timeSlot: s.timeSlot,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        isSelected: s.isSelected,
+      }));
+  const slots = visitAlreadySettled
+    ? []
+    : (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
+        id: s.id,
+        date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
+        isSelected: traderVisit?.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
+      }));
+  const isSiteVisitRequired =
+    (Boolean(traderVisit) || isSiteVisit) && !visitAlreadySettled;
   const isReschedule = traderVisit?.status === 'RESCHEDULE_REQUIRED';
 
   return {
@@ -622,8 +629,8 @@ export const getJobQuoteDetail = async (
     hasSiteVisit: isSiteVisitRequired,
     isSiteVisitRequired,
     isSiteVisit: isSiteVisitRequired,
-    siteVisitRequestId: traderVisit?.id ?? null,
-    requestId: traderVisit?.id ?? null,
+    siteVisitRequestId: visitAlreadySettled ? null : (traderVisit?.id ?? null),
+    requestId: visitAlreadySettled ? null : (traderVisit?.id ?? null),
     slots,
     availableSlots,
     quoteAmount: displayAmount,
