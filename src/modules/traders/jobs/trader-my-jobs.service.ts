@@ -597,6 +597,7 @@ const assertJobForQuote = async (traderId: string, jobId: string) => {
     id: true,
     status: true,
     traderId: true,
+    categoryId: true,
     siteVisitFee: true,
     siteVisitRequested: true,
     subcategory: { select: { siteVisitFee: true } },
@@ -3197,6 +3198,7 @@ export const upsertQuote = async (
 ) => {
   const trader = await getTraderContext(userId);
   const target = await assertJobForQuote(trader.id, jobId);
+  await assertTraderCategoryCertified(trader.id, target.categoryId);
 
   const isSiteVisitRequired = Boolean(body.isSiteVisitRequired);
   const hasAmount = body.amount != null && Number(body.amount) > 0;
@@ -3371,6 +3373,7 @@ export const requestJob = async (
     select: {
       id: true,
       customerId: true,
+      categoryId: true,
       serviceCharge: true,
       siteVisitRequested: true,
       quoteType: true,
@@ -3383,6 +3386,7 @@ export const requestJob = async (
   if (!job) {
     throw new NotFoundError('Job not found or no longer available.');
   }
+  await assertTraderCategoryCertified(trader.id, job.categoryId);
 
   const existingQuote = await prisma.quote.findFirst({
     where: { jobId, traderId: trader.id },
@@ -3983,6 +3987,40 @@ export const confirmQuoteAssignment = async (params: {
  * Verifies that the trader has all required category certificates/documents uploaded and approved
  * before they can accept or undertake a job in this category.
  */
+export const getCertifiedCategoryIds = async (
+  traderId: string,
+  candidateCategoryIds: string[]
+): Promise<string[]> => {
+  if (candidateCategoryIds.length === 0) return [];
+  const requiredRules = await prisma.documentRule.findMany({
+    where: {
+      scope: 'CATEGORY',
+      categoryId: { in: candidateCategoryIds },
+      required: true,
+    },
+    select: { id: true, categoryId: true },
+  });
+  if (requiredRules.length === 0) return candidateCategoryIds;
+
+  const approvedDocs = await prisma.traderDocument.findMany({
+    where: {
+      traderId,
+      documentRuleId: { in: requiredRules.map((r) => r.id) },
+      status: 'APPROVED',
+    },
+    select: { documentRuleId: true },
+  });
+  const approvedRuleIds = new Set(approvedDocs.map((d) => d.documentRuleId));
+
+  const missingCatIds = new Set<string>();
+  for (const r of requiredRules) {
+    if (r.categoryId && !approvedRuleIds.has(r.id)) {
+      missingCatIds.add(r.categoryId);
+    }
+  }
+  return candidateCategoryIds.filter((id) => !missingCatIds.has(id));
+};
+
 export const assertTraderCategoryCertified = async (traderId: string, categoryId: string) => {
   if (!categoryId) return;
   const requiredRules = await prisma.documentRule.findMany({

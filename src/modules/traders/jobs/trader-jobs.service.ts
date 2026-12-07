@@ -13,7 +13,11 @@ import { dateRangeWhere } from '../../../utils/list-filters';
 import { compareValues, resolveSortDir } from '../../../utils/list-sort';
 import { resolveCategoryIconUrl } from '../../categories/categories.serializers';
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
-import { requestJob } from './trader-my-jobs.service';
+import {
+  assertTraderCategoryCertified,
+  getCertifiedCategoryIds,
+  requestJob,
+} from './trader-my-jobs.service';
 import {
   asBriskCurrency,
   convertAmountSync,
@@ -1021,13 +1025,32 @@ export const listDiscoverJobs = async (
     )
     : false;
 
-  const categoryFilter = query.categoryId
-    ? filterIsDeactivated
-      ? { in: [] as string[] }
-      : query.categoryId
-    : traderCategoryIds.length > 0
-      ? { in: traderCategoryIds }
-      : undefined;
+  const certifiedTraderCategoryIds = await getCertifiedCategoryIds(
+    trader.id,
+    traderCategoryIds
+  );
+
+  const categoryFilter = await (async () => {
+    if (query.categoryId) {
+      if (filterIsDeactivated) return { in: [] as string[] };
+      const certifiedSingle = await getCertifiedCategoryIds(trader.id, [query.categoryId]);
+      return certifiedSingle.length > 0 ? query.categoryId : { in: [] as string[] };
+    }
+    if (traderCategoryIds.length > 0) {
+      return { in: certifiedTraderCategoryIds };
+    }
+    const allRequired = await prisma.documentRule.findMany({
+      where: { scope: 'CATEGORY', required: true, categoryId: { not: null } },
+      select: { categoryId: true },
+      distinct: ['categoryId'],
+    });
+    const allReqCatIds = allRequired
+      .map((r) => r.categoryId)
+      .filter((id): id is string => Boolean(id));
+    const certifiedAll = new Set(await getCertifiedCategoryIds(trader.id, allReqCatIds));
+    const uncertifiedIds = allReqCatIds.filter((id) => !certifiedAll.has(id));
+    return uncertifiedIds.length > 0 ? { notIn: uncertifiedIds } : undefined;
+  })();
 
   const createdAt = dateRangeWhere(query.from, query.to);
   /**
@@ -1622,6 +1645,7 @@ const assertJobAccessibleForSiteVisit = async (traderId: string, jobId: string) 
     },
     select: {
       id: true,
+      categoryId: true,
       siteVisitRequested: true,
       quoteType: true,
       title: true,
@@ -1858,7 +1882,8 @@ export const requestSiteVisit = async (
   }
 ) => {
   const trader = await getTraderContext(userId);
-  await assertJobAccessibleForSiteVisit(trader.id, jobId);
+  const { job } = await assertJobAccessibleForSiteVisit(trader.id, jobId);
+  await assertTraderCategoryCertified(trader.id, job.categoryId);
   const siteVisit = await upsertSiteVisit(trader.id, jobId, body, 'request');
   const detail = await getDiscoverJob(userId, jobId);
   return { ...detail, siteVisit };
