@@ -613,6 +613,21 @@ const assertJobForQuote = async (traderId: string, jobId: string) => {
     if (linked.traderId && linked.traderId !== traderId) {
       throw new ConflictError('Job is already assigned to another trader.');
     }
+    if (linked.status === JobStatus.PAYMENT_PENDING) {
+      const [completedVisit, acceptedQuote] = await Promise.all([
+        prisma.traderSiteVisitRequest.findFirst({
+          where: { jobId, traderId, status: TraderSiteVisitStatus.COMPLETED },
+          select: { id: true },
+        }),
+        prisma.quote.findFirst({
+          where: { jobId, status: QuoteStatus.ACCEPTED },
+          select: { id: true },
+        }),
+      ]);
+      if (completedVisit && !acceptedQuote) {
+        return linked;
+      }
+    }
     if (
       linked.status === JobStatus.COMPLETED ||
       linked.status === JobStatus.PAYMENT_PENDING ||
@@ -3297,7 +3312,14 @@ export const upsertQuote = async (
         },
       });
 
-  const isOpenOrDirect = !target.traderId || target.status === JobStatus.PUBLISHED;
+  if (target.status === JobStatus.PAYMENT_PENDING && quote.status === QuoteStatus.PENDING) {
+    await prisma.job.update({
+      where: { id: jobId },
+      data: { status: JobStatus.QUOTED },
+    });
+  }
+
+  const isOpenOrDirect = !target.traderId || target.status === JobStatus.PUBLISHED || target.status === JobStatus.PAYMENT_PENDING;
   if (isOpenOrDirect) await notifyQuoteReceived(trader.id, jobId, quote, existing ? 'UPDATED' : 'NEW');
 
   // Keep job PUBLISHED on Discover until customer confirms the trader.
