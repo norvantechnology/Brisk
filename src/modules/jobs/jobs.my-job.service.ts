@@ -316,7 +316,7 @@ export const getJobQuoteDetail = async (
         : vIsUnpaidPending
           ? 'PAYMENT PENDING'
           : (visitReq.status === 'CONFIRMED' || visitReq.status === 'COMPLETED') &&
-              !vRequiresPayment
+            !vRequiresPayment
             ? 'COMPLETED'
             : 'ACCEPT QUOTE';
     const vChatMsg = vLastChat ? (vLastChat.message?.trim() || (vLastChat.imageUrl ? 'Photo' : null)) : null;
@@ -480,7 +480,8 @@ export const getJobQuoteDetail = async (
     )
     : 0;
 
-  const pricingRule = !inv
+  const quoteInv = quote.status === QuoteStatus.ACCEPTED ? inv : null;
+  const pricingRule = !quoteInv
     ? await resolvePricingRuleForJob({
       subcategoryId: job.subcategoryId,
       categoryId: job.categoryId,
@@ -492,34 +493,34 @@ export const getJobQuoteDetail = async (
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
 
-  const bd = inv
+  const bd = quoteInv
     ? {
-      serviceCharge: money(inv.serviceCharge),
-      siteVisitFee: money(inv.siteVisitFee),
-      platformFee: money(inv.platformFee),
+      serviceCharge: money(quoteInv.serviceCharge),
+      siteVisitFee: money(quoteInv.siteVisitFee),
+      platformFee: money(quoteInv.platformFee),
       platformFeePercentage:
         pricingRule?.type === 'FIXED'
           ? null
           : pricingRule?.percentage ??
-          (money(inv.platformFee) > 0 &&
-            money(inv.serviceCharge) - money(inv.traderOfferDiscount) > 0
+          (money(quoteInv.platformFee) > 0 &&
+            money(quoteInv.serviceCharge) - money(quoteInv.traderOfferDiscount) > 0
             ? round2(
-              (money(inv.platformFee) /
-                (money(inv.serviceCharge) - money(inv.traderOfferDiscount))) *
+              (money(quoteInv.platformFee) /
+                (money(quoteInv.serviceCharge) - money(quoteInv.traderOfferDiscount))) *
               100
             )
             : null),
-      platformFeeVat: money(inv.platformFeeVat),
-      traderVatAmount: money(inv.traderVatAmount),
+      platformFeeVat: money(quoteInv.platformFeeVat),
+      traderVatAmount: money(quoteInv.traderVatAmount),
       traderVatPercent:
-        inv.traderVatRate != null
-          ? round2(money(inv.traderVatRate) * 100)
+        quoteInv.traderVatRate != null
+          ? round2(money(quoteInv.traderVatRate) * 100)
           : Number(getPlatformSetting(isGbpCust ? 'pricing.vat.uk_standard_rate' : 'pricing.vat.trader_standard_rate') ?? (isGbpCust ? 20 : 13.5)),
-      traderDiscount: money(inv.traderOfferDiscount),
-      promoDiscount: money(inv.promoDiscount),
-      discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
-      tax: money(inv.tax),
-      totalAmount: money(inv.totalAmount),
+      traderDiscount: money(quoteInv.traderOfferDiscount),
+      promoDiscount: money(quoteInv.promoDiscount),
+      discount: round2(money(quoteInv.traderOfferDiscount) + money(quoteInv.promoDiscount)),
+      tax: money(quoteInv.tax),
+      totalAmount: money(quoteInv.totalAmount),
     }
     : (() => {
       const calculated = computeInvoiceBreakdown({

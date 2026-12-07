@@ -3871,6 +3871,28 @@ export const confirmQuoteAssignment = async (params: {
     });
 
     let inv = b.invoice;
+    const isPriorSiteVisitInvoice =
+      Boolean(inv) &&
+      inv!.status === InvoiceStatus.PAID &&
+      money(inv!.platformFee) === 0 &&
+      siteVisitPaid;
+    if (isPriorSiteVisitInvoice && inv) {
+      const paidVisitReqId = job.paymentRequests[0]?.id;
+      const alreadyLinked = paidVisitReqId
+        ? await tx.invoice.findUnique({
+            where: { paymentRequestId: paidVisitReqId },
+            select: { id: true },
+          })
+        : null;
+      await tx.invoice.update({
+        where: { id: inv.id },
+        data: {
+          bookingId: null,
+          ...(paidVisitReqId && !alreadyLinked ? { paymentRequestId: paidVisitReqId } : {}),
+        },
+      });
+      inv = null;
+    }
     if (!inv) {
       inv = await tx.invoice.create({
         data: {
