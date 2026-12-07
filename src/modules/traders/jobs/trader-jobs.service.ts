@@ -2282,7 +2282,10 @@ export const listJobsQueue = async (
         canCompleteSiteVisit: isConfirmedSiteVisit,
         /** true when visit done and no quote yet — open quote sheet from Queue. */
         canSubmitQuote: isCompletedSiteVisitAwaitingQuote,
-        canRequestReschedule: isRescheduleRequiredSiteVisit || Boolean(isPendingSiteVisit && isRescheduleRequest),
+        canRequestReschedule:
+          isConfirmedSiteVisit ||
+          isRescheduleRequiredSiteVisit ||
+          Boolean(isPendingSiteVisit && isRescheduleRequest),
         assignmentStatus: awaitingTraderAccept
           ? 'CUSTOMER_ACCEPTED'
           : isConfirmedSiteVisit
