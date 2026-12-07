@@ -355,10 +355,9 @@ export const getJobQuoteDetail = async (
       selectionStatus: vSelectionStatus,
       invoiceId: vInv?.id ?? null,
       canAccept:
-        (vIsOpen ||
-          vIsUnpaidPending ||
-          (visitReq.status === 'CONFIRMED' && vRequiresPayment)) &&
-        !vIsPaid,
+        vIsOpen ||
+        vIsUnpaidPending ||
+        (visitReq.status === 'CONFIRMED' && vRequiresPayment),
       requestedAt: visitReq.createdAt,
       createdAt: visitReq.createdAt,
       trader: {
@@ -475,17 +474,17 @@ export const getJobQuoteDetail = async (
   const uncollectedSiteVisitFee = isSiteVisit && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
   const traderOfferDiscount = job.offer
     ? computeTraderOfferDiscount(
-        displayAmount,
-        job.offer.discountType,
-        money(job.offer.discountValue)
-      )
+      displayAmount,
+      job.offer.discountType,
+      money(job.offer.discountValue)
+    )
     : 0;
 
   const pricingRule = !inv
     ? await resolvePricingRuleForJob({
-        subcategoryId: job.subcategoryId,
-        categoryId: job.categoryId,
-      })
+      subcategoryId: job.subcategoryId,
+      categoryId: job.categoryId,
+    })
     : null;
 
   const isGbpCust = customerCurrency.toUpperCase() === 'GBP';
@@ -495,60 +494,60 @@ export const getJobQuoteDetail = async (
 
   const bd = inv
     ? {
-        serviceCharge: money(inv.serviceCharge),
-        siteVisitFee: money(inv.siteVisitFee),
-        platformFee: money(inv.platformFee),
-        platformFeePercentage:
-          pricingRule?.type === 'FIXED'
-            ? null
-            : pricingRule?.percentage ??
-              (money(inv.platformFee) > 0 &&
-              money(inv.serviceCharge) - money(inv.traderOfferDiscount) > 0
-                ? round2(
-                    (money(inv.platformFee) /
-                      (money(inv.serviceCharge) - money(inv.traderOfferDiscount))) *
-                      100
-                  )
-                : null),
-        platformFeeVat: money(inv.platformFeeVat),
-        traderVatAmount: money(inv.traderVatAmount),
-        traderVatPercent:
-          inv.traderVatRate != null
-            ? round2(money(inv.traderVatRate) * 100)
-            : Number(getPlatformSetting(isGbpCust ? 'pricing.vat.uk_standard_rate' : 'pricing.vat.trader_standard_rate') ?? (isGbpCust ? 20 : 13.5)),
-        traderDiscount: money(inv.traderOfferDiscount),
-        promoDiscount: money(inv.promoDiscount),
-        discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
-        tax: money(inv.tax),
-        totalAmount: money(inv.totalAmount),
-      }
+      serviceCharge: money(inv.serviceCharge),
+      siteVisitFee: money(inv.siteVisitFee),
+      platformFee: money(inv.platformFee),
+      platformFeePercentage:
+        pricingRule?.type === 'FIXED'
+          ? null
+          : pricingRule?.percentage ??
+          (money(inv.platformFee) > 0 &&
+            money(inv.serviceCharge) - money(inv.traderOfferDiscount) > 0
+            ? round2(
+              (money(inv.platformFee) /
+                (money(inv.serviceCharge) - money(inv.traderOfferDiscount))) *
+              100
+            )
+            : null),
+      platformFeeVat: money(inv.platformFeeVat),
+      traderVatAmount: money(inv.traderVatAmount),
+      traderVatPercent:
+        inv.traderVatRate != null
+          ? round2(money(inv.traderVatRate) * 100)
+          : Number(getPlatformSetting(isGbpCust ? 'pricing.vat.uk_standard_rate' : 'pricing.vat.trader_standard_rate') ?? (isGbpCust ? 20 : 13.5)),
+      traderDiscount: money(inv.traderOfferDiscount),
+      promoDiscount: money(inv.promoDiscount),
+      discount: round2(money(inv.traderOfferDiscount) + money(inv.promoDiscount)),
+      tax: money(inv.tax),
+      totalAmount: money(inv.totalAmount),
+    }
     : (() => {
-        const calculated = computeInvoiceBreakdown({
-          serviceCharge: displayAmount,
-          traderOfferDiscount,
-          promoDiscount: 0,
-          materialsTotal: 0,
-          siteVisitFee: uncollectedSiteVisitFee,
-          isTraderVatRegistered: t.isVatRegistered !== false,
-          currencyCode: customerCurrency,
-          purpose: 'SERVICE',
-          pricingRule,
-        });
-        return {
-          serviceCharge: calculated.serviceCharge,
-          siteVisitFee: calculated.siteVisitFee,
-          platformFee: calculated.platformFee,
-          platformFeePercentage: calculated.platformFeePercentage,
-          platformFeeVat: calculated.platformFeeVat,
-          traderVatAmount: calculated.traderVatAmount,
-          traderVatPercent: round2(calculated.traderVatRate * 100),
-          traderDiscount: calculated.traderOfferDiscount,
-          promoDiscount: calculated.promoDiscount,
-          discount: round2(calculated.traderOfferDiscount + calculated.promoDiscount),
-          tax: calculated.tax,
-          totalAmount: calculated.totalAmount,
-        };
-      })();
+      const calculated = computeInvoiceBreakdown({
+        serviceCharge: displayAmount,
+        traderOfferDiscount,
+        promoDiscount: 0,
+        materialsTotal: 0,
+        siteVisitFee: uncollectedSiteVisitFee,
+        isTraderVatRegistered: t.isVatRegistered !== false,
+        currencyCode: customerCurrency,
+        purpose: 'SERVICE',
+        pricingRule,
+      });
+      return {
+        serviceCharge: calculated.serviceCharge,
+        siteVisitFee: calculated.siteVisitFee,
+        platformFee: calculated.platformFee,
+        platformFeePercentage: calculated.platformFeePercentage,
+        platformFeeVat: calculated.platformFeeVat,
+        traderVatAmount: calculated.traderVatAmount,
+        traderVatPercent: round2(calculated.traderVatRate * 100),
+        traderDiscount: calculated.traderOfferDiscount,
+        promoDiscount: calculated.promoDiscount,
+        discount: round2(calculated.traderOfferDiscount + calculated.promoDiscount),
+        tax: calculated.tax,
+        totalAmount: calculated.totalAmount,
+      };
+    })();
 
   const serviceFee = bd.serviceCharge;
   const siteVisitFee = bd.siteVisitFee;
@@ -586,8 +585,8 @@ export const getJobQuoteDetail = async (
       feeTypeForLabel === 'FIXED'
         ? null
         : bd.platformFeePercentage ??
-          activePricingRule?.percentage ??
-          Number(getPlatformSetting('pricing.platform_fee.percentage') ?? 10),
+        activePricingRule?.percentage ??
+        Number(getPlatformSetting('pricing.platform_fee.percentage') ?? 10),
     currencySymbol: customerMeta.symbol,
     traderVatAmount: bd.traderVatAmount,
     traderVatPercent: bd.traderVatPercent,
@@ -916,9 +915,9 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     statusLabel: hasPendingPartial
       ? 'Partial Payment'
       : customerStatusBadgeFor(job.status, booking?.status ?? null, booking?.finishedAt ?? null, {
-          paymentRequested,
-          hasPendingPartial,
-        }),
+        paymentRequested,
+        hasPendingPartial,
+      }),
     category: job.category,
     subcategory: job.subcategory,
     ...resolveJobType(job),
@@ -949,14 +948,14 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     },
     trader: job.trader
       ? {
-          id: job.trader.id,
-          name: traderName(job.trader),
-          profilePhotoUrl: job.trader.profilePhotoUrl ?? job.trader.user.profilePhotoUrl ?? null,
-          phone: booking && !cancelled ? job.trader.user.mobileNumber : null,
-          avgRating: Number(job.trader.avgRating ?? 0),
-          reviewsCount: job.trader._count.ratingsReceived,
-          isTopRated: job.trader.topRated,
-        }
+        id: job.trader.id,
+        name: traderName(job.trader),
+        profilePhotoUrl: job.trader.profilePhotoUrl ?? job.trader.user.profilePhotoUrl ?? null,
+        phone: booking && !cancelled ? job.trader.user.mobileNumber : null,
+        avgRating: Number(job.trader.avgRating ?? 0),
+        reviewsCount: job.trader._count.ratingsReceived,
+        isTopRated: job.trader.topRated,
+      }
       : null,
     milestones,
     isPartPayment: pricing.isPartPayment,
@@ -964,11 +963,11 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     flowType: hasPendingPartial
       ? 'INSTALLMENT_PAYMENT'
       : !cancelled &&
-          job.status !== JobStatus.COMPLETED &&
-          job.booking?.invoice?.status !== InvoiceStatus.PAID &&
-          pricing.totalPaid <= 0 &&
-          !job.siteVisitRequested &&
-          Boolean(acceptedQuote)
+        job.status !== JobStatus.COMPLETED &&
+        job.booking?.invoice?.status !== InvoiceStatus.PAID &&
+        pricing.totalPaid <= 0 &&
+        !job.siteVisitRequested &&
+        Boolean(acceptedQuote)
         ? 'QUOTED'
         : '',
     confirmedPayments,
@@ -990,22 +989,22 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     /** Customer → trader review (your rating of the trader). */
     review: booking?.ratingReview
       ? {
-          rating: booking.ratingReview.stars,
-          tags: booking.ratingReview.tags ?? [],
-          comment: booking.ratingReview.review,
-          review: booking.ratingReview.review,
-          createdAt: booking.ratingReview.createdAt,
-        }
+        rating: booking.ratingReview.stars,
+        tags: booking.ratingReview.tags ?? [],
+        comment: booking.ratingReview.review,
+        review: booking.ratingReview.review,
+        createdAt: booking.ratingReview.createdAt,
+      }
       : null,
     /** Trader → customer review (how the trader rated you). */
     traderReview: booking?.traderCustomerReview
       ? {
-          rating: booking.traderCustomerReview.stars,
-          tags: booking.traderCustomerReview.tags ?? [],
-          comment: booking.traderCustomerReview.review,
-          review: booking.traderCustomerReview.review,
-          createdAt: booking.traderCustomerReview.createdAt,
-        }
+        rating: booking.traderCustomerReview.stars,
+        tags: booking.traderCustomerReview.tags ?? [],
+        comment: booking.traderCustomerReview.review,
+        review: booking.traderCustomerReview.review,
+        createdAt: booking.traderCustomerReview.createdAt,
+      }
       : null,
     completionConfirmedAt: booking?.customerConfirmedAt ?? null,
     cancellationReason: job.cancellationReason,
@@ -1067,11 +1066,11 @@ export const rescheduleJob = async (
       ...(actor === 'CUSTOMER' ? { customerId: userId } : {}),
       ...(actor === 'TRADER' && trader
         ? {
-            OR: [
-              { traderId: trader.id },
-              { siteVisitRequests: { some: { traderId: trader.id } } },
-            ],
-          }
+          OR: [
+            { traderId: trader.id },
+            { siteVisitRequests: { some: { traderId: trader.id } } },
+          ],
+        }
         : {}),
     },
     select: {
@@ -1224,13 +1223,13 @@ export const rescheduleJob = async (
     const targetUserId = isTraderActor
       ? job.customerId
       : job.trader?.userId ??
-        (
-          await prisma.trader.findUnique({
-            where: { id: siteVisit.traderId },
-            select: { userId: true },
-          })
-        )?.userId ??
-        null;
+      (
+        await prisma.trader.findUnique({
+          where: { id: siteVisit.traderId },
+          select: { userId: true },
+        })
+      )?.userId ??
+      null;
 
     if (targetUserId) {
       const slot = asSiteVisitTimeSlot(siteVisit.timeSlot ?? '') ?? asSiteVisitTimeSlot(finalTimeSlot);
