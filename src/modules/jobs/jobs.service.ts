@@ -1982,14 +1982,13 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
       const isVisitOpen =
         visit.status === TraderSiteVisitStatus.PENDING ||
         visit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED;
-      const selectionStatus =
-        visit.status === TraderSiteVisitStatus.CONFIRMED
+      const selectionStatus = isUnpaidPending
+        ? 'PAYMENT PENDING'
+        : visit.status === TraderSiteVisitStatus.CONFIRMED
           ? 'SITE VISIT CONFIRMED'
           : visit.status === TraderSiteVisitStatus.COMPLETED
             ? 'SITE VISIT COMPLETED'
-            : isUnpaidPending
-              ? 'PAYMENT PENDING'
-              : 'SITE VISIT REQUESTED';
+            : 'SITE VISIT REQUESTED';
       const displayPriceLabel =
         siteVisitFeeAmount != null
           ? `${customerMeta.symbol}${siteVisitFeeAmount}`
@@ -2016,7 +2015,9 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         estimatedDays: null as number | null,
         status: visit.status,
         selectionStatus,
-        canAccept: (isOpen || isUnpaidPending) && isVisitOpen,
+        canAccept:
+          (isOpen && isVisitOpen) ||
+          (isUnpaidPending && visit.status !== TraderSiteVisitStatus.COMPLETED),
         availableSlots: visit.slots.map((s) => ({
           id: s.id,
           date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),

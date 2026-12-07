@@ -301,6 +301,9 @@ export const getJobQuoteDetail = async (
     const vIsPaid =
       (vJob.paymentRequests?.length ?? 0) > 0 ||
       vInv?.status === InvoiceStatus.PAID;
+    const vIsUnpaidPending =
+      vJob.status === JobStatus.PAYMENT_PENDING && !vIsPaid;
+    const vRequiresPayment = feeAmt > 0 && !vIsPaid;
     const vIsOpen = visitReq.status === 'PENDING' || visitReq.status === 'RESCHEDULE_REQUIRED';
     const vSlotsFormatted = (visitReq.slots ?? []).map((s) => ({
       id: s.id,
@@ -310,10 +313,11 @@ export const getJobQuoteDetail = async (
     const vSelectionStatus =
       visitReq.status === 'RESCHEDULE_REQUIRED'
         ? 'RESCHEDULE'
-        : visitReq.status === 'CONFIRMED' || visitReq.status === 'COMPLETED'
-          ? 'COMPLETED'
-          : vJob.status === JobStatus.PAYMENT_PENDING && !vIsPaid
-            ? 'PAYMENT PENDING'
+        : vIsUnpaidPending
+          ? 'PAYMENT PENDING'
+          : (visitReq.status === 'CONFIRMED' || visitReq.status === 'COMPLETED') &&
+              !vRequiresPayment
+            ? 'COMPLETED'
             : 'ACCEPT QUOTE';
     const vChatMsg = vLastChat ? (vLastChat.message?.trim() || (vLastChat.imageUrl ? 'Photo' : null)) : null;
 
@@ -350,7 +354,11 @@ export const getJobQuoteDetail = async (
       status: visitReq.status,
       selectionStatus: vSelectionStatus,
       invoiceId: vInv?.id ?? null,
-      canAccept: vIsOpen && !vIsPaid,
+      canAccept:
+        (vIsOpen ||
+          vIsUnpaidPending ||
+          (visitReq.status === 'CONFIRMED' && vRequiresPayment)) &&
+        !vIsPaid,
       requestedAt: visitReq.createdAt,
       createdAt: visitReq.createdAt,
       trader: {
