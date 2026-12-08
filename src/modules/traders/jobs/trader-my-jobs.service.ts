@@ -2917,11 +2917,11 @@ export const submitJobCompletion = async (
   return {
     ...payload,
     flowStatus: 'PAYMENT_REQUEST_PENDING' as FlowStatus,
-    statusLabel: 'Payment Request Pending',
+    statusLabel: isFullyPaidAlready ? 'Completed' : 'Payment Request Pending',
     proofPhotosAdded: photoUrls.length,
-    nextStep: 'REQUEST_PAYMENT',
-    canRequestPayment: true,
-    primaryAction: 'REQUEST_PAYMENT',
+    nextStep: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
+    canRequestPayment: !isFullyPaidAlready,
+    primaryAction: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
   };
 };
 
