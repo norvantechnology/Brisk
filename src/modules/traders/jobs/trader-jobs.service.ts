@@ -563,16 +563,18 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Proposed slots submitted — waiting for customer to confirm (still allow optional quote)
+  // Proposed slots submitted — allow optional quote submission until quote is sent
   if (siteVisit.status === 'PENDING') {
     return {
-      canSelectDateTime: false,
+      canSelectDateTime: !quote.hasSubmittedQuote,
       canRequestSiteVisit: false,
       canRequestReschedule: false,
       canSubmitQuote: quote.canSubmitQuote,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob,
-      primaryAction: 'WAITING_FOR_CONFIRMATION' as const,
+      primaryAction: !quote.hasSubmittedQuote
+        ? ('SUBMIT_QUOTE' as const)
+        : ('WAITING_FOR_CONFIRMATION' as const),
     };
   }
 
@@ -1398,7 +1400,8 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     };
   }
   const actions = resolvePrimaryActions(isSiteVisit, siteVisit, quoteState, needsReschedule);
-  const waitingOnVisitConfirm = siteVisit.status === 'PENDING';
+  const waitingOnVisitConfirm =
+    siteVisit.status === 'PENDING' && quoteState.hasSubmittedQuote;
   const isWaitingForCustomerConfirmation =
     quoteState.isWaitingForCustomerConfirmation || waitingOnVisitConfirm;
   const isReschedule =
