@@ -1420,8 +1420,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
       return job.scheduledDate;
     }
     if (
-      (siteVisit.status === 'PENDING' ||
-        siteVisit.status === 'CONFIRMED' ||
+      (siteVisit.status === 'CONFIRMED' ||
         siteVisit.status === 'COMPLETED' ||
         siteVisit.status === 'RESCHEDULE_REQUIRED') &&
       siteVisit.visitDate
@@ -1431,9 +1430,20 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     return null;
   })();
   const displayTimeSlot =
-    siteVisit.status === 'RESCHEDULE_REQUIRED'
-      ? ((job.timeSlot as SiteVisitTimeSlot | null) ?? siteVisit.timeSlot)
-      : siteVisit.timeSlot;
+    siteVisit.status === 'PENDING'
+      ? null
+      : siteVisit.status === 'RESCHEDULE_REQUIRED'
+        ? ((job.timeSlot as SiteVisitTimeSlot | null) ?? siteVisit.timeSlot)
+        : siteVisit.timeSlot;
+  const requestedSlots =
+    siteVisit.status === 'PENDING'
+      ? (siteVisit.slots ?? []).map((s) => ({
+          date: s.date,
+          timeSlot: s.timeSlot,
+          startTime: s.startTime,
+          endTime: s.endTime,
+        }))
+      : [];
   const displaySlotDef = displayTimeSlot ? SITE_VISIT_SLOT_DEFS[displayTimeSlot] : null;
   /** When reschedule requested, overlay visit card date/time with customer's updated preference. */
   const siteVisitForDisplay =
@@ -1529,6 +1539,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
   return {
     ...list,
     isSiteVisit,
+    requestedSlots,
     description: job.description,
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
     photos,
