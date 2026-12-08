@@ -588,7 +588,9 @@ const resolvePrimaryActions = (
       primaryAction:
         !quote.hasSubmittedQuote && quote.canSubmitQuote
           ? ('SUBMIT_QUOTE' as const)
-          : ('WAITING_FOR_CONFIRMATION' as const),
+          : quote.canUpdateQuote
+            ? ('UPDATE_QUOTE' as const)
+            : ('WAITING_FOR_CONFIRMATION' as const),
     };
   }
 
