@@ -500,7 +500,12 @@ const resolvePrimaryActions = (
   needsReschedule = false
 ) => {
   // Customer accepted this trader's quote → trader confirms via POST /traders/jobs/incoming/{id}/accept.
-  if (quote.assignmentStatus === 'CUSTOMER_ACCEPTED') {
+  if (
+    quote.assignmentStatus === 'CUSTOMER_ACCEPTED' &&
+    siteVisit.status !== 'CONFIRMED' &&
+    siteVisit.status !== 'PENDING' &&
+    siteVisit.status !== 'RESCHEDULE_REQUIRED'
+  ) {
     return {
       canSelectDateTime: false,
       canRequestSiteVisit: false,
@@ -2238,16 +2243,16 @@ export const listJobsQueue = async (
           visit.updatedAt.getTime() - visit.createdAt.getTime() > 60_000)
       );
 
-      const queueKind = awaitingTraderAccept
-        ? ('AWAITING_TRADER_ACCEPT' as const)
-        : isConfirmedSiteVisit
-          ? ('SITE_VISIT_CONFIRMED' as const)
-          : isCompletedSiteVisitAwaitingQuote
-            ? ('SITE_VISIT_COMPLETED' as const)
-            : isRescheduleRequiredSiteVisit || (isPendingSiteVisit && isRescheduleRequest)
-              ? ('SITE_VISIT_RESCHEDULED' as const)
-              : isPendingSiteVisit
-                ? ('SITE_VISIT_REQUESTED' as const)
+      const queueKind = isConfirmedSiteVisit
+        ? ('SITE_VISIT_CONFIRMED' as const)
+        : isRescheduleRequiredSiteVisit || (isPendingSiteVisit && isRescheduleRequest)
+          ? ('SITE_VISIT_RESCHEDULED' as const)
+          : isPendingSiteVisit
+            ? ('SITE_VISIT_REQUESTED' as const)
+            : awaitingTraderAccept
+              ? ('AWAITING_TRADER_ACCEPT' as const)
+              : isCompletedSiteVisitAwaitingQuote
+                ? ('SITE_VISIT_COMPLETED' as const)
                 : ('QUOTE_SENT' as const);
 
       const statusBadge =
