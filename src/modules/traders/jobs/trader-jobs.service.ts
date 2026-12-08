@@ -563,13 +563,13 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Proposed slots submitted — waiting for customer to confirm (not another reschedule CTA)
+  // Proposed slots submitted — waiting for customer to confirm (still allow optional quote)
   if (siteVisit.status === 'PENDING') {
     return {
       canSelectDateTime: false,
       canRequestSiteVisit: false,
       canRequestReschedule: false,
-      canSubmitQuote: false,
+      canSubmitQuote: quote.canSubmitQuote,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob,
       primaryAction: 'WAITING_FOR_CONFIRMATION' as const,
