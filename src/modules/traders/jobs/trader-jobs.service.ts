@@ -2206,9 +2206,9 @@ export const listJobsQueue = async (
   }
 
   const confirmedVisitJobIds = new Set(
-    siteVisits
-      .filter((v) => v.status === TraderSiteVisitStatus.CONFIRMED && v.jobId)
-      .map((v) => v.jobId as string)
+    visits
+      .filter((v) => v.status === TraderSiteVisitStatus.CONFIRMED && v.job?.id)
+      .map((v) => v.job.id)
   );
   const rows = [...byJob.values()]
     .filter(
