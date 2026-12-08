@@ -2202,7 +2202,7 @@ export const listJobsQueue = async (
     pageRows.map(async (row) => {
       const { job, quote, visit } = row;
       const awaitingTraderAccept =
-        row.awaitingTraderAccept && job.status !== JobStatus.PAYMENT_PENDING;
+        row.awaitingTraderAccept && String(job.status) !== JobStatus.PAYMENT_PENDING;
       const coords = resolveJobCoords(
         {
           id: job.id,
