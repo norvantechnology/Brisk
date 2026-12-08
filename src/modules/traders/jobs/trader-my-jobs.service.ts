@@ -4889,7 +4889,7 @@ export const requestPayment = async (userId: string, jobId: string) => {
   const fullBreakdown = computePaymentBreakdown(job);
   const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
 
-  if (existing?.status === TraderPaymentRequestStatus.PAID || (!isPaidUpfrontInFull(job) && remainingBalance <= 0)) {
+  if (existing?.status === TraderPaymentRequestStatus.PAID || remainingBalance <= 0) {
     throw new ConflictError('Payment already received for this job.');
   }
 
