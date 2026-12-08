@@ -1512,12 +1512,17 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     (maxBudgetAmt > 0 ? maxBudgetAmt : null) ??
     (minBudgetAmt > 0 ? minBudgetAmt : null);
 
+  const effectiveServiceChargeForQuotation =
+    serviceChargeAmt > 0 &&
+    !(isSiteVisitJob(job) && list.siteVisitFee != null && serviceChargeAmt === list.siteVisitFee)
+      ? serviceChargeAmt
+      : null;
   const jobPriceQuotation = resolveJobPriceQuotation({
     isSiteVisit,
     quoteAmount: quoteState.quoteAmount,
     minBudget: minBudgetAmt > 0 ? minBudgetAmt : null,
     maxBudget: maxBudgetAmt > 0 ? maxBudgetAmt : null,
-    serviceCharge: serviceChargeAmt > 0 ? serviceChargeAmt : null,
+    serviceCharge: effectiveServiceChargeForQuotation,
   });
   const primaryActionLabel = primaryActionLabelFor(actions.primaryAction, acceptJobAmount);
 
