@@ -478,7 +478,11 @@ const resolveDiscoverQuoteFlags = (params: {
     };
   }
 
-  const pending = quote.status === QuoteStatus.PENDING || quote.status === 'PENDING';
+  const pending =
+    quote.status === QuoteStatus.PENDING ||
+    quote.status === 'PENDING' ||
+    (quote.status === QuoteStatus.ACCEPTED &&
+      String(params.jobStatus) === JobStatus.PAYMENT_PENDING);
 
   return {
     hasSubmittedQuote: true,
