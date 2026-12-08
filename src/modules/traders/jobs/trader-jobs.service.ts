@@ -2053,6 +2053,7 @@ export const listJobsQueue = async (
   const jobSelect = {
     id: true,
     jobRef: true,
+    status: true,
     title: true,
     city: true,
     postcode: true,
