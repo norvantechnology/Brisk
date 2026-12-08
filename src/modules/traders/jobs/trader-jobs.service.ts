@@ -2205,7 +2205,9 @@ export const listJobsQueue = async (
     }
   }
 
-  const rows = [...byJob.values()].sort((a, b) => b.queuedAt.getTime() - a.queuedAt.getTime());
+  const rows = [...byJob.values()]
+    .filter((r) => r.visit?.status !== TraderSiteVisitStatus.CONFIRMED)
+    .sort((a, b) => b.queuedAt.getTime() - a.queuedAt.getTime());
   const total = rows.length;
   const pageRows = rows.slice((page - 1) * limit, page * limit);
 
