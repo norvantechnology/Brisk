@@ -5130,6 +5130,20 @@ const awaitingTraderConfirmationWhere = (traderId: string): Prisma.QuoteWhereInp
   job: {
     AND: [
       {
+        siteVisitRequests: {
+          none: {
+            traderId,
+            status: {
+              in: [
+                TraderSiteVisitStatus.PENDING,
+                TraderSiteVisitStatus.CONFIRMED,
+                TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
+              ],
+            },
+          },
+        },
+      },
+      {
         OR: [
           { status: { in: OPEN_FOR_QUOTES }, OR: [{ traderId: null }, { traderId }] },
           {
