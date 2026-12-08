@@ -1434,6 +1434,24 @@ export const finalizeInvoicePayment = async (
         });
       }
 
+      const pendingSiteVisitCount =
+        !isOnlySiteVisitFeePayment && booking?.traderId && job.siteVisitRequested
+          ? await tx.traderSiteVisitRequest.count({
+              where: {
+                jobId: job.id,
+                traderId: booking.traderId,
+                status: {
+                  in: [
+                    TraderSiteVisitStatus.PENDING,
+                    TraderSiteVisitStatus.CONFIRMED,
+                    TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
+                  ],
+                },
+              },
+            })
+          : 0;
+      const autoAssignForPendingSiteVisit = pendingSiteVisitCount > 0;
+
       const nextStatus = isOnlySiteVisitFeePayment
         ? JobStatus.QUOTED
         : JobStatus.SCHEDULED;
@@ -1479,13 +1497,21 @@ export const finalizeInvoicePayment = async (
           where: { id: job.id },
           data: {
             status: nextStatus,
+            ...(autoAssignForPendingSiteVisit && booking?.traderId
+              ? { traderId: booking.traderId }
+              : {}),
             ...(job.claimId !== claimId ? { claimId } : {}),
           },
         });
       } else {
         await tx.job.update({
           where: { id: job.id },
-          data: { status: nextStatus },
+          data: {
+            status: nextStatus,
+            ...(autoAssignForPendingSiteVisit && booking?.traderId
+              ? { traderId: booking.traderId }
+              : {}),
+          },
         });
       }
     }
