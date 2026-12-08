@@ -3243,12 +3243,14 @@ export const upsertQuote = async (
       });
     }
 
-    siteVisitPayload = await upsertSiteVisit(
-      trader.id,
-      jobId,
-      { slots: body.slots },
-      'request'
-    );
+    if (body.slots && body.slots.length > 0) {
+      siteVisitPayload = await upsertSiteVisit(
+        trader.id,
+        jobId,
+        { slots: body.slots },
+        'request'
+      );
+    }
   }
 
   if (!hasAmount) {
