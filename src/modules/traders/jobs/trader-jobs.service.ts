@@ -486,7 +486,9 @@ const resolveDiscoverQuoteFlags = (params: {
 
   return {
     hasSubmittedQuote: true,
-    canUpdateQuote: pending && isAvailableForQuoting,
+    canUpdateQuote:
+      pending &&
+      (isAvailableForQuoting || String(params.jobStatus) === JobStatus.PAYMENT_PENDING),
     canSubmitQuote: false,
     canRequestJob: !isJobRequested && isAvailableForQuoting && pending,
     isJobRequested,
@@ -1455,11 +1457,11 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
   const requestedSlots =
     siteVisit.status === 'PENDING'
       ? (siteVisit.slots ?? []).map((s) => ({
-          date: s.date,
-          timeSlot: s.timeSlot,
-          startTime: s.startTime,
-          endTime: s.endTime,
-        }))
+        date: s.date,
+        timeSlot: s.timeSlot,
+        startTime: s.startTime,
+        endTime: s.endTime,
+      }))
       : [];
   const displaySlotDef = displayTimeSlot ? SITE_VISIT_SLOT_DEFS[displayTimeSlot] : null;
   /** When reschedule requested, overlay visit card date/time with customer's updated preference. */
@@ -1541,7 +1543,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
 
   const effectiveServiceChargeForQuotation =
     serviceChargeAmt > 0 &&
-    !(isSiteVisitJob(job) && list.siteVisitFee != null && serviceChargeAmt === list.siteVisitFee)
+      !(isSiteVisitJob(job) && list.siteVisitFee != null && serviceChargeAmt === list.siteVisitFee)
       ? serviceChargeAmt
       : null;
   const jobPriceQuotation = resolveJobPriceQuotation({
