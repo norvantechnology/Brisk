@@ -2205,27 +2205,7 @@ export const listJobsQueue = async (
     }
   }
 
-  const confirmedVisitRows = await prisma.traderSiteVisitRequest.findMany({
-    where: {
-      traderId: trader.id,
-      status: TraderSiteVisitStatus.CONFIRMED,
-      jobId: { not: null },
-    },
-    select: { jobId: true },
-  });
-  const confirmedVisitJobIds = new Set(
-    confirmedVisitRows.map((v) => v.jobId as string)
-  );
-  const rows = [...byJob.values()]
-    .filter(
-      (r) =>
-        !(
-          (r.visit?.status === TraderSiteVisitStatus.CONFIRMED ||
-            confirmedVisitJobIds.has(r.job.id)) &&
-          r.job.status !== JobStatus.QUOTED
-        )
-    )
-    .sort((a, b) => b.queuedAt.getTime() - a.queuedAt.getTime());
+  const rows = [...byJob.values()].sort((a, b) => b.queuedAt.getTime() - a.queuedAt.getTime());
   const total = rows.length;
   const pageRows = rows.slice((page - 1) * limit, page * limit);
 
