@@ -2205,10 +2205,16 @@ export const listJobsQueue = async (
     }
   }
 
+  const confirmedVisitRows = await prisma.traderSiteVisitRequest.findMany({
+    where: {
+      traderId: trader.id,
+      status: TraderSiteVisitStatus.CONFIRMED,
+      jobId: { not: null },
+    },
+    select: { jobId: true },
+  });
   const confirmedVisitJobIds = new Set(
-    visits
-      .filter((v) => v.status === TraderSiteVisitStatus.CONFIRMED && v.job?.id)
-      .map((v) => v.job.id)
+    confirmedVisitRows.map((v) => v.jobId as string)
   );
   const rows = [...byJob.values()]
     .filter(
