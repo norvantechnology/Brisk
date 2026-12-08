@@ -70,15 +70,7 @@ export const myJobQuoteBodySchema = z.object({
       notes: z.string().max(2000).optional(),
     })
     .superRefine((body, ctx) => {
-      if (body.isSiteVisitRequired) {
-        if (!body.slots || body.slots.length === 0) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: 'At least 1 time slot (maximum 3) is required when isSiteVisitRequired is true.',
-            path: ['slots'],
-          });
-        }
-      } else if (body.amount == null || !(body.amount > 0)) {
+      if (!body.isSiteVisitRequired && (body.amount == null || !(body.amount > 0))) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: 'amount must be a positive number.',
