@@ -1334,7 +1334,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
   const activeVisit =
     visitRow && visitRow.status !== TraderSiteVisitStatus.CANCELLED ? visitRow : null;
 
-  const isSiteVisitPreview = Boolean(activeVisit) || isSiteVisitJob(job);
+  const isSiteVisitPreview = Boolean(activeVisit);
   let quoteState = resolveDiscoverQuoteFlags({
     quote: quoteRow,
     jobStatus: job.status,
@@ -1381,7 +1381,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     quoteState,
     currency
   );
-  const isSiteVisit = Boolean(activeVisit) || isSiteVisitJob(job);
+  const isSiteVisit = Boolean(activeVisit);
   const baseSiteVisit = toSiteVisitPayload(activeVisit);
   const needsReschedule = jobNeedsReschedule(job, activeVisit?.status);
   // Align siteVisit.status with list badge when job needs reschedule but trader has no visit yet
@@ -1523,12 +1523,13 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
 
   return {
     ...list,
+    isSiteVisit,
     description: job.description,
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
     photos,
     photoCount: photos.length,
     /** Prefer showing fee card only when value > 0; still return 0 if DB has 0. */
-    siteVisitFee: isSiteVisit ? list.siteVisitFee : null,
+    siteVisitFee: list.siteVisitFee,
     siteVisitRequested: Boolean(job.siteVisitRequested),
     /**
      * Single price for Job Details top card (mobile owns labels).
