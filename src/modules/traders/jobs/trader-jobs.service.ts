@@ -2217,16 +2217,13 @@ export const listJobsQueue = async (
       const quoteAmount = quote ? money(quote.quotedAmount) : job.serviceCharge ? money(job.serviceCharge) : null;
       const visitPayload = visit ? toSiteVisitPayload(visit) : null;
       const visitStatus = visitPayload?.status ?? null;
-      const isPendingSiteVisit =
-        !awaitingTraderAccept && visitStatus === 'PENDING';
-      const isConfirmedSiteVisit =
-        !awaitingTraderAccept && visitStatus === 'CONFIRMED';
+      const isPendingSiteVisit = visitStatus === 'PENDING';
+      const isConfirmedSiteVisit = visitStatus === 'CONFIRMED';
       // Visit done, no quote yet — quote from Queue (Discover is new jobs only).
       const isCompletedSiteVisitAwaitingQuote =
-        !awaitingTraderAccept && visitStatus === 'COMPLETED' && !quote;
+        visitStatus === 'COMPLETED' && !quote;
       // Customer asked to reschedule — stay on Queue (not Discover).
-      const isRescheduleRequiredSiteVisit =
-        !awaitingTraderAccept && visitStatus === 'RESCHEDULE_REQUIRED';
+      const isRescheduleRequiredSiteVisit = visitStatus === 'RESCHEDULE_REQUIRED';
       const isCustomerInitiatedReschedule =
         isRescheduleRequiredSiteVisit && (visit?.slots?.length ?? 0) === 0;
       const isTraderWaitingReschedule =
