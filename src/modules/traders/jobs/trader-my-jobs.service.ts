@@ -3207,7 +3207,17 @@ export const upsertQuote = async (
     throw new BadRequestError('amount must be a positive number.');
   }
   if (isSiteVisitRequired && (!body.slots || body.slots.length === 0)) {
-    throw new BadRequestError('At least 1 time slot (maximum 3) is required when isSiteVisitRequired is true.');
+    const existingVisit = await prisma.traderSiteVisitRequest.findFirst({
+      where: {
+        jobId,
+        traderId: trader.id,
+        status: { not: TraderSiteVisitStatus.CANCELLED },
+      },
+      select: { id: true },
+    });
+    if (!existingVisit) {
+      throw new BadRequestError('At least 1 time slot (maximum 3) is required when isSiteVisitRequired is true.');
+    }
   }
 
   let resolvedSiteVisitFee = target.siteVisitFee != null ? money(target.siteVisitFee) : 0;
