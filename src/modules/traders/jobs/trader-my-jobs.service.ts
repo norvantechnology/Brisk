@@ -2881,8 +2881,12 @@ export const submitJobCompletion = async (
   const newProofUrls = photoUrls.filter((u) => !existingProofUrls.has(u));
 
   const now = new Date();
-  // Proof + finish only — do not auto-send payment request (trader navigates to Request Payment).
-  // Keep job in progress until trader explicitly submits payment request.
+  const balanceBeforeFinish = computeJobPayoutBalance(job);
+  const isFullyPaidAlready = balanceBeforeFinish.remainingBalance <= 0;
+  const targetJobStatus = isFullyPaidAlready
+    ? JobStatus.COMPLETED
+    : JobStatus.IN_PROGRESS;
+
   await prisma.$transaction(async (tx) => {
     if (newProofUrls.length > 0) {
       await tx.jobPhoto.createMany({
@@ -2900,10 +2904,10 @@ export const submitJobCompletion = async (
     });
     await tx.job.update({
       where: { id: job.id },
-      data: { status: JobStatus.IN_PROGRESS },
+      data: { status: targetJobStatus },
     });
   });
-  emitTraderJobProgress(job, userId, JobStatus.IN_PROGRESS, false);
+  emitTraderJobProgress(job, userId, targetJobStatus, isFullyPaidAlready);
 
   const fresh = await assertMyJob(trader.id, jobId);
   const payload = await buildPaymentRequestScreenPayload(fresh, {
