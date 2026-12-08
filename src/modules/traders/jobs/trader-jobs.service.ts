@@ -533,7 +533,9 @@ const resolvePrimaryActions = (
       canSubmitQuote: false,
       canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: false,
-      primaryAction: 'WAITING_FOR_CUSTOMER' as const,
+      primaryAction: quote.canUpdateQuote
+        ? ('UPDATE_QUOTE' as const)
+        : ('WAITING_FOR_CUSTOMER' as const),
     };
   }
 
