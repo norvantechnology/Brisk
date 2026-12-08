@@ -458,7 +458,11 @@ const resolveDiscoverQuoteFlags = (params: {
     };
   }
 
-  if (quote.status === QuoteStatus.ACCEPTED && isAvailableForQuoting) {
+  if (
+    quote.status === QuoteStatus.ACCEPTED &&
+    isAvailableForQuoting &&
+    params.jobStatus !== JobStatus.PAYMENT_PENDING
+  ) {
     return {
       hasSubmittedQuote: true,
       canUpdateQuote: false,
@@ -2196,7 +2200,9 @@ export const listJobsQueue = async (
 
   const items = await Promise.all(
     pageRows.map(async (row) => {
-      const { job, quote, visit, awaitingTraderAccept } = row;
+      const { job, quote, visit } = row;
+      const awaitingTraderAccept =
+        row.awaitingTraderAccept && job.status !== JobStatus.PAYMENT_PENDING;
       const coords = resolveJobCoords(
         {
           id: job.id,
