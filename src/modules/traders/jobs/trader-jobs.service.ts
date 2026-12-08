@@ -461,7 +461,7 @@ const resolveDiscoverQuoteFlags = (params: {
   if (
     quote.status === QuoteStatus.ACCEPTED &&
     isAvailableForQuoting &&
-    params.jobStatus !== JobStatus.PAYMENT_PENDING
+    String(params.jobStatus) !== JobStatus.PAYMENT_PENDING
   ) {
     return {
       hasSubmittedQuote: true,
