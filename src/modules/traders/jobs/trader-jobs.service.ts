@@ -2219,8 +2219,11 @@ export const listJobsQueue = async (
   const rows = [...byJob.values()]
     .filter(
       (r) =>
-        r.visit?.status !== TraderSiteVisitStatus.CONFIRMED &&
-        !confirmedVisitJobIds.has(r.job.id)
+        !(
+          (r.visit?.status === TraderSiteVisitStatus.CONFIRMED ||
+            confirmedVisitJobIds.has(r.job.id)) &&
+          r.job.status !== JobStatus.QUOTED
+        )
     )
     .sort((a, b) => b.queuedAt.getTime() - a.queuedAt.getTime());
   const total = rows.length;
