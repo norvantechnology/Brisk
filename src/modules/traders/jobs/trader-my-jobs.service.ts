@@ -233,6 +233,17 @@ const tabStatusWhere = (tab: MyJobsTab, traderId: string): Prisma.JobWhereInput 
         { status: JobStatus.SCHEDULED, booking: { traderId, invoice: { status: InvoiceStatus.PAID } } },
       ],
       AND: [
+        // Keep CONFIRMED site-visit jobs in Jobs Queue until site visit is completed.
+        {
+          NOT: {
+            siteVisitRequests: {
+              some: {
+                traderId,
+                status: TraderSiteVisitStatus.CONFIRMED,
+              },
+            },
+          },
+        },
         {
           OR: [
             {
@@ -2919,7 +2930,7 @@ export const submitJobCompletion = async (
   });
   return {
     ...payload,
-    flowStatus: 'PAYMENT_REQUEST_PENDING' as FlowStatus,
+    flowStatus: (isFullyPaidAlready ? 'COMPLETED' : 'PAYMENT_REQUEST_PENDING') as FlowStatus,
     statusLabel: isFullyPaidAlready ? 'Completed' : 'Payment Request Pending',
     proofPhotosAdded: photoUrls.length,
     nextStep: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
