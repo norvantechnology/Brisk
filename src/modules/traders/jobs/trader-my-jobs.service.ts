@@ -2881,8 +2881,11 @@ export const submitJobCompletion = async (
   const newProofUrls = photoUrls.filter((u) => !existingProofUrls.has(u));
 
   const now = new Date();
-  const balanceBeforeFinish = computeJobPayoutBalance(job);
-  const isFullyPaidAlready = balanceBeforeFinish.remainingBalance <= 0;
+  const payloadBeforeFinish = await buildPaymentRequestScreenPayload(job, {
+    preferredCurrency: trader.user.preferredCurrency,
+    country: trader.user.country ?? trader.country,
+  });
+  const isFullyPaidAlready = payloadBeforeFinish.remainingBalance <= 0;
   const targetJobStatus = isFullyPaidAlready
     ? JobStatus.COMPLETED
     : JobStatus.IN_PROGRESS;
