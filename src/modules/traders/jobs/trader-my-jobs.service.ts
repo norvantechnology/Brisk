@@ -4286,9 +4286,9 @@ export const addMaterial = async (
   body: { name: string; detail?: string; price: number; photoUrl?: string }
 ) => {
   const trader = await getTraderContext(userId);
-  await assertMyJob(trader.id, jobId);
+  const job = await assertMyJob(trader.id, jobId);
 
-  await prisma.jobMaterial.create({
+  const created = await prisma.jobMaterial.create({
     data: {
       jobId,
       traderId: trader.id,
@@ -4298,6 +4298,14 @@ export const addMaterial = async (
       photoUrl: body.photoUrl,
     },
   });
+
+  const traderName = trader.businessName || trader.user.fullName || 'Your trader';
+  await pushUserNotification([job.customerId], {
+    type: 'JOB_UPDATES',
+    title: 'Extra material added',
+    message: `${traderName} added extra material "${body.name}" to "${job.title}".`,
+    data: { jobId, jobRef: job.jobRef, materialId: created.id, materialName: body.name, price: body.price },
+  }).catch(() => undefined);
 
   return listMaterials(userId, jobId);
 };
