@@ -2105,7 +2105,7 @@ export const listJobsQueue = async (
       where: {
         traderId: trader.id,
         status: QuoteStatus.PENDING,
-        job: openJobWhere,
+        job: acceptedQuoteJobWhere,
       },
       orderBy: [{ updatedAt: 'desc' }],
       select: quoteSelect,
@@ -2132,7 +2132,7 @@ export const listJobsQueue = async (
             TraderSiteVisitStatus.RESCHEDULE_REQUIRED,
           ],
         },
-        job: openJobWhere,
+        job: acceptedQuoteJobWhere,
       },
       orderBy: [{ updatedAt: 'desc' }],
       include: {
