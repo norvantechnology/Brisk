@@ -281,6 +281,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     currencyCode,
     currencySymbol,
     breakdown: breakdownList,
+    paymentSummaryList: breakdownList,
     paymentProgress,
     transactionHistory: transactionHistory.slice(0, 3),
   };
