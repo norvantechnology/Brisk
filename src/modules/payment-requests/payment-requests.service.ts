@@ -10,7 +10,7 @@ import {
   type TraderPaymentRequest,
 } from '@prisma/client';
 import type Stripe from 'stripe';
-import { computeInvoiceBreakdown as calculateJobPaymentBreakdown } from '../jobs/jobs.service';
+import { buildPaymentSummary, computeInvoiceBreakdown as calculateJobPaymentBreakdown } from '../jobs/jobs.service';
 import { prisma } from '../../config/database';
 import { getCurrencyMeta } from '../../services/currency.service';
 import { type ChargeDetails, getChargeDetails, paymentMethodFromCharge } from '../../services/stripe.service';
@@ -148,10 +148,23 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const amountPaid = round2(paidRequestsAmount + invoicePaidAmount);
   const dueBalance = round2(Math.max(0, totalJobAmount - amountPaid));
 
-  const formatAmountString = (val: number, symbol: string) => {
-    if (val < 0) return `-${symbol} ${Math.abs(val)}`;
-    return `${symbol} ${val}`;
-  };
+  const paymentSummaryList = buildPaymentSummary({
+    serviceFee: calc.serviceCharge,
+    traderDiscount: calc.traderOfferDiscount,
+    materialsTotal: calc.materialsTotal,
+    siteVisitFee: calc.siteVisitFee,
+    promoDiscount: calc.promoDiscount,
+    platformFee: calc.platformFee,
+    platformFeeType: calc.platformFeeType,
+    platformFeePercentage: calc.platformFeePercentage,
+    currencySymbol,
+    traderVatAmount: calc.traderVatAmount,
+    traderVatPercent: Math.round(calc.traderVatRate * 10000) / 100,
+    platformFeeVat: calc.platformFeeVat,
+    platformFeeVatPercent: Math.round(calc.platformFeeVatRate * 10000) / 100,
+    totalVat: calc.tax,
+    formatCur: (n) => `${currencySymbol} ${n.toFixed(2)}`,
+  });
 
   const breakdownList: Array<{ title: string; amount: string; label?: string }> = [
     {
@@ -280,7 +293,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     currencyCode,
     currencySymbol,
     breakdown: breakdownList,
-    paymentSummaryList: breakdownList,
+    paymentSummaryList,
     paymentProgress,
     transactionHistory: transactionHistory.slice(0, 3),
   };
