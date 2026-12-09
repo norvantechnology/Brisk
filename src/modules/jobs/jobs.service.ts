@@ -2533,6 +2533,11 @@ const buildCustomerJobView = async (
       serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
       traderDiscount: invTraderDiscount,
       materialsTotal,
+      materials: (job.materials ?? []).map((m) => ({
+        name: m.name,
+        description: m.detail ?? '',
+        price: formatCur(Number(m.price)),
+      })),
       siteVisitFee: shownSiteVisitFee,
       promoDiscount: invPromoDiscount,
       discount,
