@@ -401,7 +401,8 @@ export const buildCustomerPaymentSummaryList = (input: {
   const pct = (v?: number | null) =>
     v != null && Number.isFinite(v) ? `${Number.isInteger(v) ? v : Number(v.toFixed(2))}%` : null;
 
-  const serviceVatPct = pct(traderVatPercent);
+  const isOnlySiteVisit = serviceFee === 0 && materialsTotal === 0 && siteVisitFee > 0;
+  const serviceVatPct = isOnlySiteVisit ? pct(23) : pct(traderVatPercent);
   const feeVatPct = pct(platformFeeVatPercent);
   const effectiveTraderDiscount = traderDiscount > 0 ? traderDiscount : promoDiscount > 0 ? 0 : discount;
   const effectivePromoDiscount = promoDiscount;
@@ -425,7 +426,13 @@ export const buildCustomerPaymentSummaryList = (input: {
     rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee), isSubTotal: false });
   }
 
-  const effectiveTraderVat = traderVatAmount > 0 ? traderVatAmount : platformFeeVat === 0 ? totalVat : 0;
+  const effectiveTraderVat = isOnlySiteVisit
+    ? round2Val(siteVisitFee * 0.23)
+    : traderVatAmount > 0
+      ? traderVatAmount
+      : platformFeeVat === 0
+        ? totalVat
+        : 0;
   if (effectiveTraderVat > 0) {
     rows.push({
       label: serviceVatPct ? `Trader VAT (${serviceVatPct})` : 'Trader VAT',
@@ -2478,7 +2485,7 @@ const buildCustomerJobView = async (
       : invoice
         ? money(invoice.traderVatAmount)
         : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0)) +
-      nonDuplicateSiteVisitVat
+    nonDuplicateSiteVisitVat
   );
   const invTraderVatPct =
     invoice?.traderVatRate != null
