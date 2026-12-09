@@ -10,7 +10,7 @@ import {
   type TraderPaymentRequest,
 } from '@prisma/client';
 import type Stripe from 'stripe';
-import { calculateJobPaymentBreakdown } from '../jobs/jobs.service';
+import { computeInvoiceBreakdown as calculateJobPaymentBreakdown } from '../jobs/jobs.service';
 import { prisma } from '../../config/database';
 import { getCurrencyMeta } from '../../services/currency.service';
 import { type ChargeDetails, getChargeDetails, paymentMethodFromCharge } from '../../services/stripe.service';
