@@ -1585,11 +1585,14 @@ const myJobCardMapper =
     const paymentDetails = buildPaymentSummaryDetails(
     paymentSummary,
     currency,
-    (job.materials ?? []).map((m) => ({
-      name: m.name,
-      description: m.detail ?? '',
-      price: `${currency.currencySymbol} ${money(m.price).toFixed(2)}`,
-    }))
+    (job.materials ?? []).map((m) => {
+      const mat = m as { name?: string; detail?: string | null; price: unknown };
+      return {
+        name: mat.name ?? 'Material',
+        description: mat.detail ?? '',
+        price: `${currency.currencySymbol} ${money(mat.price as number).toFixed(2)}`,
+      };
+    })
   );
     const resolvedPayments = resolveJobPaymentDetails(job);
 
@@ -2976,11 +2979,14 @@ const buildPaymentRequestScreenPayload = async (
   const paymentDetails = buildPaymentSummaryDetails(
     paymentSummary,
     currency,
-    (job.materials ?? []).map((m) => ({
-      name: m.name,
-      description: m.detail ?? '',
-      price: `${currency.currencySymbol} ${money(m.price).toFixed(2)}`,
-    }))
+    (job.materials ?? []).map((m) => {
+      const mat = m as { name?: string; detail?: string | null; price: unknown };
+      return {
+        name: mat.name ?? 'Material',
+        description: mat.detail ?? '',
+        price: `${currency.currencySymbol} ${money(mat.price as number).toFixed(2)}`,
+      };
+    })
   );
   const paymentStatus = resolvePaymentStatusLabel(job);
   const completedAt = job.booking?.finishedAt ?? job.updatedAt;
