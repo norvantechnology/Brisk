@@ -1582,7 +1582,15 @@ const myJobCardMapper =
       jobCountry: job.address?.country ?? job.customer.country,
       traderCountry: traderCurrency.country,
     });
-    const paymentDetails = buildPaymentSummaryDetails(paymentSummary, currency);
+    const paymentDetails = buildPaymentSummaryDetails(
+    paymentSummary,
+    currency,
+    (job.materials ?? []).map((m) => ({
+      name: m.name,
+      description: m.detail ?? '',
+      price: `${currency.currencySymbol} ${money(m.price).toFixed(2)}`,
+    }))
+  );
     const resolvedPayments = resolveJobPaymentDetails(job);
 
     return {
@@ -2155,11 +2163,20 @@ type PaymentDetailLine = {
  */
 const buildPaymentSummaryDetails = (
   summary: PaymentSummaryNumbers,
-  currency: { currencyCode: string; currencySymbol: string }
+  currency: { currencyCode: string; currencySymbol: string },
+  materials?: Array<{ name: string; description: string; price: string }>
 ): PaymentDetailLine[] => {
   const currency_code = currency.currencyCode;
   const currency_symbol = currency.currencySymbol;
-  const line = (label: string, amount: number, extra?: { percentage?: number }): PaymentDetailLine => ({
+  const line = (
+    label: string,
+    amount: number,
+    extra?: {
+      percentage?: number;
+      type?: string;
+      materials?: Array<{ name: string; description: string; price: string }>;
+    }
+  ): PaymentDetailLine => ({
     label,
     amount: round2(amount),
     currency_symbol,
@@ -2171,7 +2188,12 @@ const buildPaymentSummaryDetails = (
     line('Base Rate', summary.baseRate),
   ];
   if (summary.materialsTotal > 0) {
-    rows.push(line('Materials', summary.materialsTotal));
+    rows.push(
+      line('Materials', summary.materialsTotal, {
+        type: 'MATERIALS',
+        materials: materials ?? [],
+      })
+    );
   }
   if (summary.siteVisitFee > 0) {
     rows.push(line('Site Visit Fee', summary.siteVisitFee));
@@ -2951,7 +2973,15 @@ const buildPaymentRequestScreenPayload = async (
     jobCountry: job.address?.country ?? job.customer.country,
     traderCountry: traderCurrency?.country,
   });
-  const paymentDetails = buildPaymentSummaryDetails(paymentSummary, currency);
+  const paymentDetails = buildPaymentSummaryDetails(
+    paymentSummary,
+    currency,
+    (job.materials ?? []).map((m) => ({
+      name: m.name,
+      description: m.detail ?? '',
+      price: `${currency.currencySymbol} ${money(m.price).toFixed(2)}`,
+    }))
+  );
   const paymentStatus = resolvePaymentStatusLabel(job);
   const completedAt = job.booking?.finishedAt ?? job.updatedAt;
   const bookingInvoice = job.booking?.invoice;
