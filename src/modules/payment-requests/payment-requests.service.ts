@@ -166,6 +166,11 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     formatCur: (n) => `${currencySymbol} ${n.toFixed(2)}`,
   });
 
+  const formatAmountString = (val: number, symbol: string) => {
+    if (val < 0) return `-${symbol} ${Math.abs(val)}`;
+    return `${symbol} ${val}`;
+  };
+
   const breakdownList: Array<{ title: string; amount: string; label?: string }> = [
     {
       title: 'Quote Price',
