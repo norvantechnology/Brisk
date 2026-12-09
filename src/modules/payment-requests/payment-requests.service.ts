@@ -117,7 +117,6 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const quotePrice = quote ? money(quote.quotedAmount) : job.serviceCharge != null ? money(job.serviceCharge) : null;
   const rawSiteVisitFee = money(job.siteVisitFee);
   const invoice = job.booking?.invoice;
-  const platformFee = invoice?.platformFee != null ? money(invoice.platformFee) : 20;
   const offerDiscountVal = round2(money(invoice?.traderOfferDiscount) + money(invoice?.promoDiscount));
   const offerDiscount = offerDiscountVal > 0 ? -offerDiscountVal : 0;
   const offerLabel = job.offer
@@ -136,7 +135,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     materialsTotal,
     siteVisitFee: rawSiteVisitFee,
     isTraderVatRegistered: job.trader?.isVatRegistered !== false,
-    currencyCode: invoice?.currencyCode ?? 'EUR',
+    currencyCode: 'EUR',
   });
   const totalPayment = calc.totalAmount;
   const totalJobAmount = totalPayment;
@@ -145,7 +144,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     requests.filter((r) => r.status === TraderPaymentRequestStatus.PAID).reduce((s, r) => s + money(r.totalAmount), 0)
   );
   const invoicePaidAmount =
-    invoice?.status === 'PAID' && paidRequestsAmount === 0 ? money(invoice.totalAmount) : 0;
+    paidRequestsAmount === 0 && (invoice?.payments?.length ?? 0) > 0 ? money(invoice?.totalAmount) : 0;
   const amountPaid = round2(paidRequestsAmount + invoicePaidAmount);
   const dueBalance = round2(Math.max(0, totalJobAmount - amountPaid));
 
