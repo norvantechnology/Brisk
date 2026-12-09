@@ -2504,6 +2504,10 @@ const buildCustomerJobView = async (
     nonDuplicateRequests.filter((r) => r.type === 'SITE_VISIT_FEE'),
     (r) => r.vatAmount
   );
+  const nonDuplicatePartialVat = sum(
+    nonDuplicateRequests.filter((r) => r.type === 'PARTIAL'),
+    (r) => r.vatAmount
+  );
   const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
   const invTraderVat = round2(
     (fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
@@ -2511,7 +2515,8 @@ const buildCustomerJobView = async (
       : invoice
         ? money(invoice.traderVatAmount)
         : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0)) +
-    nonDuplicateSiteVisitVat
+    nonDuplicateSiteVisitVat +
+    nonDuplicatePartialVat
   );
   const invTraderVatPct =
     invoice?.traderVatRate != null
