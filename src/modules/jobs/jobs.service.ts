@@ -366,6 +366,7 @@ export const buildCustomerPaymentSummaryList = (input: {
   serviceLabel?: 'Service Fee' | 'Site Visit Fee';
   traderDiscount?: number;
   materialsTotal?: number;
+  materials?: Array<{ name: string; description: string; price: string }>;
   siteVisitFee?: number;
   promoDiscount?: number;
   discount?: number;
@@ -379,12 +380,19 @@ export const buildCustomerPaymentSummaryList = (input: {
   platformFeeVatPercent?: number | null;
   totalVat: number;
   formatCur: (amt: number) => string;
-}): Array<{ label: string; amount: string; isSubTotal: boolean }> => {
+}): Array<{
+  label: string;
+  amount: string;
+  isSubTotal: boolean;
+  type?: string;
+  materials?: Array<{ name: string; description: string; price: string }>;
+}> => {
   const {
     serviceFee,
     serviceLabel = 'Service Fee',
     traderDiscount = 0,
     materialsTotal = 0,
+    materials = [],
     siteVisitFee = 0,
     promoDiscount = 0,
     discount = 0,
@@ -422,7 +430,13 @@ export const buildCustomerPaymentSummaryList = (input: {
     rows.push({ label: 'Trader Discount', amount: formatCur(-effectiveTraderDiscount), isSubTotal: false });
   }
   if (materialsTotal > 0) {
-    rows.push({ label: 'Materials & Consumables', amount: formatCur(materialsTotal), isSubTotal: false });
+    rows.push({
+      label: 'Materials & Consumables',
+      amount: formatCur(materialsTotal),
+      isSubTotal: false,
+      type: 'MATERIALS',
+      materials,
+    });
   }
   if (siteVisitFee > 0) {
     rows.push({ label: 'Site Visit Fee', amount: formatCur(siteVisitFee), isSubTotal: false });
