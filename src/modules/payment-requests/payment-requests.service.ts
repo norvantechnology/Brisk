@@ -10,6 +10,7 @@ import {
   type TraderPaymentRequest,
 } from '@prisma/client';
 import type Stripe from 'stripe';
+import { calculateJobPaymentBreakdown } from '../jobs/jobs.service';
 import { prisma } from '../../config/database';
 import { getCurrencyMeta } from '../../services/currency.service';
 import { type ChargeDetails, getChargeDetails, paymentMethodFromCharge } from '../../services/stripe.service';
@@ -50,6 +51,8 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
       traderId: true,
       serviceCharge: true,
       siteVisitFee: true,
+      materials: { select: { price: true } },
+      trader: { select: { vatRegistered: true } },
       category: { select: { name: true } },
       subcategory: { select: { name: true } },
       offer: {
@@ -123,15 +126,27 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
         : `Offer Applied (${currencySymbol}${money(job.offer.discountValue)} OFF)`)
     : (offerDiscountVal > 0 ? 'Offer Applied' : null);
 
-  const breakdownSiteVisitFee = rawSiteVisitFee > 0 ? -rawSiteVisitFee : 0;
-  const totalPayment = round2(
-    Math.max(0, (quotePrice ?? 0) + breakdownSiteVisitFee + platformFee + offerDiscount)
+  const materialsTotal = round2(
+    (job.materials ?? []).reduce((s, m) => s + money(m.price), 0)
   );
+  const calc = calculateJobPaymentBreakdown({
+    serviceCharge: quotePrice ?? 0,
+    traderOfferDiscount: money(invoice?.traderOfferDiscount),
+    promoDiscount: money(invoice?.promoDiscount),
+    materialsTotal,
+    siteVisitFee: rawSiteVisitFee,
+    isTraderVatRegistered: job.trader?.vatRegistered !== false,
+    currencyCode: invoice?.currencyCode ?? 'EUR',
+  });
+  const totalPayment = calc.totalAmount;
   const totalJobAmount = totalPayment;
 
-  const amountPaid = round2(
+  const paidRequestsAmount = round2(
     requests.filter((r) => r.status === TraderPaymentRequestStatus.PAID).reduce((s, r) => s + money(r.totalAmount), 0)
   );
+  const invoicePaidAmount =
+    invoice?.status === 'PAID' && paidRequestsAmount === 0 ? money(invoice.totalAmount) : 0;
+  const amountPaid = round2(paidRequestsAmount + invoicePaidAmount);
   const dueBalance = round2(Math.max(0, totalJobAmount - amountPaid));
 
   const formatAmountString = (val: number, symbol: string) => {
@@ -142,18 +157,24 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const breakdownList: Array<{ title: string; amount: string; label?: string }> = [
     {
       title: 'Quote Price',
-      amount: `${currencySymbol} ${quotePrice ?? 0}`,
+      amount: `${currencySymbol} ${calc.serviceCharge}`,
     },
-    {
-      title: 'Site Visit Fee',
-      amount: breakdownSiteVisitFee !== 0
-        ? formatAmountString(breakdownSiteVisitFee, currencySymbol)
-        : `${currencySymbol} 0`,
-    },
+    ...(calc.materialsTotal > 0
+      ? [{ title: 'Materials & Consumables', amount: `${currencySymbol} ${calc.materialsTotal}` }]
+      : []),
+    ...(calc.siteVisitFee > 0
+      ? [{ title: 'Site Visit Fee', amount: `${currencySymbol} ${calc.siteVisitFee}` }]
+      : []),
+    ...(calc.traderVatAmount > 0
+      ? [{ title: `Trader VAT (${Math.round(calc.traderVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.traderVatAmount}` }]
+      : []),
     {
       title: 'Platform Fee',
-      amount: `${currencySymbol} ${platformFee}`,
+      amount: `${currencySymbol} ${calc.platformFee}`,
     },
+    ...(calc.platformFeeVat > 0
+      ? [{ title: `VAT on Platform Fee (${Math.round(calc.platformFeeVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.platformFeeVat}` }]
+      : []),
     {
       title: 'Offer Discount',
       amount: offerDiscount !== 0
