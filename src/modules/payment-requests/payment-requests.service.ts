@@ -10,7 +10,7 @@ import {
   type TraderPaymentRequest,
 } from '@prisma/client';
 import type Stripe from 'stripe';
-import { buildPaymentSummary, computeInvoiceBreakdown as calculateJobPaymentBreakdown } from '../jobs/jobs.service';
+import { buildCustomerPaymentSummaryList as buildPaymentSummary, computeInvoiceBreakdown as calculateJobPaymentBreakdown } from '../jobs/jobs.service';
 import { prisma } from '../../config/database';
 import { getCurrencyMeta } from '../../services/currency.service';
 import { type ChargeDetails, getChargeDetails, paymentMethodFromCharge } from '../../services/stripe.service';
@@ -163,7 +163,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     platformFeeVat: calc.platformFeeVat,
     platformFeeVatPercent: Math.round(calc.platformFeeVatRate * 10000) / 100,
     totalVat: calc.tax,
-    formatCur: (n) => `${currencySymbol} ${n.toFixed(2)}`,
+    formatCur: (n: number) => `${currencySymbol} ${n.toFixed(2)}`,
   });
 
   const formatAmountString = (val: number, symbol: string) => {
