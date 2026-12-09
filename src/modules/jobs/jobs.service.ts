@@ -2045,7 +2045,11 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         displayPriceLabel,
         notes: null as string | null,
         estimatedDays: null as number | null,
-        status: visit.status,
+        status:
+          visit.status === TraderSiteVisitStatus.CONFIRMED ||
+          visit.status === TraderSiteVisitStatus.COMPLETED
+            ? 'ACCEPTED'
+            : visit.status,
         selectionStatus,
         canAccept:
           (isOpen && isVisitOpen) ||
