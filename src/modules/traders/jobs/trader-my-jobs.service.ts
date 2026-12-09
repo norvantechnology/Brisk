@@ -4239,6 +4239,43 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
   return { job, alreadyAssigned: false };
 };
 
+const syncOpenPartialPaymentRequest = async (traderId: string, jobId: string) => {
+  const openPartial = await prisma.traderPaymentRequest.findFirst({
+    where: {
+      jobId,
+      traderId,
+      type: TraderPaymentRequestType.PARTIAL,
+      status: TraderPaymentRequestStatus.SENT,
+    },
+    select: {
+      id: true,
+      invoice: { select: { id: true } },
+    },
+  });
+  if (!openPartial) return;
+
+  const fresh = await assertMyJob(traderId, jobId);
+  const fullBreakdown = computePaymentBreakdown(fresh);
+  const requests = await loadJobPaymentRequests(jobId, traderId);
+  const alreadyPaid = getJobPaidAmount({ ...fresh, paymentRequests: requests });
+  const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
+
+  if (remainingBalance > 0) {
+    await prisma.$transaction(async (tx) => {
+      await tx.traderPaymentRequest.update({
+        where: { id: openPartial.id },
+        data: { totalAmount: remainingBalance },
+      });
+      if (openPartial.invoice?.id) {
+        await tx.invoice.update({
+          where: { id: openPartial.invoice.id },
+          data: { totalAmount: remainingBalance },
+        });
+      }
+    });
+  }
+};
+
 export const listMaterials = async (userId: string, jobId: string) => {
   const trader = await getTraderContext(userId);
   const job = await assertMyJob(trader.id, jobId);
@@ -4307,6 +4344,8 @@ export const addMaterial = async (
     data: { jobId, jobRef: job.jobRef, materialId: created.id, materialName: body.name, price: body.price },
   }).catch(() => undefined);
 
+  await syncOpenPartialPaymentRequest(trader.id, jobId);
+
   return listMaterials(userId, jobId);
 };
 
@@ -4322,6 +4361,8 @@ export const deleteMaterial = async (userId: string, jobId: string, materialId: 
   }
 
   await prisma.jobMaterial.delete({ where: { id: materialId } });
+  await syncOpenPartialPaymentRequest(trader.id, jobId);
+
   return listMaterials(userId, jobId);
 };
 
