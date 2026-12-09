@@ -192,11 +192,13 @@ export const computeInvoiceBreakdown = (input: {
   const promoDiscount = round2(input.promoDiscount ?? 0);
   const materialsTotal = round2(input.materialsTotal ?? 0);
   const siteVisitFee = round2(input.siteVisitFee ?? 0);
-  const isSiteVisit = input.purpose === 'SITE_VISIT_FEE';
+  const isSiteVisit =
+    input.purpose === 'SITE_VISIT_FEE' ||
+    (serviceCharge === 0 && materialsTotal === 0 && siteVisitFee > 0);
 
   // Base Labour after trader discount (discounts only apply to Base Amount per Snehal's doc)
   const discountedBase = isSiteVisit ? 0 : Math.max(serviceCharge - traderOfferDiscount, 0);
-  const siteVisitPart = isSiteVisit ? serviceCharge : siteVisitFee;
+  const siteVisitPart = isSiteVisit ? (serviceCharge > 0 ? serviceCharge : siteVisitFee) : siteVisitFee;
   const jobSupplyNet = round2(discountedBase + materialsTotal);
   const traderNet = round2(jobSupplyNet + siteVisitPart);
 
