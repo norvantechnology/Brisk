@@ -418,7 +418,13 @@ export const buildCustomerPaymentSummaryList = (input: {
   const effectivePromoDiscount = promoDiscount;
   const round2Val = (n: number) => Math.round(n * 100) / 100;
 
-  const rows: Array<{ label: string; amount: string; isSubTotal: boolean }> = [];
+  const rows: Array<{
+    label: string;
+    amount: string;
+    isSubTotal: boolean;
+    type?: string;
+    materials?: Array<{ name: string; description: string; price: string }>;
+  }> = [];
   if (serviceFee > 0) {
     rows.push({
       label: serviceLabel === 'Site Visit Fee' ? 'Site Visit Fee' : 'Base Service Amount',
@@ -2533,7 +2539,7 @@ const buildCustomerJobView = async (
       serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
       traderDiscount: invTraderDiscount,
       materialsTotal,
-      materials: (job.materials ?? []).map((m) => ({
+      materials: ((job as { materials?: Array<{ name: string; detail?: string | null; price: unknown }> }).materials ?? []).map((m) => ({
         name: m.name,
         description: m.detail ?? '',
         price: formatCur(Number(m.price)),
