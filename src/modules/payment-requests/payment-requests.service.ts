@@ -52,7 +52,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
       serviceCharge: true,
       siteVisitFee: true,
       materials: { select: { price: true } },
-      trader: { select: { vatRegistered: true } },
+      trader: { select: { isVatRegistered: true } },
       category: { select: { name: true } },
       subcategory: { select: { name: true } },
       offer: {
@@ -135,7 +135,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     promoDiscount: money(invoice?.promoDiscount),
     materialsTotal,
     siteVisitFee: rawSiteVisitFee,
-    isTraderVatRegistered: job.trader?.vatRegistered !== false,
+    isTraderVatRegistered: job.trader?.isVatRegistered !== false,
     currencyCode: invoice?.currencyCode ?? 'EUR',
   });
   const totalPayment = calc.totalAmount;
