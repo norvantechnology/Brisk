@@ -3960,7 +3960,6 @@ export const confirmSiteVisitProposal = async (
   let visitDate = request.visitDate;
   let timeSlot = request.timeSlot;
   let selectedSlotId: string | null = null;
-  let selectedSlot: (typeof slots)[number] | null = null;
 
   if (slots.length > 0) {
     if (!body?.slotId) {
@@ -3973,9 +3972,6 @@ export const confirmSiteVisitProposal = async (
     visitDate = slot.visitDate;
     timeSlot = slot.timeSlot;
     selectedSlotId = slot.id;
-    selectedSlot = slot;
-  } else if (slots[0]) {
-    selectedSlot = slots[0];
   }
 
   if (!visitDate || !timeSlot) {
