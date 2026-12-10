@@ -12,6 +12,7 @@ import {
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { toCalendarDateKey } from '../../utils/calendar-date';
 import {
   getCurrencyMeta,
   asBriskCurrency,
@@ -291,7 +292,7 @@ export const getJobQuoteDetail = async (
     });
     const vAvailableSlots = (visitReq.slots ?? []).map((s) => ({
       id: s.id,
-      date: s.visitDate.toISOString().slice(0, 10),
+      date: toCalendarDateKey(s.visitDate),
       timeSlot: s.timeSlot,
       startTime: s.startTime,
       endTime: s.endTime,
@@ -603,7 +604,7 @@ export const getJobQuoteDetail = async (
     ? []
     : (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
         id: s.id,
-        date: s.visitDate.toISOString().slice(0, 10),
+        date: toCalendarDateKey(s.visitDate),
         timeSlot: s.timeSlot,
         startTime: s.startTime,
         endTime: s.endTime,

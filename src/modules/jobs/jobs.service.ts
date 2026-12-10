@@ -17,6 +17,11 @@ import {
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
+import {
+  toCalendarDateKey,
+  toCalendarDateTime,
+  formatScheduleDisplay,
+} from '../../utils/calendar-date';
 import { MAX_SITE_VISIT_APPLICANTS } from '../site-visits/site-visit-limits';
 import { SITE_VISIT_SLOT_DEFS } from '../traders/jobs/trader-jobs.service';
 import {
@@ -681,12 +686,7 @@ const jobInclude = {
   },
 } satisfies Prisma.JobInclude;
 
-const formatSiteVisitDateKey = (d: Date): string => {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+const formatSiteVisitDateKey = (d: Date): string => toCalendarDateKey(d);
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -916,7 +916,11 @@ const serializeJob = (
         }
         : null,
     })),
-    scheduledDate: job.scheduledDate ? job.scheduledDate.toISOString() : '',
+    scheduledDate: job.scheduledDate ? toCalendarDateTime(job.scheduledDate).toISOString() : '',
+    scheduledDateKey: job.scheduledDate ? formatSiteVisitDateKey(job.scheduledDate) : null,
+    scheduleDisplay: job.scheduledDate
+      ? formatScheduleDisplay(formatSiteVisitDateKey(job.scheduledDate), job.timeSlot)
+      : null,
     qaFormAnswers: job.qaFormAnswers ?? {},
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
     createdAt: job.createdAt,
@@ -3978,17 +3982,9 @@ export const confirmSiteVisitProposal = async (
     throw new BadRequestError('Site visit proposal has no date/time to confirm.');
   }
 
-  const slotStartTime =
-    selectedSlot?.startTime ||
-    (timeSlot ? SITE_VISIT_SLOT_DEFS[timeSlot]?.startTime : null) ||
-    '09:00';
-
-  const scheduledDateWithTime = (() => {
-    const d = new Date(visitDate);
-    const [hStr = '00', mStr = '00'] = slotStartTime.split(':');
-    d.setUTCHours(Number(hStr) || 0, Number(mStr) || 0, 0, 0);
-    return d;
-  })();
+  // Calendar day only — do not bake slot startTime as UTC clock (causes IST off-by-one).
+  const scheduledDateKey = formatSiteVisitDateKey(visitDate);
+  const scheduledDateCalendar = toCalendarDateTime(visitDate);
 
   const updated = await prisma.$transaction(async (tx) => {
     if (selectedSlotId && slots.length > 0) {
@@ -4006,7 +4002,7 @@ export const confirmSiteVisitProposal = async (
       where: { id: request.id },
       data: {
         ...(shouldMarkConfirmed ? { status: TraderSiteVisitStatus.CONFIRMED } : {}),
-        visitDate,
+        visitDate: scheduledDateCalendar,
         timeSlot,
       },
       select: {
@@ -4022,7 +4018,7 @@ export const confirmSiteVisitProposal = async (
     await tx.job.update({
       where: { id: jobId },
       data: {
-        scheduledDate: scheduledDateWithTime,
+        scheduledDate: scheduledDateCalendar,
         timeSlot: timeSlot,
       },
     });
@@ -4035,7 +4031,7 @@ export const confirmSiteVisitProposal = async (
       await tx.booking.update({
         where: { id: existingBooking.id },
         data: {
-          scheduledDate: scheduledDateWithTime,
+          scheduledDate: scheduledDateCalendar,
           status:
             existingBooking.status === BookingStatus.RESCHEDULED
               ? BookingStatus.SCHEDULED
@@ -4056,12 +4052,12 @@ export const confirmSiteVisitProposal = async (
     jobId: updated.jobId,
     traderId: updated.traderId,
     status: updated.status,
-    visitDate: updated.visitDate
-      ? formatSiteVisitDateKey(updated.visitDate)
-      : null,
+    visitDate: scheduledDateKey,
     timeSlot: updated.timeSlot,
     slotId: selectedSlotId,
-    scheduledDate: scheduledDateWithTime.toISOString(),
+    scheduledDate: scheduledDateCalendar.toISOString(),
+    scheduledDateKey,
+    scheduleDisplay: formatScheduleDisplay(scheduledDateKey, updated.timeSlot),
     visitStatusBadge: shouldMarkConfirmed ? 'Confirmed' : 'Payment Pending',
   };
 };

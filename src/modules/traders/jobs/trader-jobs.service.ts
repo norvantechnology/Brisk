@@ -38,6 +38,7 @@ import {
   resolveTraderOrigin,
   type Origin,
 } from '../../../utils/trader-origin';
+import { toCalendarDateKey, formatScheduleDisplay } from '../../../utils/calendar-date';
 
 const EARTH_RADIUS_KM = 6371;
 const URGENT_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -131,7 +132,7 @@ const parseVisitDateOnly = (dateStr: string): Date => {
     throw new BadRequestError('date must be YYYY-MM-DD.');
   }
   const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)); // UTC noon — calendar day safe in IST/IE
   if (
     dt.getUTCFullYear() !== y ||
     dt.getUTCMonth() !== m - 1 ||
@@ -140,21 +141,14 @@ const parseVisitDateOnly = (dateStr: string): Date => {
     throw new BadRequestError('Invalid date.');
   }
   const today = new Date();
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  if (dt.getTime() < todayUtc) {
+  const todayKey = toCalendarDateKey(today);
+  if (dateStr < todayKey) {
     throw new BadRequestError('Visit date cannot be in the past.');
   }
   return dt;
 };
 
-const formatVisitDateKey = (d: Date): string => {
-  // Shift by +5h30m so IST-midnight (18:30Z) and UTC-midnight (00:00Z) both map to the intended calendar date.
-  const shifted = new Date(d.getTime() + 19_800_000);
-  const y = shifted.getUTCFullYear();
-  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(shifted.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+const formatVisitDateKey = (d: Date): string => toCalendarDateKey(d);
 
 const buildAvailableDates = (days = getPlatformSetting('site_visit.booking_window_days')) => {
   const out: Array<{
@@ -2335,10 +2329,13 @@ export const listJobsQueue = async (
         ? SITE_VISIT_SLOT_DEFS[rescheduleTimeSlot]
         : null;
 
+      const visitDateKey = rescheduleVisitDate ?? visitPayload?.visitDate ?? null;
       const scheduled =
-        isSiteVisitQueue && (rescheduleVisitDate || visitPayload?.visitDate)
+        isSiteVisitQueue && visitDateKey
           ? {
-            visitDate: rescheduleVisitDate ?? visitPayload!.visitDate,
+            visitDate: visitDateKey,
+            scheduledDateKey: visitDateKey,
+            scheduleDisplay: formatScheduleDisplay(visitDateKey, rescheduleTimeSlot ?? visitPayload?.timeSlot),
             timeSlot: rescheduleTimeSlot ?? visitPayload?.timeSlot ?? null,
             startTime:
               rescheduleSlotDef?.startTime ?? visitPayload?.startTime ?? null,

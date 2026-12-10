@@ -20,6 +20,11 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../../utils/er
 import { buildPaginationMeta } from '../../../utils/pagination';
 import { dateRangeWhere } from '../../../utils/list-filters';
 import { SITE_VISIT_SLOT_DEFS, upsertSiteVisit } from './trader-jobs.service';
+import {
+  toCalendarDateKey,
+  toCalendarDateTime,
+  formatScheduleDisplay,
+} from '../../../utils/calendar-date';
 import { getPlatformSetting } from '../../settings/platform-settings.service';
 import {
   computeInvoiceBreakdown,
@@ -904,9 +909,9 @@ const siteVisitBlock = (job: MyJobRow) => {
     isSiteVisitDone,
     completedAt: visit?.completedAt ?? null,
     visitDate: selectedSlot?.visitDate
-      ? selectedSlot.visitDate.toISOString().slice(0, 10)
+      ? toCalendarDateKey(selectedSlot.visitDate)
       : visit?.visitDate
-        ? visit.visitDate.toISOString().slice(0, 10)
+        ? toCalendarDateKey(visit.visitDate)
         : null,
     timeSlot: resolvedTimeSlot,
     startTime,
@@ -918,7 +923,7 @@ const siteVisitBlock = (job: MyJobRow) => {
       const sEnd = s.endTime || sDef?.endTime || '';
       return {
         id: s.id,
-        date: s.visitDate.toISOString().slice(0, 10),
+        date: toCalendarDateKey(s.visitDate),
         timeSlot: s.timeSlot,
         startTime: sStart,
         endTime: sEnd,
@@ -1562,15 +1567,9 @@ const myJobCardMapper =
         : null;
 
     const scheduledDate = (() => {
-      if (job.scheduledDate) return job.scheduledDate;
-      if (job.booking?.scheduledDate) return job.booking.scheduledDate;
-      if (visit?.visitDate) {
-        const d = new Date(visit.visitDate);
-        const st = slotStartTime ?? '09:00';
-        const [hStr = '00', mStr = '00'] = st.split(':');
-        d.setUTCHours(Number(hStr) || 0, Number(mStr) || 0, 0, 0);
-        return d;
-      }
+      if (job.scheduledDate) return toCalendarDateTime(job.scheduledDate);
+      if (job.booking?.scheduledDate) return toCalendarDateTime(job.booking.scheduledDate);
+      if (visit?.visitDate) return toCalendarDateTime(visit.visitDate);
       return null;
     })();
 
@@ -1656,6 +1655,10 @@ const myJobCardMapper =
       currency_symbol: currency.currencySymbol,
       currency_code: currency.currencyCode,
       scheduledDate,
+      scheduledDateKey: scheduledDate ? toCalendarDateKey(scheduledDate) : null,
+      scheduleDisplay: scheduledDate
+        ? formatScheduleDisplay(scheduledDate, resolvedTimeSlot)
+        : null,
       timeSlot: resolvedTimeSlot,
       startTime: slotStartTime,
       endTime: slotEndTime,
@@ -1939,20 +1942,15 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
       return st && et ? `${formatSlotClock(st)} - ${formatSlotClock(et)}` : null;
     })(),
     scheduledDate: (() => {
-      if (job.scheduledDate) return job.scheduledDate;
-      if (job.booking?.scheduledDate) return job.booking.scheduledDate;
+      if (job.scheduledDate) return toCalendarDateTime(job.scheduledDate);
+      if (job.booking?.scheduledDate) return toCalendarDateTime(job.booking.scheduledDate);
       const v = job.siteVisitRequests[0];
-      if (v?.visitDate) {
-        const s = v.slots?.find((sl) => sl.isSelected) ?? v.slots?.[0];
-        const ts = s?.timeSlot ?? v.timeSlot;
-        const def = ts ? SITE_VISIT_SLOT_DEFS[ts] : null;
-        const st = s?.startTime ?? def?.startTime ?? '09:00';
-        const d = new Date(v.visitDate);
-        const [hStr = '00', mStr = '00'] = st.split(':');
-        d.setUTCHours(Number(hStr) || 0, Number(mStr) || 0, 0, 0);
-        return d;
-      }
+      if (v?.visitDate) return toCalendarDateTime(v.visitDate);
       return null;
+    })(),
+    scheduledDateKey: (() => {
+      const raw = job.scheduledDate ?? job.booking?.scheduledDate ?? job.siteVisitRequests[0]?.visitDate;
+      return raw ? toCalendarDateKey(raw) : null;
     })(),
   };
 };

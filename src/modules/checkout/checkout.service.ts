@@ -18,6 +18,11 @@ import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { env } from '../../config/env';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import {
+  toCalendarDateKey,
+  toCalendarDateTime,
+  formatScheduleDisplay,
+} from '../../utils/calendar-date';
 import { pageIdsByComputedKey } from '../../utils/list-sort';
 import { buildPaginationMeta, parsePageLimit } from '../../utils/pagination';
 import { getPublicApiBase, resolveDateRange } from '../traders/payments/trader-payments.service';
@@ -484,9 +489,35 @@ const serializeBooking = (booking: ReturnType<typeof invoiceContext>['booking'])
         id: booking.id,
         bookingRef: booking.bookingRef,
         status: booking.status,
-        scheduledDate: booking.scheduledDate,
+        scheduledDate: booking.scheduledDate
+          ? toCalendarDateTime(booking.scheduledDate)
+          : null,
+        scheduledDateKey: booking.scheduledDate
+          ? toCalendarDateKey(booking.scheduledDate)
+          : null,
       }
     : null;
+
+const serializeScheduleFields = (
+  scheduledDate: Date | null | undefined,
+  timeSlot?: string | null
+) => {
+  if (!scheduledDate) {
+    return {
+      scheduledDate: null as Date | null,
+      scheduledDateKey: null as string | null,
+      scheduleDisplay: null as string | null,
+      timeSlot: timeSlot ?? null,
+    };
+  }
+  const key = toCalendarDateKey(scheduledDate);
+  return {
+    scheduledDate: toCalendarDateTime(scheduledDate),
+    scheduledDateKey: key,
+    scheduleDisplay: formatScheduleDisplay(key, timeSlot),
+    timeSlot: timeSlot ?? null,
+  };
+};
 
 const serializeInvoice = (invoice: InvoiceWithRelations) => {
   const { job, trader, booking } = invoiceContext(invoice);
@@ -574,8 +605,7 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
       orderId,
       jobRef: job.jobRef,
       serviceProvider: serviceProvider ?? '',
-      scheduledDate: job.scheduledDate,
-      timeSlot: job.timeSlot ?? '',
+      ...serializeScheduleFields(job.scheduledDate, job.timeSlot),
       timeSlotRange: slotRange ?? '',
     },
     job: {
@@ -587,8 +617,7 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
       quoteType: job.quoteType,
       siteVisitRequested: job.siteVisitRequested,
       siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
-      scheduledDate: job.scheduledDate,
-      timeSlot: job.timeSlot,
+      ...serializeScheduleFields(job.scheduledDate, job.timeSlot),
       durationLabel: job.durationLabel,
       addressLine: job.addressLine,
       city: job.city,
@@ -749,8 +778,7 @@ const buildReceipt = async (paymentId: string, userId: string) => {
       canRate,
       quoteType: job.quoteType,
       siteVisitRequested: job.siteVisitRequested,
-      scheduledDate: job.scheduledDate,
-      timeSlot: job.timeSlot,
+      ...serializeScheduleFields(job.scheduledDate, job.timeSlot),
       durationLabel: job.durationLabel,
       addressLine: job.addressLine,
       city: job.city,
@@ -1869,7 +1897,7 @@ export const getBooking = async (userId: string, bookingId: string) => {
     id: booking.id,
     bookingRef: booking.bookingRef,
     status: booking.status,
-    scheduledDate: booking.scheduledDate,
+    ...serializeScheduleFields(booking.scheduledDate, booking.job.timeSlot),
     createdAt: booking.createdAt,
     job: {
       id: booking.job.id,
@@ -1877,8 +1905,7 @@ export const getBooking = async (userId: string, bookingId: string) => {
       title: booking.job.title,
       description: booking.job.description,
       status: booking.job.status,
-      scheduledDate: booking.job.scheduledDate,
-      timeSlot: booking.job.timeSlot,
+      ...serializeScheduleFields(booking.job.scheduledDate, booking.job.timeSlot),
       durationLabel: booking.job.durationLabel,
       phoneNumber: booking.job.phoneNumber,
       addressLine: booking.job.addressLine,

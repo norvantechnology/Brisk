@@ -1,6 +1,7 @@
 import { JobStatus, Prisma, TraderSiteVisitStatus } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { buildPaginationMeta, parsePageLimit } from '../../utils/pagination';
+import { toCalendarDateKey } from '../../utils/calendar-date';
 import { SITE_VISIT_SLOT_DEFS } from '../traders/jobs/trader-jobs.service';
 import type { SiteVisitSortField } from './site-visits.validation';
 export {
@@ -114,7 +115,7 @@ const siteVisitSelect = {
 
 type SiteVisitRow = Prisma.TraderSiteVisitRequestGetPayload<{ select: typeof siteVisitSelect }>;
 
-const dateKey = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
+const dateKey = (d: Date | null): string | null => (d ? toCalendarDateKey(d) : null);
 
 const closedReasonFor = (row: SiteVisitRow): SiteVisitClosedReason | null => {
   if (!OPEN_STATUSES.includes(row.status)) return null;
