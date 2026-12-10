@@ -27,12 +27,13 @@ export const JOB_VAT_RATE = TRADER_STANDARD_VAT_RATE;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * BRISK VAT eligibility:
- * - Apply trader VAT only when explicitly VAT-registered (`isVatRegistered === true`)
- *   and/or a VAT number is on file.
- * - Missing flag / no VAT details => 0% (never default to registered).
- * - Site-visit-only + registered => 23% EUR / 20% GBP (caller uses siteVisitOnly).
- * - Quote-included fees use Two-Thirds Test (13.5% or 23% EUR).
+ * BRISK VAT eligibility (pricing):
+ * - Charge trader VAT only when VAT registration details are on file (VAT number).
+ * - No VAT number / not registered / below €42,500 threshold => 0%.
+ * - Never default missing flags to "registered".
+ * - Supporting VAT certificate is enforced at onboarding submit when a VAT number is provided.
+ * - Site-visit-only + registered => 23% EUR / 20% GBP (`siteVisitOnly`).
+ * - Quote-included site visit uses Two-Thirds Test (13.5% or 23% EUR).
  */
 export const resolveIsTraderVatRegistered = (
   traderOrFlag?:
@@ -41,15 +42,21 @@ export const resolveIsTraderVatRegistered = (
     | {
         isVatRegistered?: boolean | null;
         vatNumber?: string | null;
+        /** When explicitly false, block VAT even if a number exists (rejected/missing cert). */
+        vatCertificateSubmitted?: boolean | null;
       }
 ): boolean => {
   if (typeof traderOrFlag === 'boolean') return traderOrFlag === true;
   if (!traderOrFlag) return false;
-  // When vatNumber was selected from DB: empty/null => 0%; value => registered.
-  if (Object.prototype.hasOwnProperty.call(traderOrFlag, 'vatNumber')) {
-    return Boolean(String(traderOrFlag.vatNumber ?? '').trim());
-  }
-  // Fallback when only the boolean flag is available on the object.
+
+  const hasVatNumber = Object.prototype.hasOwnProperty.call(traderOrFlag, 'vatNumber')
+    ? Boolean(String(traderOrFlag.vatNumber ?? '').trim())
+    : null;
+
+  if (hasVatNumber === false) return false;
+  if (traderOrFlag.vatCertificateSubmitted === false) return false;
+
+  if (hasVatNumber === true) return true;
   return traderOrFlag.isVatRegistered === true;
 };
 

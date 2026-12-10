@@ -39,6 +39,29 @@ import type {
   UploadDocumentInput,
 } from './onboarding.validation';
 
+const VAT_CERTIFICATE_KEY = 'vat_certificate';
+
+/** True when trader uploaded a VAT certificate that is not rejected. */
+const hasVatCertificateSubmitted = async (traderId: string) => {
+  const doc = await prisma.traderDocument.findFirst({
+    where: {
+      traderId,
+      status: { not: TraderDocumentStatus.REJECTED },
+      documentRule: { documentKey: VAT_CERTIFICATE_KEY },
+    },
+    select: { id: true },
+  });
+  return Boolean(doc);
+};
+
+/**
+ * VAT pricing eligibility flag:
+ * - VAT number on file => registered (charge applicable VAT rates)
+ * - No VAT number => not registered (0% trader VAT) — e.g. turnover below €42,500
+ */
+const resolveVatRegisteredFlag = (vatNumber: string | null | undefined) =>
+  Boolean(String(vatNumber ?? '').trim());
+
 type UploadedDocRecord = {
   id: string;
   documentRuleId: string;
@@ -88,15 +111,29 @@ const buildDocumentRequirementsWithUploads = async (
   categoryIds: string[],
   documents: UploadedDocRecord[],
   /** Trader-level on/off per category; omitted → every listed category is active. */
-  activeByCategoryId?: Map<string, boolean>
+  activeByCategoryId?: Map<string, boolean>,
+  /** When true, VAT certificate becomes required supporting evidence. */
+  vatNumberProvided = false
 ) => {
   const { entityRules, categoryRules } = await getDocumentRequirementsForTrader(
     traderType,
     categoryIds
   );
 
+  const entityRulesForVat = entityRules.map((rule) =>
+    rule.documentKey === VAT_CERTIFICATE_KEY && vatNumberProvided
+      ? {
+          ...rule,
+          required: true,
+          name: rule.name.includes('VAT')
+            ? rule.name
+            : 'VAT certificate (required — VAT-registered)',
+        }
+      : rule
+  );
+
   return {
-    entityRules: enrichRulesWithUploads(entityRules, documents),
+    entityRules: enrichRulesWithUploads(entityRulesForVat, documents),
     // Category Wise Documents screen: one object per selected category + documents[]
     categoryRules: categoryRules.map((group) => {
       const enriched = enrichRulesWithUploads(group.documents, documents);
@@ -233,7 +270,9 @@ const serializeOnboardingStatus = async (
   const documentRequirements = await buildDocumentRequirementsWithUploads(
     registration.entityType,
     selectedCategoryIds,
-    trader.documents
+    trader.documents,
+    undefined,
+    resolveVatRegisteredFlag(trader.vatNumber)
   );
   const nextStep = await resolveAppNextStep({
     id: _userId,
@@ -324,6 +363,8 @@ const serializeOnboardingStatus = async (
       ...describePersonalId(trader.country),
       croNumber: trader.croNumber,
       vatNumber: trader.vatNumber,
+      /** true when VAT number is on file — trader VAT rates apply on jobs */
+      isVatRegistered: resolveVatRegisteredFlag(trader.vatNumber),
       directorFullName: trader.directorFullName,
       bio: trader.bio,
       yearsExperience: trader.yearsExperience,
@@ -516,7 +557,8 @@ export const getDocumentRequirements = async (
     registration.entityType,
     categoryIds,
     documents,
-    activeByCategoryId
+    activeByCategoryId,
+    resolveVatRegisteredFlag(trader.vatNumber)
   );
 };
 
@@ -983,7 +1025,8 @@ export const saveSoloProfile = async (
       fullLegalName: input.fullLegalName,
       ppsNumber: personalId,
       vatNumber: cleanVatNumber,
-      isVatRegistered: Boolean(cleanVatNumber),
+      // Sole traders: VAT number collected here. Empty => non-VAT / below €42,500 => 0% VAT.
+      isVatRegistered: resolveVatRegisteredFlag(cleanVatNumber),
       bio: input.bio,
       yearsExperience: input.yearsExperience ?? 0,
       addressLine1: input.addressLine1,
@@ -1039,7 +1082,8 @@ export const saveCompanyProfile = async (
       businessName: input.companyName,
       croNumber: input.croNumber,
       vatNumber: cleanVatNumber,
-      isVatRegistered: Boolean(cleanVatNumber),
+      // Company: VAT number from signup. Empty => treat as non-VAT-registered (0% trader VAT).
+      isVatRegistered: resolveVatRegisteredFlag(cleanVatNumber),
       directorFullName: input.directorFullName,
       bio: input.bio,
       yearsExperience: input.yearsExperience ?? 0,
@@ -1199,10 +1243,22 @@ export const submitOnboarding = async (userId: string) => {
     throw new BadRequestError(`Upload all required verification documents before submitting. Missing: ${missing.join(', ')}`);
   }
 
+  // VAT policy: if VAT number is provided, supporting VAT certificate must also be submitted.
+  // No VAT number => non-VAT-registered / below €42,500 threshold => 0% trader VAT (no cert needed).
+  if (resolveVatRegisteredFlag(trader.vatNumber)) {
+    const vatCertOk = await hasVatCertificateSubmitted(trader.id);
+    if (!vatCertOk) {
+      throw new BadRequestError(
+        'Upload your VAT certificate to confirm VAT registration, or clear the VAT number if you are not VAT-registered (annual service turnover below €42,500).'
+      );
+    }
+  }
+
   await prisma.$transaction([
     prisma.trader.update({
       where: { id: trader.id },
       data: {
+        isVatRegistered: resolveVatRegisteredFlag(trader.vatNumber),
         onboardingStatus: TraderOnboardingStatus.SUBMITTED,
         onboardingSubmittedAt: new Date(),
         verificationStatus: VerificationStatus.PENDING,

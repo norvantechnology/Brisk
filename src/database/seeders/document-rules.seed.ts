@@ -8,6 +8,8 @@ const soloEntityRules = [
   { documentKey: 'bank_statement', name: 'Bank Statement (last 3 Months)', required: false, sortOrder: 3 },
   { documentKey: 'address_proof', name: 'Address Proof', required: false, sortOrder: 4 },
   { documentKey: 'first_aid_certificate', name: 'First Aid Certificate', required: false, sortOrder: 5 },
+  // Required at submit only when the sole trader provides a VAT number (VAT-registered).
+  { documentKey: 'vat_certificate', name: 'VAT certificate (if VAT-registered)', required: false, sortOrder: 6 },
 ];
 
 const companyEntityRules = [

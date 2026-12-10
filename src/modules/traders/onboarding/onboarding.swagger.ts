@@ -466,9 +466,9 @@
  *                 type: string
  *                 example: IE1234567X
  *                 description: |
- *                   Sole traders should submit their VAT number when VAT-registered.
- *                   If empty / omitted, BRISK treats the trader as non-VAT-registered (0% trader VAT).
- *                   Below the €42,500 service threshold, leave empty so VAT stays 0%.
+ *                   Sole traders must submit VAT number when VAT-registered.
+ *                   Empty/omitted => non-VAT-registered (e.g. turnover below €42,500) => 0% trader VAT.
+ *                   If provided, also upload supporting document `vat_certificate` before submit.
  *               bio:
  *                 type: string
  *                 maxLength: 300
@@ -549,6 +549,9 @@
  *               vatNumber:
  *                 type: string
  *                 example: IE1234567X
+ *                 description: |
+ *                   Provide when the company is VAT-registered. Empty/omitted => 0% trader VAT.
+ *                   If provided, upload supporting `vat_certificate` before onboarding submit.
  *               directorFullName:
  *                 type: string
  *                 example: John Metro
