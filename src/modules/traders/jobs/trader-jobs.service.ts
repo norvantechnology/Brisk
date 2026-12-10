@@ -2334,16 +2334,37 @@ export const listJobsQueue = async (
         : null;
 
       const visitDateKey = rescheduleVisitDate ?? visitPayload?.visitDate ?? null;
+      const scheduledTimeSlot =
+        rescheduleTimeSlot ?? visitPayload?.timeSlot ?? null;
+      const scheduledStartTime =
+        rescheduleSlotDef?.startTime ?? visitPayload?.startTime ?? null;
+      const scheduledEndTime =
+        rescheduleSlotDef?.endTime ?? visitPayload?.endTime ?? null;
+      /**
+       * visitDate = customer-confirmed calendar day + time slot (not a UTC clock instant).
+       * Example: "2026-12-10 • ANYTIME • 08:00-21:00"
+       * Use scheduledDateKey when only YYYY-MM-DD is needed.
+       */
+      const visitDateComplete = visitDateKey
+        ? [
+            visitDateKey,
+            scheduledTimeSlot,
+            scheduledStartTime && scheduledEndTime
+              ? `${scheduledStartTime}-${scheduledEndTime}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' • ')
+        : null;
       const scheduled =
         isSiteVisitQueue && visitDateKey
           ? {
-            visitDate: visitDateKey,
+            visitDate: visitDateComplete,
             scheduledDateKey: visitDateKey,
-            scheduleDisplay: formatScheduleDisplay(visitDateKey, rescheduleTimeSlot ?? visitPayload?.timeSlot),
-            timeSlot: rescheduleTimeSlot ?? visitPayload?.timeSlot ?? null,
-            startTime:
-              rescheduleSlotDef?.startTime ?? visitPayload?.startTime ?? null,
-            endTime: rescheduleSlotDef?.endTime ?? visitPayload?.endTime ?? null,
+            scheduleDisplay: formatScheduleDisplay(visitDateKey, scheduledTimeSlot),
+            timeSlot: scheduledTimeSlot,
+            startTime: scheduledStartTime,
+            endTime: scheduledEndTime,
             slots: visitPayload?.slots ?? [],
           }
           : null;
