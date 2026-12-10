@@ -26,6 +26,7 @@ import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import { logger } from '../../utils/logger';
 import { resolveTimeSlotConfig } from './jobs.form-config';
+import { resolveIsTraderVatRegistered } from './job-payment-state';
 import {
   buildCustomerPaymentSummaryList,
   customerJobAmountSelect,
@@ -172,6 +173,7 @@ export const getJobQuoteDetail = async (
           topRated: true,
           verificationStatus: true,
           isVatRegistered: true,
+          vatNumber: true,
           city: true,
           county: true,
           country: true,
@@ -232,6 +234,7 @@ export const getJobQuoteDetail = async (
             topRated: true,
             verificationStatus: true,
             isVatRegistered: true,
+            vatNumber: true,
             city: true,
             county: true,
             country: true,
@@ -272,7 +275,7 @@ export const getJobQuoteDetail = async (
       serviceCharge: feeAmt,
       traderOfferDiscount: 0,
       siteVisitFee: feeAmt,
-      isTraderVatRegistered: vt.isVatRegistered ?? true,
+      isTraderVatRegistered: resolveIsTraderVatRegistered(vt),
       currencyCode: 'EUR',
       purpose: 'SITE_VISIT_FEE',
       pricingRule: vPricingRule,
@@ -530,7 +533,7 @@ export const getJobQuoteDetail = async (
         promoDiscount: 0,
         materialsTotal: 0,
         siteVisitFee: uncollectedSiteVisitFee,
-        isTraderVatRegistered: t.isVatRegistered !== false,
+        isTraderVatRegistered: resolveIsTraderVatRegistered(t),
         currencyCode: customerCurrency,
         purpose: 'SERVICE',
         pricingRule,

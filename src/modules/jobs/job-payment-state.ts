@@ -27,6 +27,33 @@ export const JOB_VAT_RATE = TRADER_STANDARD_VAT_RATE;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
+ * BRISK VAT eligibility:
+ * - Apply trader VAT only when explicitly VAT-registered (`isVatRegistered === true`)
+ *   and/or a VAT number is on file.
+ * - Missing flag / no VAT details => 0% (never default to registered).
+ * - Site-visit-only + registered => 23% EUR / 20% GBP (caller uses siteVisitOnly).
+ * - Quote-included fees use Two-Thirds Test (13.5% or 23% EUR).
+ */
+export const resolveIsTraderVatRegistered = (
+  traderOrFlag?:
+    | boolean
+    | null
+    | {
+        isVatRegistered?: boolean | null;
+        vatNumber?: string | null;
+      }
+): boolean => {
+  if (typeof traderOrFlag === 'boolean') return traderOrFlag === true;
+  if (!traderOrFlag) return false;
+  // When vatNumber was selected from DB: empty/null => 0%; value => registered.
+  if (Object.prototype.hasOwnProperty.call(traderOrFlag, 'vatNumber')) {
+    return Boolean(String(traderOrFlag.vatNumber ?? '').trim());
+  }
+  // Fallback when only the boolean flag is available on the object.
+  return traderOrFlag.isVatRegistered === true;
+};
+
+/**
  * Job amount the trader bills (Payment Request / installments) and the customer pays:
  * quote + materials + site visit fee + platform fee, plus VAT. Site-visit-only = fee + VAT.
  *
@@ -74,7 +101,8 @@ export const buildJobPaymentBreakdown = (input: {
       ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
       : Number(getPlatformSetting('pricing.vat.trader_two_thirds_rate') ?? 23)) / 100;
 
-  const isVatReg = input.isTraderVatRegistered !== false;
+  // Explicit registration only — missing/undefined must not silently enable VAT.
+  const isVatReg = resolveIsTraderVatRegistered(input.isTraderVatRegistered);
   const traderVatRate = !isVatReg
     ? 0
     : input.siteVisitOnly

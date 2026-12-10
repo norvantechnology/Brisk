@@ -45,7 +45,11 @@ import type {
   UpdateJobInput,
 } from './jobs.validation';
 import type { JobFormEntryPoint } from './jobs.form-config';
-import { generateInvoiceNumber, isAwaitingUpfrontPayment } from './job-payment-state';
+import {
+  generateInvoiceNumber,
+  isAwaitingUpfrontPayment,
+  resolveIsTraderVatRegistered,
+} from './job-payment-state';
 import { resolveJobPaymentDetails } from './job-payment-details';
 import {
   assertRequiredQaFormAnswers,
@@ -218,7 +222,7 @@ export const computeInvoiceBreakdown = (input: {
   const isGbp = currencyCode === 'GBP';
 
   // Dynamic VAT Tax rates from Admin Settings (or currency/country-wise)
-  const isVatReg = input.isTraderVatRegistered !== false;
+  const isVatReg = resolveIsTraderVatRegistered(input.isTraderVatRegistered);
   const traderStandardVatRate =
     (isGbp
       ? (getPlatformSetting('pricing.vat.uk_standard_rate') as number)
@@ -561,6 +565,7 @@ const jobInclude = {
       topRated: true,
       verificationStatus: true,
       isVatRegistered: true,
+      vatNumber: true,
       profilePhotoUrl: true,
       yearsExperience: true,
       city: true,
@@ -2206,7 +2211,7 @@ const buildCustomerJobView = async (
           serviceCharge: isSiteVisit ? money(job.siteVisitFee ?? 0) : money(job.serviceCharge ?? 0),
           traderOfferDiscount: 0,
           siteVisitFee: isSiteVisit ? money(job.siteVisitFee ?? 0) : 0,
-          isTraderVatRegistered: job.trader?.isVatRegistered ?? true,
+          isTraderVatRegistered: resolveIsTraderVatRegistered(job.trader),
           purpose: isSiteVisit ? 'SITE_VISIT_FEE' : 'SERVICE',
           currencyCode: job.offer?.currencyCode || 'EUR',
           pricingRule: fallbackPricingRule,

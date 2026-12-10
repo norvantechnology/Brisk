@@ -60,6 +60,7 @@ export const soloProfileSchema = z.object({
       /** Ireland: PPS Number. UK: send here or as `niNumber` — format checked against `country`. */
       ppsNumber: z.string().trim().min(1).max(20).optional(),
       niNumber: z.string().trim().min(1).max(20).optional(),
+      /** When set, trader is treated as VAT-registered for pricing; empty => 0% trader VAT. */
       vatNumber: z.string().trim().min(1).max(20).optional(),
       bio: z.string().trim().max(300).optional(),
       yearsExperience: z.number().int().min(0).max(80).optional(),

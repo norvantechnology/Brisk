@@ -433,6 +433,7 @@
  *       **Field mapping (personal-info):**
  *       - Full Legal Name → `fullLegalName`
  *       - PPS Number → `ppsNumber`
+ *       - VAT Number → `vatNumber` (provide if VAT-registered; omit / empty => 0% trader VAT)
  *       - Street / City / Postcode → address fields
  *       - Professional Bio / Work Experience → optional (`bio`, `yearsExperience`)
  *     security:
@@ -464,7 +465,10 @@
  *               vatNumber:
  *                 type: string
  *                 example: IE1234567X
- *                 description: Optional VAT Number (same as Company Verification).
+ *                 description: |
+ *                   Sole traders should submit their VAT number when VAT-registered.
+ *                   If empty / omitted, BRISK treats the trader as non-VAT-registered (0% trader VAT).
+ *                   Below the €42,500 service threshold, leave empty so VAT stays 0%.
  *               bio:
  *                 type: string
  *                 maxLength: 300
@@ -521,7 +525,7 @@
  *       **Field mapping (company-info):**
  *       - Company Name → `companyName`
  *       - Registration (CRO) 6-digit (Irish standard) → `croNumber`
- *       - VAT Number → `vatNumber` (optional)
+ *       - VAT Number → `vatNumber` (required when VAT-registered; empty => 0% trader VAT)
  *       - Director Full Legal Name → `directorFullName`
  *       - Registered address → address fields
  *     security:

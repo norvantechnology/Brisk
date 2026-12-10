@@ -18,6 +18,7 @@ import { emitPaymentRequestPaid } from '../../sockets/realtime';
 import { formatDisplayDay } from '../jobs/jobs.service';
 import { NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta, parsePageLimit, type PaginationQuery } from '../../utils/pagination';
+import { resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
 
 const PAYABLE_STATUSES: TraderPaymentRequestStatus[] = [
   TraderPaymentRequestStatus.SENT,
@@ -52,7 +53,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
       serviceCharge: true,
       siteVisitFee: true,
       materials: { select: { name: true, detail: true, price: true } },
-      trader: { select: { isVatRegistered: true } },
+      trader: { select: { isVatRegistered: true, vatNumber: true } },
       category: { select: { name: true } },
       subcategory: { select: { name: true } },
       offer: {
@@ -134,7 +135,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     promoDiscount: money(invoice?.promoDiscount),
     materialsTotal,
     siteVisitFee: rawSiteVisitFee,
-    isTraderVatRegistered: job.trader?.isVatRegistered !== false,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(job.trader),
     currencyCode: 'EUR',
   });
   const totalPayment = calc.totalAmount;

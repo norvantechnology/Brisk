@@ -60,6 +60,7 @@ import {
   buildJobPaymentBreakdown,
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
+  resolveIsTraderVatRegistered,
 } from '../../jobs/job-payment-state';
 import { resolvePricingRuleForJob } from '../../admin/admin-pricing/pricing-resolver.service';
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
@@ -982,10 +983,9 @@ const computePaymentBreakdown = (
     siteVisitFee: money(job.siteVisitFee),
     siteVisitOnly: opts?.siteVisitOnly,
     isTraderVatRegistered:
-      opts?.isTraderVatRegistered ??
-      job.trader?.isVatRegistered ??
-      job.booking?.trader?.isVatRegistered ??
-      true,
+      opts?.isTraderVatRegistered !== undefined
+        ? opts.isTraderVatRegistered
+        : resolveIsTraderVatRegistered(job.trader ?? job.booking?.trader),
   });
 
 /** Finished job: PAYMENT_PENDING may exist before the trader sends the FULL_JOB request. */
@@ -1034,7 +1034,7 @@ const buildFullJobPaymentRequestData = async (job: MyJobRow, trader: TraderConte
     quotePrice,
     materialsTotal: job.materials.reduce((s, m) => s + money(m.price), 0),
     siteVisitFee: money(job.siteVisitFee),
-    isTraderVatRegistered: trader.isVatRegistered ?? true,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(trader),
     traderOfferDiscount: offerDiscount,
     pricingRule,
     currencyCode: currency.currencyCode,
@@ -3795,7 +3795,7 @@ export const confirmQuoteAssignment = async (params: {
       quotes: {
         where: { id: params.quoteId },
         take: 1,
-        include: { trader: { select: { isVatRegistered: true } } },
+        include: { trader: { select: { isVatRegistered: true, vatNumber: true } } },
       },
     },
   });
@@ -3811,7 +3811,7 @@ export const confirmQuoteAssignment = async (params: {
           OR: [{ id: params.quoteId }, { jobId: params.quoteId }],
           status: { not: TraderSiteVisitStatus.CANCELLED },
         },
-        include: { trader: { select: { isVatRegistered: true, userId: true } } },
+        include: { trader: { select: { isVatRegistered: true, vatNumber: true, userId: true } } },
       })
     : null;
 
@@ -3868,7 +3868,7 @@ export const confirmQuoteAssignment = async (params: {
       serviceCharge: feeAmt,
       traderOfferDiscount: 0,
       siteVisitFee: feeAmt,
-      isTraderVatRegistered: visitReq.trader?.isVatRegistered ?? true,
+      isTraderVatRegistered: resolveIsTraderVatRegistered(visitReq.trader),
       currencyCode: 'EUR',
       purpose: 'SITE_VISIT_FEE',
       pricingRule,
@@ -4044,7 +4044,7 @@ export const confirmQuoteAssignment = async (params: {
       serviceCharge: quoteAmt,
       traderOfferDiscount,
       siteVisitFee,
-      isTraderVatRegistered: quote.trader?.isVatRegistered ?? true,
+      isTraderVatRegistered: resolveIsTraderVatRegistered(quote.trader),
       currencyCode: quoteCurrency,
       purpose: 'SERVICE',
       pricingRule,
@@ -4897,7 +4897,7 @@ export const requestPartialPayment = async (
     quotePrice,
     materialsTotal: job.materials.reduce((s, m) => s + money(m.price), 0),
     siteVisitFee: money(job.siteVisitFee),
-    isTraderVatRegistered: trader.isVatRegistered ?? true,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(trader),
     pricingRule,
     currencyCode: currency.currencyCode,
   });

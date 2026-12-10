@@ -49,7 +49,7 @@ import {
 } from '../jobs/jobs.service';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
-import { generateInvoiceNumber } from '../jobs/job-payment-state';
+import { generateInvoiceNumber, resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
 import { getUsedOffersAndPromoCodesForUser } from '../offers/public-offers.service';
 import {
   emitPaymentRequestPaidEvent,
@@ -817,7 +817,7 @@ const ensureInvoiceTotalsConsistent = async (invoice: InvoiceWithRelations) => {
     promoDiscount: money(invoice.promoDiscount),
     materialsTotal: money(invoice.materialsTotal),
     siteVisitFee: money(invoice.siteVisitFee),
-    isTraderVatRegistered: trader?.isVatRegistered ?? true,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(trader),
     currencyCode: invoice.currencyCode,
     purpose,
     pricingRule,
@@ -907,7 +907,7 @@ export const clearInvoicePromoIfApplied = async (invoiceId: string) => {
     promoDiscount: 0,
     materialsTotal: money(invoice.materialsTotal),
     siteVisitFee: money(invoice.siteVisitFee),
-    isTraderVatRegistered: trader?.isVatRegistered ?? true,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(trader),
     currencyCode: invoice.currencyCode,
     purpose,
     pricingRule,
@@ -998,7 +998,7 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
     promoDiscount,
     materialsTotal: money(invoice.materialsTotal),
     siteVisitFee: money(invoice.siteVisitFee),
-    isTraderVatRegistered: trader?.isVatRegistered ?? true,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(trader),
     currencyCode: invoice.currencyCode,
     purpose,
     pricingRule,
