@@ -57,6 +57,7 @@ import {
 import { createAdminNotifications } from '../../admin/admin-notifications/admin-notifications.service';
 import * as chatService from '../../chat/chat.service';
 import {
+  buildExtraMaterialsCharge,
   buildJobPaymentBreakdown,
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
@@ -2678,7 +2679,7 @@ const ensureRemainingMaterialPaymentSettled = async (
   const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
   if (alreadyPaid <= 0) return;
 
-  const { breakdown, currency, remainingBalance } = await (async () => {
+  const { breakdown, currency, charge, remainingBalance } = await (async () => {
     const { breakdown: bd } = await buildFullJobPaymentRequestData(job, trader);
     const curr = await resolveDiscoverCurrency({
       customerPreferredCurrency: job.customer.preferredCurrency,
@@ -2686,28 +2687,37 @@ const ensureRemainingMaterialPaymentSettled = async (
       jobCountry: job.address?.country ?? job.customer.country,
       traderCountry: trader.user.country ?? trader.country,
     });
-    const materialGross = round2(materialsTotal * (1 + bd.vatRate));
     const netRemaining = round2(Math.max(0, bd.totalAmount - alreadyPaid));
 
     // If job balance is already cleared, never create another materials request.
     if (netRemaining <= 0.001) {
-      return { breakdown: bd, currency: curr, remainingBalance: 0 };
+      return { breakdown: bd, currency: curr, charge: null, remainingBalance: 0 };
     }
 
-    // Full materials net already on PAID requests ⇒ do not re-bill VAT/residue
-    // (Dipen bug: paid 100+tax=102.85, then Submit asked tax 2.85 again).
+    // Full materials net already on PAID requests ⇒ do not re-bill.
     const paidMaterialsNet = round2(
       requests
         .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
         .reduce((s, r) => s + money(r.materialsTotal), 0)
     );
-    if (paidMaterialsNet + 0.001 >= materialsTotal) {
-      return { breakdown: bd, currency: curr, remainingBalance: 0 };
+    const unpaidMaterialsNet = round2(Math.max(0, materialsTotal - paidMaterialsNet));
+    if (unpaidMaterialsNet <= 0.001) {
+      return { breakdown: bd, currency: curr, charge: null, remainingBalance: 0 };
     }
 
-    // Prefer explicit materials attribution on the payment request.
-    // Only credit the materials portion (not the full installment) so a mixed
-    // labor+materials PARTIAL does not hide later material additions.
+    const pricingRule = await resolvePricingRuleForJob({
+      subcategoryId: job.subcategoryId,
+      categoryId: job.categoryId,
+    });
+    // materials + trader VAT + platform fee + platform VAT
+    const charge = buildExtraMaterialsCharge({
+      unpaidMaterialsNet,
+      traderVatRate: bd.vatRate,
+      currencyCode: curr.currencyCode,
+      pricingRule,
+    });
+
+    // Prefer explicit materials attribution on paid requests (avoid double bill).
     const paidMaterialAmount = round2(
       requests
         .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
@@ -2717,17 +2727,14 @@ const ensureRemainingMaterialPaymentSettled = async (
           }
           const matsNet = money(r.materialsTotal);
           if (matsNet <= 0) return s;
-          if (money(r.serviceCharge) <= 0) {
+          if (money(r.serviceCharge) <= 0 && money(r.platformFee) <= 0) {
             return s + money(r.totalAmount);
           }
-          const matsGross = round2(matsNet * (1 + bd.vatRate));
-          return s + Math.min(matsGross, money(r.totalAmount));
+          return s + Math.min(charge.totalAmount, money(r.totalAmount));
         }, 0)
     );
 
-    // Legacy: requestPartialPayment used to store materials as serviceCharge with
-    // materialsTotal=0. If a paid PARTIAL total matches the materials gross, treat
-    // materials as already settled so Submit & Next does not re-bill them.
+    const materialGross = charge.totalAmount;
     const anyMaterialsAttributed = requests.some(
       (r) =>
         r.status !== TraderPaymentRequestStatus.CANCELLED &&
@@ -2756,8 +2763,7 @@ const ensureRemainingMaterialPaymentSettled = async (
     return {
       breakdown: bd,
       currency: curr,
-      // Cap only by real job remaining — never fall back to materialGross when
-      // netRemaining is 0 (that caused phantom re-charges after full payment).
+      charge,
       remainingBalance: Math.min(
         round2(Math.max(0, materialGross - creditedMaterials)),
         netRemaining
@@ -2765,7 +2771,7 @@ const ensureRemainingMaterialPaymentSettled = async (
     };
   })();
 
-  if (remainingBalance <= 0.001) return;
+  if (remainingBalance <= 0.001 || !charge) return;
 
   const existingUrls = new Set(
     job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
@@ -2775,6 +2781,14 @@ const ensureRemainingMaterialPaymentSettled = async (
     .map((m) => m.name)
     .filter(Boolean)
     .join(', ');
+
+  // Scale charge down if capped by job remaining balance.
+  const scale = charge.totalAmount > 0 ? Math.min(1, remainingBalance / charge.totalAmount) : 0;
+  const materialsNet = round2(charge.materialsNet * scale);
+  const traderVat = round2(charge.traderVat * scale);
+  const platformFee = round2(charge.platformFee * scale);
+  const platformFeeVat = round2(charge.platformFeeVat * scale);
+  const totalAmount = round2(materialsNet + traderVat + platformFee + platformFeeVat);
 
   const paymentRequest = await prisma.$transaction(async (tx) => {
     if (newPhotoUrls.length > 0) {
@@ -2788,9 +2802,6 @@ const ensureRemainingMaterialPaymentSettled = async (
       });
     }
 
-    const materialBase = round2(Math.min(materialsTotal, remainingBalance));
-    const materialVat = round2(Math.max(0, remainingBalance - materialBase));
-
     return createPaymentRequest(tx, {
       jobId: job.id,
       traderId: trader.id,
@@ -2802,14 +2813,14 @@ const ensureRemainingMaterialPaymentSettled = async (
         ? `Remaining payment for additional materials: ${materialNames}`
         : 'Remaining payment for additional materials added during the job.',
       serviceCharge: 0,
-      materialsTotal: materialBase,
+      materialsTotal: materialsNet,
       siteVisitFee: 0,
-      platformFee: 0,
-      platformFeeVat: 0,
+      platformFee,
+      platformFeeVat,
       twoThirdsRuleTriggered: false,
-      vatRate: materialBase > 0 && materialVat > 0 ? round2(materialVat / materialBase) : 0,
-      vatAmount: materialVat,
-      totalAmount: remainingBalance,
+      vatRate: materialsNet > 0 && traderVat > 0 ? round2(traderVat / materialsNet) : 0,
+      vatAmount: round2(traderVat + platformFeeVat),
+      totalAmount,
       currencyCode: currency.currencyCode,
     });
   });
@@ -2817,13 +2828,17 @@ const ensureRemainingMaterialPaymentSettled = async (
   await notifyPaymentRequested(trader.id, paymentRequest);
 
   throw new BadRequestError(
-    `Remaining material payment (${currency.currencySymbol} ${remainingBalance.toFixed(2)}) has been requested from the customer. You can proceed to the next step once the customer completes the payment.`,
+    `Remaining material payment (${currency.currencySymbol} ${totalAmount.toFixed(2)}) has been requested from the customer. You can proceed to the next step once the customer completes the payment.`,
     {
       code: 'MATERIAL_PAYMENT_PENDING',
       data: {
         paymentRequestId: paymentRequest.id,
         invoiceId: paymentRequest.invoiceId,
-        remainingBalance,
+        remainingBalance: totalAmount,
+        materialsNet,
+        traderVat,
+        platformFee,
+        platformFeeVat,
         totalJobAmount: breakdown.totalAmount,
         alreadyPaid,
       },
