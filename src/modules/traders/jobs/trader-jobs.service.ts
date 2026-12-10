@@ -1578,7 +1578,9 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     ...actions,
     /** Ready-to-show bottom button text (from primaryAction). */
     primaryActionLabel,
-    hasSubmittedQuote: quoteState.hasSubmittedQuote,
+    hasSubmittedQuote:
+      quoteState.hasSubmittedQuote ||
+      Boolean(siteVisit && siteVisit.status === TraderSiteVisitStatus.PENDING),
     canUpdateQuote: actions.canUpdateQuote,
     canRequestJob: actions.canRequestJob,
     /** Alias of canRequestJob — Figma "Accept Job" button. */
