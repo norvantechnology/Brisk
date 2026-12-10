@@ -2686,21 +2686,82 @@ const ensureRemainingMaterialPaymentSettled = async (
       jobCountry: job.address?.country ?? job.customer.country,
       traderCountry: trader.user.country ?? trader.country,
     });
+    const materialGross = round2(materialsTotal * (1 + bd.vatRate));
+    const netRemaining = round2(Math.max(0, bd.totalAmount - alreadyPaid));
+
+    // If job balance is already cleared, never create another materials request.
+    if (netRemaining <= 0.001) {
+      return { breakdown: bd, currency: curr, remainingBalance: 0 };
+    }
+
+    // Full materials net already on PAID requests ⇒ do not re-bill VAT/residue
+    // (Dipen bug: paid 100+tax=102.85, then Submit asked tax 2.85 again).
+    const paidMaterialsNet = round2(
+      requests
+        .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
+        .reduce((s, r) => s + money(r.materialsTotal), 0)
+    );
+    if (paidMaterialsNet + 0.001 >= materialsTotal) {
+      return { breakdown: bd, currency: curr, remainingBalance: 0 };
+    }
+
+    // Prefer explicit materials attribution on the payment request.
+    // Only credit the materials portion (not the full installment) so a mixed
+    // labor+materials PARTIAL does not hide later material additions.
     const paidMaterialAmount = round2(
+      requests
+        .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
+        .reduce((s, r) => {
+          if (r.title === 'Additional Materials Payment') {
+            return s + money(r.totalAmount);
+          }
+          const matsNet = money(r.materialsTotal);
+          if (matsNet <= 0) return s;
+          if (money(r.serviceCharge) <= 0) {
+            return s + money(r.totalAmount);
+          }
+          const matsGross = round2(matsNet * (1 + bd.vatRate));
+          return s + Math.min(matsGross, money(r.totalAmount));
+        }, 0)
+    );
+
+    // Legacy: requestPartialPayment used to store materials as serviceCharge with
+    // materialsTotal=0. If a paid PARTIAL total matches the materials gross, treat
+    // materials as already settled so Submit & Next does not re-bill them.
+    const anyMaterialsAttributed = requests.some(
+      (r) =>
+        r.status !== TraderPaymentRequestStatus.CANCELLED &&
+        (money(r.materialsTotal) > 0 || r.title === 'Additional Materials Payment')
+    );
+    const paidUnattributedPartials = round2(
       requests
         .filter(
           (r) =>
             r.status === TraderPaymentRequestStatus.PAID &&
-            (money(r.materialsTotal) > 0 || r.title === 'Additional Materials Payment')
+            r.type === TraderPaymentRequestType.PARTIAL &&
+            money(r.materialsTotal) <= 0 &&
+            r.title !== 'Additional Materials Payment'
         )
         .reduce((s, r) => s + money(r.totalAmount), 0)
     );
-    const materialGross = round2(materialsTotal * (1 + bd.vatRate));
-    const netRemaining = round2(Math.max(0, bd.totalAmount - alreadyPaid));
+    const legacyMaterialsCovered =
+      !anyMaterialsAttributed &&
+      paidUnattributedPartials + 0.01 >= materialGross &&
+      paidUnattributedPartials <= materialGross + 0.01;
+
+    const creditedMaterials = legacyMaterialsCovered
+      ? Math.max(paidMaterialAmount, materialGross)
+      : paidMaterialAmount;
+
     return {
       breakdown: bd,
       currency: curr,
-      remainingBalance: Math.min(round2(Math.max(0, materialGross - paidMaterialAmount)), netRemaining > 0 ? netRemaining : materialGross),
+      // Cap only by real job remaining — never fall back to materialGross when
+      // netRemaining is 0 (that caused phantom re-charges after full payment).
+      remainingBalance: Math.min(
+        round2(Math.max(0, materialGross - creditedMaterials)),
+        netRemaining
+      ),
     };
   })();
 
@@ -4348,17 +4409,34 @@ const syncOpenPartialPaymentRequest = async (traderId: string, jobId: string) =>
   const requests = await loadJobPaymentRequests(jobId, traderId);
   const alreadyPaid = getJobPaidAmount({ ...fresh, paymentRequests: requests });
   const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
+  const materialsNet = round2(fresh.materials.reduce((s, m) => s + money(m.price), 0));
+  const materialsAlreadyAttributed = round2(
+    requests
+      .filter((r) => r.id !== openPartial.id)
+      .reduce((s, r) => s + money(r.materialsTotal), 0)
+  );
+  const materialsOnOpen = round2(
+    Math.min(Math.max(0, materialsNet - materialsAlreadyAttributed), remainingBalance)
+  );
 
   if (remainingBalance > 0) {
     await prisma.$transaction(async (tx) => {
       await tx.traderPaymentRequest.update({
         where: { id: openPartial.id },
-        data: { totalAmount: remainingBalance },
+        data: {
+          totalAmount: remainingBalance,
+          materialsTotal: materialsOnOpen,
+          serviceCharge: round2(Math.max(0, remainingBalance - materialsOnOpen)),
+        },
       });
       if (openPartial.invoice?.id) {
         await tx.invoice.update({
           where: { id: openPartial.invoice.id },
-          data: { totalAmount: remainingBalance },
+          data: {
+            totalAmount: remainingBalance,
+            materialsTotal: materialsOnOpen,
+            serviceCharge: round2(Math.max(0, remainingBalance - materialsOnOpen)),
+          },
         });
       }
     });
@@ -4852,6 +4930,16 @@ export const requestPartialPayment = async (
     ...new Set([...(input.photoUrls ?? []), ...(input.photoUrl ? [input.photoUrl] : [])]),
   ].filter(Boolean);
 
+  // Attribute installment to outstanding materials first so Submit & Next does not
+  // re-request the same materials (ensureRemainingMaterialPaymentSettled keys off materialsTotal).
+  const materialsNet = round2(job.materials.reduce((s, m) => s + money(m.price), 0));
+  const materialsAlreadyAttributed = round2(
+    requests.reduce((s, r) => s + money(r.materialsTotal), 0)
+  );
+  const materialsOutstanding = round2(Math.max(0, materialsNet - materialsAlreadyAttributed));
+  const materialsOnThisRequest = round2(Math.min(materialsOutstanding, amount));
+  const serviceOnThisRequest = round2(Math.max(0, amount - materialsOnThisRequest));
+
   const paymentRequest = await prisma.$transaction(async (tx) => {
     if (photoUrls.length > 0) {
       await tx.jobPhoto.createMany({
@@ -4872,8 +4960,8 @@ export const requestPartialPayment = async (
       status: TraderPaymentRequestStatus.SENT,
       title,
       description,
-      serviceCharge: amount,
-      materialsTotal: 0,
+      serviceCharge: serviceOnThisRequest,
+      materialsTotal: materialsOnThisRequest,
       siteVisitFee: 0,
       platformFee: 0,
       platformFeeVat: 0,
