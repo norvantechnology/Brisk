@@ -423,8 +423,10 @@ const resolveDiscoverQuoteFlags = (params: {
   hasActiveVisit?: boolean;
 }): DiscoverQuoteState => {
   const isAssignedToThis = params.jobTraderId === params.traderId;
+  // PUBLISHED marketplace jobs, or unassigned QUOTED (legacy/slots-only mistake) stay quotable.
   const isAvailableForQuoting =
-    params.jobStatus === JobStatus.PUBLISHED &&
+    (params.jobStatus === JobStatus.PUBLISHED ||
+      (params.jobStatus === JobStatus.QUOTED && params.jobTraderId == null)) &&
     (params.jobTraderId == null || isAssignedToThis);
   const quote = params.quote ?? null;
   const hasSubmittedQuote = Boolean(quote);
@@ -582,26 +584,23 @@ const resolvePrimaryActions = (
     };
   }
 
-  // Proposed slots submitted — waiting for customer to confirm (still allow optional quote)
+  // Proposed slots submitted — waiting for customer confirm.
+  // Reuse quotation Update flags (hasSubmittedQuote + canUpdateQuote + requestedSlots).
+  // Keep canSubmitQuote when no real quote yet so Quote Amount / Submit stay available.
   if (siteVisit.status === 'PENDING') {
     return {
       canSelectDateTime: false,
       canRequestSiteVisit: false,
       canRequestReschedule: false,
-      canSubmitQuote: quote.canSubmitQuote,
-      canUpdateQuote: quote.canUpdateQuote,
+      canSubmitQuote: quote.hasSubmittedQuote ? quote.canSubmitQuote : true,
+      canUpdateQuote: true,
       canRequestJob: quote.canRequestJob,
-      primaryAction:
-        !quote.hasSubmittedQuote && quote.canSubmitQuote
-          ? ('SUBMIT_QUOTE' as const)
-          : quote.canUpdateQuote
-            ? ('UPDATE_QUOTE' as const)
-            : ('WAITING_FOR_CONFIRMATION' as const),
+      primaryAction: 'UPDATE_QUOTE' as const,
     };
   }
 
   // Past preferred date / RESCHEDULE_REQUIRED visit:
-  // - Trader already proposed new slots (slots.length > 0) → wait for Customer confirmation.
+  // - Trader already proposed new slots (slots.length > 0) → wait for Customer confirmation; Update CTA.
   // - Customer initiated reschedule / rejected (slots.length === 0 or needsReschedule) → Trader selects new slots.
   if (siteVisit.status === 'RESCHEDULE_REQUIRED' || needsReschedule) {
     const hasTraderProposedSlots =
@@ -612,10 +611,10 @@ const resolvePrimaryActions = (
         canSelectDateTime: false,
         canRequestSiteVisit: false,
         canRequestReschedule: false,
-        canSubmitQuote: false,
-        canUpdateQuote: quote.canUpdateQuote,
-        canRequestJob: false,
-        primaryAction: 'WAITING_FOR_CONFIRMATION' as const,
+        canSubmitQuote: quote.hasSubmittedQuote ? quote.canSubmitQuote : true,
+        canUpdateQuote: true,
+        canRequestJob: quote.canRequestJob,
+        primaryAction: 'UPDATE_QUOTE' as const,
       };
     }
     return {
@@ -1169,9 +1168,19 @@ export const listDiscoverJobs = async (
           jobId: { in: jobIds },
           status: { not: TraderSiteVisitStatus.CANCELLED },
         },
-        select: { jobId: true, status: true },
+        select: {
+          jobId: true,
+          status: true,
+          _count: { select: { slots: true } },
+        },
       })
-      : Promise.resolve([] as { jobId: string; status: TraderSiteVisitStatus }[]),
+      : Promise.resolve(
+        [] as Array<{
+          jobId: string;
+          status: TraderSiteVisitStatus;
+          _count: { slots: number };
+        }>
+      ),
     jobIds.length
       ? prisma.quote.findMany({
         where: { traderId: trader.id, jobId: { in: jobIds } },
@@ -1197,7 +1206,7 @@ export const listDiscoverJobs = async (
       ),
   ]);
   const bookmarkedIds = new Set(bookmarks.map((b) => b.jobId));
-  const visitByJob = new Map(visits.map((v) => [v.jobId, v.status]));
+  const visitByJob = new Map(visits.map((v) => [v.jobId, v]));
   const quoteByJob = new Map<string, (typeof quotes)[number]>();
   for (const q of quotes) {
     if (!quoteByJob.has(q.jobId)) quoteByJob.set(q.jobId, q);
@@ -1205,7 +1214,8 @@ export const listDiscoverJobs = async (
 
   const items = slice.map(({ job, currency }) => {
     const q = quoteByJob.get(job.id) ?? null;
-    const visitStatus = visitByJob.get(job.id) ?? null;
+    const visit = visitByJob.get(job.id) ?? null;
+    const visitStatus = visit?.status ?? null;
     const isSiteVisit = isSiteVisitJob(job);
     const quoteFlags = resolveDiscoverQuoteFlags({
       quote: q,
@@ -1215,8 +1225,12 @@ export const listDiscoverJobs = async (
       isSiteVisit,
       hasActiveVisit: Boolean(visitStatus && visitStatus !== TraderSiteVisitStatus.CANCELLED),
     });
-    // Site-visit slots proposed → waiting for customer confirm (same waiting flag mobile uses)
-    const waitingOnVisit = visitStatus === TraderSiteVisitStatus.PENDING;
+    // Proposed slots awaiting confirm → same Update flags as quotation (no new FE flags).
+    const hasUpdatableProposedSlots =
+      visitStatus === TraderSiteVisitStatus.PENDING ||
+      (visitStatus === TraderSiteVisitStatus.RESCHEDULE_REQUIRED &&
+        (visit?._count.slots ?? 0) > 0);
+    const waitingOnVisit = hasUpdatableProposedSlots;
     return toListItem(
       job,
       origin,
@@ -1224,6 +1238,13 @@ export const listDiscoverJobs = async (
       visitStatus,
       {
         ...quoteFlags,
+        hasSubmittedQuote: quoteFlags.hasSubmittedQuote || hasUpdatableProposedSlots,
+        canUpdateQuote: quoteFlags.canUpdateQuote || hasUpdatableProposedSlots,
+        canSubmitQuote: quoteFlags.hasSubmittedQuote
+          ? quoteFlags.canSubmitQuote
+          : hasUpdatableProposedSlots
+            ? true
+            : quoteFlags.canSubmitQuote,
         isWaitingForCustomerConfirmation:
           quoteFlags.isWaitingForCustomerConfirmation || waitingOnVisit,
         assignmentStatus:
@@ -1456,15 +1477,18 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
       : siteVisit.status === 'RESCHEDULE_REQUIRED'
         ? ((job.timeSlot as SiteVisitTimeSlot | null) ?? siteVisit.timeSlot)
         : siteVisit.timeSlot;
-  const requestedSlots =
-    siteVisit.status === 'PENDING'
-      ? (siteVisit.slots ?? []).map((s) => ({
+  /** Slots waiting on customer confirm — PENDING, or RESCHEDULE_REQUIRED after trader re-proposed. */
+  const hasUpdatableProposedSlots =
+    siteVisit.status === 'PENDING' ||
+    (siteVisit.status === 'RESCHEDULE_REQUIRED' && Boolean(siteVisit.hasRealSlots));
+  const requestedSlots = hasUpdatableProposedSlots
+    ? (siteVisit.slots ?? []).map((s) => ({
         date: s.date,
         timeSlot: s.timeSlot,
         startTime: s.startTime,
         endTime: s.endTime,
       }))
-      : [];
+    : [];
   const displaySlotDef = displayTimeSlot ? SITE_VISIT_SLOT_DEFS[displayTimeSlot] : null;
   /** When reschedule requested, overlay visit card date/time with customer's updated preference. */
   const siteVisitForDisplay =
@@ -1580,10 +1604,13 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     ...actions,
     /** Ready-to-show bottom button text (from primaryAction). */
     primaryActionLabel,
-    hasSubmittedQuote:
-      quoteState.hasSubmittedQuote ||
-      Boolean(siteVisit && siteVisit.status === TraderSiteVisitStatus.PENDING),
+    /**
+     * True when trader has a real quote OR proposed site-visit slots awaiting confirm.
+     * Mobile reuses this + canUpdateQuote + requestedSlots for the same Update CTA.
+     */
+    hasSubmittedQuote: quoteState.hasSubmittedQuote || hasUpdatableProposedSlots,
     canUpdateQuote: actions.canUpdateQuote,
+    canSubmitQuote: actions.canSubmitQuote,
     canRequestJob: actions.canRequestJob,
     /** Alias of canRequestJob — Figma "Accept Job" button. */
     canAcceptJob: actions.canRequestJob,

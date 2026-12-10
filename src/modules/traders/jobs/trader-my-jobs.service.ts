@@ -3308,13 +3308,14 @@ export const upsertQuote = async (
   }
 
   if (!hasAmount) {
-    // Case 2: Only Site Visit (no quotation amount submitted yet)
-    if (target.status === JobStatus.PUBLISHED) {
-      await prisma.job.update({
-        where: { id: jobId },
-        data: { status: JobStatus.QUOTED },
-      });
-    }
+    // Case 2: Only Site Visit slots (no quotation amount yet).
+    // Keep job PUBLISHED — QUOTED without a real Quote row breaks Discover canSubmitQuote.
+    const requestedSlots = (siteVisitPayload?.slots ?? []).map((s) => ({
+      date: s.date,
+      timeSlot: s.timeSlot,
+      startTime: s.startTime,
+      endTime: s.endTime,
+    }));
     return {
       id: siteVisitPayload?.requestId ?? jobId,
       quoteId: null,
@@ -3325,12 +3326,16 @@ export const upsertQuote = async (
       siteVisitFee: resolvedSiteVisitFee,
       amount: null,
       slots: siteVisitPayload?.slots ?? [],
+      requestedSlots,
       siteVisit: siteVisitPayload,
-      jobStatus: target.status === JobStatus.PUBLISHED ? JobStatus.QUOTED : target.status,
+      jobStatus: JobStatus.PUBLISHED,
       assignmentStatus: 'WAITING_FOR_CUSTOMER',
-      hasSubmittedQuote: false,
-      canUpdateQuote: false,
-      canSubmitQuote: false,
+      // Same Update CTA flags as quotation; canSubmitQuote keeps Quote Amount / Submit available.
+      hasSubmittedQuote: true,
+      canUpdateQuote: true,
+      canSubmitQuote: true,
+      primaryAction: 'UPDATE_QUOTE' as const,
+      primaryActionLabel: 'Update Quote',
       isWaitingForCustomerConfirmation: true,
     };
   }

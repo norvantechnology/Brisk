@@ -370,7 +370,9 @@ router.get(
  *     description: |
  *       Submit date + timeSlot (or slots[]) from bottom sheet.
  *       Creates/updates visit as **PENDING** (waiting for customer to confirm).
- *       Response: `siteVisit.status=PENDING`, `primaryAction=WAITING_FOR_CONFIRMATION`.
+ *       Same endpoint updates proposed slots while still PENDING (before customer confirms).
+ *       Response: `siteVisit.status=PENDING`, `hasSubmittedQuote=true`, `canUpdateQuote=true`,
+ *       `requestedSlots=[...]`, `primaryAction=UPDATE_QUOTE` (same Update CTA as quotation).
  *       After customer confirms → `CONFIRMED` + `primaryAction=BACK_TO_JOB` (Confirmed Job Details screen).
  *       Already `CONFIRMED` → 409 — use reschedule endpoint.
  *     parameters:
@@ -610,15 +612,20 @@ router.post(
  *       | primaryAction | Screen / CTA |
  *       |---|---|
  *       | REQUEST_SITE_VISIT | Select Date & Time + Request For Site Visit |
- *       | WAITING_FOR_CONFIRMATION | Slots sent — waiting customer (PENDING) |
+ *       | UPDATE_QUOTE | Quotation update OR site-visit slots update (see flags) |
  *       | REQUEST_RESCHEDULE | RESCHEDULE REQUESTED + Request For Reschedule |
  *       | BACK_TO_JOB | CONFIRMED visit — Back to Job |
- *       | SUBMIT_QUOTE / UPDATE_QUOTE | Normal quote flow |
+ *       | SUBMIT_QUOTE | First quotation submit |
  *       | REQUEST_JOB / WAITING_FOR_CUSTOMER | Accept / Request Job + waiting |
+ *
+ *       **Update CTA (quote or slots):** `hasSubmittedQuote` + `canUpdateQuote`.
+ *       When `requestedSlots.length > 0` → update site-visit slots via POST .../site-visit/request;
+ *       otherwise update quotation. No separate site-visit Update flag.
  *
  *       Key flags: `isSiteVisit`, `isSiteVisitDone`, `isReschedule`, `visitStatusBadge`,
  *       `visitSectionLabel`, `canSelectDateTime`, `canRequestSiteVisit`, `canRequestReschedule`,
- *       `canSubmitQuote`, `canAcceptJob` (= `canRequestJob`), `isWaitingForCustomerConfirmation`.
+ *       `canSubmitQuote`, `canUpdateQuote`, `hasSubmittedQuote`, `requestedSlots`,
+ *       `canAcceptJob` (= `canRequestJob`), `isWaitingForCustomerConfirmation`.
  *
  *       **Price card:** use `jobPriceQuotation` + `jobPriceQuotationCurrencySymball` +
  *       `jobPriceQuotationCurrencyCode` only. Labels (Site Visited / ESTIMATED BUDGET) are client-side.

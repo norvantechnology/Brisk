@@ -89,10 +89,12 @@
  *             ASSIGNED = customer confirmed (My Jobs ACTIVE; normally leaves Discover).
  *         hasSubmittedQuote:
  *           type: boolean
- *           description: true if this trader already quoted
+ *           description: |
+ *             true if this trader already quoted OR proposed site-visit slots awaiting confirm
  *         canUpdateQuote:
  *           type: boolean
- *           description: true → Update Quotation via POST quotes
+ *           description: |
+ *             true → show Update CTA (quotation and/or site-visit slots via same flag)
  *         canSubmitQuote:
  *           type: boolean
  *           description: true → Submit Quotation via POST quotes
@@ -262,6 +264,19 @@
  *               items: { type: string, format: uri }
  *               description: Customer photo URLs
  *             photoCount: { type: integer, description: Photo count }
+ *             requestedSlots:
+ *               type: array
+ *               description: |
+ *                 Proposed site-visit slots while waiting on customer (PENDING / re-proposed RESCHEDULE).
+ *                 When length > 0 with hasSubmittedQuote+canUpdateQuote, Update CTA edits slots
+ *                 via POST /traders/jobs/discover/{id}/site-visit/request.
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   date: { type: string, format: date, example: '2026-12-10' }
+ *                   timeSlot: { type: string, enum: [MORNING, AFTERNOON, EVENING, CUSTOM] }
+ *                   startTime: { type: string, example: '13:37' }
+ *                   endTime: { type: string, example: '16:37' }
  *             siteVisitFee: { type: number, nullable: true, description: Site visit fee EUR (separate from jobPriceQuotation) }
  *             siteVisitRequested: { type: boolean, description: Job marked as site-visit by customer }
  *             jobPriceQuotation:
@@ -301,11 +316,19 @@
  *             canRequestSiteVisit: { type: boolean, description: Allow POST site-visit/request }
  *             canRequestReschedule: { type: boolean, description: Allow POST site-visit/reschedule }
  *             canSubmitQuote: { type: boolean, description: Show Submit Quotation }
- *             canUpdateQuote: { type: boolean, description: Show Update Quotation }
+ *             canUpdateQuote:
+ *               type: boolean
+ *               description: |
+ *                 Show Update CTA. True after quotation submit OR after site-visit slots proposed
+ *                 (PENDING / trader re-proposed RESCHEDULE). Same flag for quote and slots — no separate FE flag.
  *             canRequestJob: { type: boolean, description: Show Request Job; POST .../request }
  *             canAcceptJob: { type: boolean, description: Alias of canRequestJob — Figma Accept Job }
  *             acceptJobAmount: { type: number, nullable: true, description: Amount for Accept Job button label }
- *             hasSubmittedQuote: { type: boolean, description: Trader already quoted }
+ *             hasSubmittedQuote:
+ *               type: boolean
+ *               description: |
+ *                 True when trader submitted a quotation OR proposed site-visit slots awaiting customer confirm.
+ *                 Pair with canUpdateQuote + requestedSlots for Update CTA (slots when requestedSlots length > 0).
  *             isJobRequested: { type: boolean, description: Request Job already done }
  *             isWaitingForCustomerConfirmation: { type: boolean, description: Waiting on customer }
  *             quoteId: { type: string, format: uuid, nullable: true, description: Latest quote id }
