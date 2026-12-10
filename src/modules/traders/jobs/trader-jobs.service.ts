@@ -1584,8 +1584,9 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     photos,
     photoCount: photos.length,
     /** Prefer showing fee card only when value > 0; still return 0 if DB has 0. */
-    siteVisitFee: list.siteVisitFee,
-    siteVisitRequested: Boolean(job.siteVisitRequested),
+    siteVisitFee: activeVisit ? list.siteVisitFee : null,
+    /** Trader-facing: only true while this trader has an active site-visit request. */
+    siteVisitRequested: Boolean(activeVisit),
     /**
      * Single price for Job Details top card (mobile owns labels).
      * Quotation when submitted; else estimated budget for normal jobs. Not siteVisitFee.
@@ -1619,12 +1620,15 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     quoteAmount: quoteState.quoteAmount,
     quoteNotes: quoteState.quoteNotes,
     quoteStatus: quoteState.quoteStatus,
-    siteVisit: {
-      ...siteVisitForDisplay,
-      requested: Boolean(job.siteVisitRequested),
-      isSiteVisit,
-      isSiteVisitDone,
-    },
+    siteVisit:
+      activeVisit || siteVisit.status === 'RESCHEDULE_REQUIRED'
+        ? {
+            ...siteVisitForDisplay,
+            requested: Boolean(activeVisit) || siteVisit.status === 'RESCHEDULE_REQUIRED',
+            isSiteVisit: true,
+            isSiteVisitDone,
+          }
+        : null,
     /** true only when this trader's site visit status is COMPLETED. */
     isSiteVisitDone,
     /** true when visit is CONFIRMED — trader can complete site visit (My Jobs CTA). */

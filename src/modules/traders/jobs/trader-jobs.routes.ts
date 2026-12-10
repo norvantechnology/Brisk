@@ -475,6 +475,12 @@ router.post(
  *       Job stays PUBLISHED on Discover (does not move to My Jobs).
  *       Response includes hasSubmittedQuote / canUpdateQuote flags.
  *       Alias: POST /traders/jobs/mine/{id}/quotes
+ *
+ *       When `isSiteVisitRequired: false` and this trader still has a **PENDING**
+ *       (or RESCHEDULE_REQUIRED) site-visit proposal, that visit is cancelled and
+ *       slots are cleared. **CONFIRMED** / **COMPLETED** visits are never removed.
+ *       Job Details then returns `isSiteVisit=false`, `siteVisitRequested=false`,
+ *       `requestedSlots=[]`, `siteVisit=null`.
  *     parameters:
  *       - in: path
  *         name: id

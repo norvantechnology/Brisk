@@ -3253,6 +3253,8 @@ export const upsertQuote = async (
   await assertTraderCategoryCertified(trader.id, target.categoryId);
 
   const isSiteVisitRequired = Boolean(body.isSiteVisitRequired);
+  /** Only explicit `false` cancels a pending visit — omitted field must not clear slots. */
+  const explicitlyDisabledSiteVisit = body.isSiteVisitRequired === false;
   const hasAmount = body.amount != null && Number(body.amount) > 0;
 
   if (!isSiteVisitRequired && !hasAmount) {
@@ -3274,6 +3276,52 @@ export const upsertQuote = async (
 
   let resolvedSiteVisitFee = target.siteVisitFee != null ? money(target.siteVisitFee) : 0;
   let siteVisitPayload: Awaited<ReturnType<typeof upsertSiteVisit>> | null = null;
+  let cancelledPendingSiteVisit = false;
+
+  // Trader unchecked Site Visit before customer confirm/pay → cancel PENDING proposal only.
+  // CONFIRMED / COMPLETED visits are never removed.
+  if (explicitlyDisabledSiteVisit) {
+    const existingVisit = await prisma.traderSiteVisitRequest.findFirst({
+      where: {
+        jobId,
+        traderId: trader.id,
+        status: { not: TraderSiteVisitStatus.CANCELLED },
+      },
+      select: { id: true, status: true },
+    });
+
+    if (
+      existingVisit &&
+      (existingVisit.status === TraderSiteVisitStatus.PENDING ||
+        existingVisit.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED)
+    ) {
+      await prisma.$transaction(async (tx) => {
+        await tx.traderSiteVisitSlot.deleteMany({ where: { requestId: existingVisit.id } });
+        await tx.traderSiteVisitRequest.update({
+          where: { id: existingVisit.id },
+          data: { status: TraderSiteVisitStatus.CANCELLED },
+        });
+      });
+      cancelledPendingSiteVisit = true;
+
+      const remainingActive = await prisma.traderSiteVisitRequest.count({
+        where: {
+          jobId,
+          status: { not: TraderSiteVisitStatus.CANCELLED },
+        },
+      });
+      if (remainingActive === 0) {
+        await prisma.job.update({
+          where: { id: jobId },
+          data: {
+            siteVisitRequested: false,
+            siteVisitFee: null,
+          },
+        });
+        resolvedSiteVisitFee = 0;
+      }
+    }
+  }
 
   if (isSiteVisitRequired) {
     const subFee = target.subcategory?.siteVisitFee != null ? Number(target.subcategory.siteVisitFee) : null;
@@ -3403,12 +3451,14 @@ export const upsertQuote = async (
     jobId,
     isSiteVisitRequired,
     isSiteVisit: isSiteVisitRequired,
+    siteVisitRequested: isSiteVisitRequired,
     siteVisitFee: isSiteVisitRequired ? resolvedSiteVisitFee : null,
     amount: money(quote.quotedAmount),
     currencyCode: quote.currencyCode,
     notes: quote.notes,
     slots: siteVisitPayload?.slots ?? [],
-    siteVisit: siteVisitPayload,
+    requestedSlots: cancelledPendingSiteVisit ? [] : siteVisitPayload?.slots ?? [],
+    siteVisit: cancelledPendingSiteVisit ? null : siteVisitPayload,
     status: quote.status,
     jobStatus: JobStatus.PUBLISHED,
     assignmentStatus: isWaitingForCustomerConfirmation
