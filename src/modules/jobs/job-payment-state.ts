@@ -176,59 +176,25 @@ export const buildJobPaymentBreakdown = (input: {
 
 /**
  * Extra materials mid-job charge (customer pays):
- * 1) materials net
- * 2) trader VAT on materials
- * 3) platform VAT (23% EUR / 20% GBP on the platform-fee base for those materials)
- *
- * Platform-fee base is stored on the request for invoice clarity; total charged is
- * materials + trader VAT + platform VAT (+ platform fee base so lines add up).
+ * materials net + trader VAT only.
+ * No platform fee / platform VAT on materials bills (those stay on the main job payment).
  */
 export const buildExtraMaterialsCharge = (input: {
   unpaidMaterialsNet: number;
   traderVatRate: number;
-  currencyCode?: string;
-  pricingRule?: {
-    type?: 'PERCENTAGE' | 'FIXED';
-    percentage?: number;
-    fixedEur?: number;
-    fixedGbp?: number;
-  } | null;
 }) => {
   const materialsNet = round2(Math.max(0, input.unpaidMaterialsNet));
   const traderVatRate = Math.max(0, input.traderVatRate);
   const traderVat = round2(materialsNet * traderVatRate);
-
-  const isGbp = input.currencyCode?.toUpperCase() === 'GBP';
-  const feeType =
-    input.pricingRule?.type ||
-    (getPlatformSetting('pricing.platform_fee.type') as string) ||
-    'PERCENTAGE';
-  const feePercentage =
-    input.pricingRule?.percentage ??
-    (Number(getPlatformSetting('pricing.platform_fee.percentage')) || JOB_PLATFORM_FEE_RATE * 100);
-  const platformFeeVatRate =
-    (isGbp
-      ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
-      : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23)) / 100;
-
-  // Platform fee base attributable to these materials (for platform VAT).
-  // FIXED platform fee stays on the main job bill — only % fees apply on materials.
-  const platformFee =
-    materialsNet <= 0 || feeType === 'FIXED'
-      ? 0
-      : round2(materialsNet * (feePercentage / 100));
-  const platformFeeVat = round2(platformFee * platformFeeVatRate);
-
-  // materials + trader VAT + platform fee + platform VAT
-  const totalAmount = round2(materialsNet + traderVat + platformFee + platformFeeVat);
+  const totalAmount = round2(materialsNet + traderVat);
 
   return {
     materialsNet,
     traderVat,
-    platformFee,
-    platformFeeVat,
+    platformFee: 0,
+    platformFeeVat: 0,
     vatRate: materialsNet > 0 && traderVat > 0 ? round2(traderVat / materialsNet) : 0,
-    vatAmount: round2(traderVat + platformFeeVat),
+    vatAmount: traderVat,
     totalAmount,
   };
 };

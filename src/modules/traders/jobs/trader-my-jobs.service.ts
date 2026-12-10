@@ -2705,16 +2705,10 @@ const ensureRemainingMaterialPaymentSettled = async (
       return { breakdown: bd, currency: curr, charge: null, remainingBalance: 0 };
     }
 
-    const pricingRule = await resolvePricingRuleForJob({
-      subcategoryId: job.subcategoryId,
-      categoryId: job.categoryId,
-    });
-    // materials + trader VAT + platform fee + platform VAT
+    // materials + trader VAT only (no platform fee / platform VAT)
     const charge = buildExtraMaterialsCharge({
       unpaidMaterialsNet,
       traderVatRate: bd.vatRate,
-      currencyCode: curr.currencyCode,
-      pricingRule,
     });
 
     // Prefer explicit materials attribution on paid requests (avoid double bill).
@@ -2727,7 +2721,7 @@ const ensureRemainingMaterialPaymentSettled = async (
           }
           const matsNet = money(r.materialsTotal);
           if (matsNet <= 0) return s;
-          if (money(r.serviceCharge) <= 0 && money(r.platformFee) <= 0) {
+          if (money(r.serviceCharge) <= 0) {
             return s + money(r.totalAmount);
           }
           return s + Math.min(charge.totalAmount, money(r.totalAmount));
@@ -2786,9 +2780,7 @@ const ensureRemainingMaterialPaymentSettled = async (
   const scale = charge.totalAmount > 0 ? Math.min(1, remainingBalance / charge.totalAmount) : 0;
   const materialsNet = round2(charge.materialsNet * scale);
   const traderVat = round2(charge.traderVat * scale);
-  const platformFee = round2(charge.platformFee * scale);
-  const platformFeeVat = round2(charge.platformFeeVat * scale);
-  const totalAmount = round2(materialsNet + traderVat + platformFee + platformFeeVat);
+  const totalAmount = round2(materialsNet + traderVat);
 
   const paymentRequest = await prisma.$transaction(async (tx) => {
     if (newPhotoUrls.length > 0) {
@@ -2815,11 +2807,11 @@ const ensureRemainingMaterialPaymentSettled = async (
       serviceCharge: 0,
       materialsTotal: materialsNet,
       siteVisitFee: 0,
-      platformFee,
-      platformFeeVat,
+      platformFee: 0,
+      platformFeeVat: 0,
       twoThirdsRuleTriggered: false,
       vatRate: materialsNet > 0 && traderVat > 0 ? round2(traderVat / materialsNet) : 0,
-      vatAmount: round2(traderVat + platformFeeVat),
+      vatAmount: traderVat,
       totalAmount,
       currencyCode: currency.currencyCode,
     });
@@ -2837,8 +2829,6 @@ const ensureRemainingMaterialPaymentSettled = async (
         remainingBalance: totalAmount,
         materialsNet,
         traderVat,
-        platformFee,
-        platformFeeVat,
         totalJobAmount: breakdown.totalAmount,
         alreadyPaid,
       },
