@@ -227,7 +227,7 @@ router.get('/discover', validate(discoverJobsQuerySchema), controller.listDiscov
  *                     areaName: Rathmines, Dublin
  *                     yourQuote: 220
  *                     scheduled:
- *                       visitDate: '2026-10-15 • MORNING • 08:00-12:00'
+ *                       visitDate: 'Oct 15, 08:00 AM - 12:00 PM'
  *                       scheduledDateKey: '2026-10-15'
  *                       timeSlot: MORNING
  *                       startTime: '08:00'
@@ -243,7 +243,7 @@ router.get('/discover', validate(discoverJobsQuerySchema), controller.listDiscov
  *                     canCompleteSiteVisit: true
  *                     isWaitingForCustomerConfirmation: false
  *                     scheduled:
- *                       visitDate: '2026-10-19 • MORNING • 08:00-12:00'
+ *                       visitDate: 'Oct 19, 08:00 AM - 12:00 PM'
  *                       scheduledDateKey: '2026-10-19'
  *                       timeSlot: MORNING
  *                       startTime: '08:00'

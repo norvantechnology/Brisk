@@ -63,3 +63,42 @@ export const formatScheduleDisplay = (
   const slot = timeSlot?.trim();
   return slot ? `${label} • ${slot}` : label;
 };
+
+/** "08:00" → "08:00 AM" */
+const formatClock12h = (hhmm: string): string => {
+  const [hStr, mStr = '00'] = hhmm.split(':');
+  let h = Number(hStr);
+  if (!Number.isFinite(h)) return hhmm;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, '0')}:${String(mStr).padStart(2, '0')} ${ampm}`;
+};
+
+/**
+ * App chip label — exact mobile format:
+ * "Dec 10, 06:20 PM - 09:20 PM"
+ */
+export const formatAppVisitDateLabel = (
+  dateKey: string,
+  startTime: string,
+  endTime: string
+): string => {
+  const key = dateKey.slice(0, 10);
+  const [, m, d] = key.split('-').map(Number);
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const mon = months[(m ?? 1) - 1] ?? '';
+  return `${mon} ${d}, ${formatClock12h(startTime)} - ${formatClock12h(endTime)}`;
+};

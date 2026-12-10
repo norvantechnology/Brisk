@@ -38,7 +38,11 @@ import {
   resolveTraderOrigin,
   type Origin,
 } from '../../../utils/trader-origin';
-import { toCalendarDateKey, formatScheduleDisplay } from '../../../utils/calendar-date';
+import {
+  toCalendarDateKey,
+  formatScheduleDisplay,
+  formatAppVisitDateLabel,
+} from '../../../utils/calendar-date';
 
 const EARTH_RADIUS_KM = 6371;
 const URGENT_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -2341,21 +2345,14 @@ export const listJobsQueue = async (
       const scheduledEndTime =
         rescheduleSlotDef?.endTime ?? visitPayload?.endTime ?? null;
       /**
-       * visitDate = customer-confirmed calendar day + time slot (not a UTC clock instant).
-       * Example: "2026-12-10 • ANYTIME • 08:00-21:00"
-       * Use scheduledDateKey when only YYYY-MM-DD is needed.
+       * visitDate = exact app chip label from customer-confirmed slot.
+       * Example: "Dec 10, 06:20 PM - 09:20 PM"
+       * Use scheduledDateKey / timeSlot / startTime / endTime for structured data.
        */
-      const visitDateComplete = visitDateKey
-        ? [
-            visitDateKey,
-            scheduledTimeSlot,
-            scheduledStartTime && scheduledEndTime
-              ? `${scheduledStartTime}-${scheduledEndTime}`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(' • ')
-        : null;
+      const visitDateComplete =
+        visitDateKey && scheduledStartTime && scheduledEndTime
+          ? formatAppVisitDateLabel(visitDateKey, scheduledStartTime, scheduledEndTime)
+          : visitDateKey;
       const scheduled =
         isSiteVisitQueue && visitDateKey
           ? {

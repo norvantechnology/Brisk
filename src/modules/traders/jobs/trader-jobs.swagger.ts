@@ -221,9 +221,9 @@
  *             visitDate:
  *               type: string
  *               description: |
- *                 Customer-confirmed calendar day + time slot (not a UTC clock instant).
- *                 Example: "2026-10-15 • MORNING • 08:00-12:00". Use scheduledDateKey for YYYY-MM-DD only.
- *               example: '2026-10-15 • MORNING • 08:00-12:00'
+ *                 Exact app chip label from customer-confirmed slot.
+ *                 Example: "Dec 10, 06:20 PM - 09:20 PM". Use scheduledDateKey for YYYY-MM-DD only.
+ *               example: 'Dec 10, 06:20 PM - 09:20 PM'
  *             scheduledDateKey: { type: string, example: '2026-10-15', description: YYYY-MM-DD only }
  *             timeSlot: { type: string, enum: [MORNING, AFTERNOON, EVENING, ANYTIME] }
  *             startTime: { type: string, example: '08:00' }
