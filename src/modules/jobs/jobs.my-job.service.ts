@@ -12,7 +12,7 @@ import {
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { toCalendarDateKey } from '../../utils/calendar-date';
+import { toCalendarDateKey, calendarDateFromKey } from '../../utils/calendar-date';
 import {
   getCurrencyMeta,
   asBriskCurrency,
@@ -1142,6 +1142,7 @@ export const rescheduleJob = async (
     throw new BadRequestError('Please provide a date or scheduledDate.');
   }
 
+  // Calendar day only (UTC noon) — same as site-visit confirm; avoids IST off-by-one.
   let dateStr: string;
   if (typeof rawDateStr === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDateStr.trim())) {
     dateStr = rawDateStr.trim().slice(0, 10);
@@ -1150,12 +1151,17 @@ export const rescheduleJob = async (
     if (isNaN(parsed.getTime())) {
       throw new BadRequestError('Invalid date format. Expected YYYY-MM-DD or ISO date string.');
     }
-    dateStr = parsed.toISOString().slice(0, 10);
+    dateStr = toCalendarDateKey(parsed);
   }
 
-  const scheduledDate = new Date(`${dateStr}T00:00:00.000Z`);
-  const todayUtc = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
-  if (scheduledDate < todayUtc) throw new BadRequestError('Please choose today or a future date.');
+  let scheduledDate: Date;
+  try {
+    scheduledDate = calendarDateFromKey(dateStr);
+  } catch {
+    throw new BadRequestError('Invalid date format. Expected YYYY-MM-DD or ISO date string.');
+  }
+  const todayKey = toCalendarDateKey(new Date());
+  if (dateStr < todayKey) throw new BadRequestError('Please choose today or a future date.');
 
   const rawSlot =
     input.timeSlot ||
