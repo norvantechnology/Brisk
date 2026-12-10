@@ -148,9 +148,11 @@ const parseVisitDateOnly = (dateStr: string): Date => {
 };
 
 const formatVisitDateKey = (d: Date): string => {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
+  // Shift by +5h30m so IST-midnight (18:30Z) and UTC-midnight (00:00Z) both map to the intended calendar date.
+  const shifted = new Date(d.getTime() + 19_800_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(shifted.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 };
 
