@@ -2340,10 +2340,12 @@ export const listJobsQueue = async (
       const visitDateKey = rescheduleVisitDate ?? visitPayload?.visitDate ?? null;
       const scheduledTimeSlot =
         rescheduleTimeSlot ?? visitPayload?.timeSlot ?? null;
+      // Prefer customer-confirmed / trader-proposed custom times over fixed slot-def windows.
+      // (Defs alone caused Queue to show EVENING 05:00-09:00 PM instead of selected 06:20-09:20 PM.)
       const scheduledStartTime =
-        rescheduleSlotDef?.startTime ?? visitPayload?.startTime ?? null;
+        visitPayload?.startTime ?? rescheduleSlotDef?.startTime ?? null;
       const scheduledEndTime =
-        rescheduleSlotDef?.endTime ?? visitPayload?.endTime ?? null;
+        visitPayload?.endTime ?? rescheduleSlotDef?.endTime ?? null;
       /**
        * visitDate = exact app chip label from customer-confirmed slot.
        * Example: "Dec 10, 06:20 PM - 09:20 PM"
