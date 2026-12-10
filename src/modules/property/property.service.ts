@@ -565,54 +565,6 @@ const serializeMeter = (meter: {
   };
 };
 
-const ensureSampleMeterReadings = async (
-  meter: { id: string; meterType: string },
-  userId: string
-) => {
-  const existingCount = await (prisma as any).meterReading.count({
-    where: { meterId: meter.id },
-  });
-  if (existingCount > 0) return;
-
-  const isElectricity = meter.meterType === 'electricity';
-  const sampleReadings = isElectricity
-    ? [
-        { val: 10028.054, date: '2026-11-20' },
-        { val: 9995.321, date: '2026-10-20' },
-        { val: 9963.87, date: '2026-09-20' },
-        { val: 9932.41, date: '2026-08-20' },
-        { val: 9901.002, date: '2026-07-20' },
-        { val: 9869.499, date: '2026-06-20' },
-        { val: 9838.72, date: '2026-05-20' },
-        { val: 9807.215, date: '2026-04-20' },
-        { val: 9775.983, date: '2026-03-20' },
-        { val: 9744.61, date: '2026-02-20' },
-        { val: 9713.228, date: '2026-01-20' },
-        { val: 9681.904, date: '2025-12-20' },
-      ]
-    : [
-        { val: 120088.0, date: '2026-11-20' },
-        { val: 119840.0, date: '2026-10-20' },
-        { val: 119610.0, date: '2026-09-20' },
-        { val: 119390.0, date: '2026-08-20' },
-        { val: 119150.0, date: '2026-07-20' },
-        { val: 118920.0, date: '2026-06-20' },
-        { val: 118700.0, date: '2026-05-20' },
-        { val: 118480.0, date: '2026-04-20' },
-      ];
-
-  await (prisma as any).meterReading.createMany({
-    data: sampleReadings.map((s) => ({
-      meterId: meter.id,
-      userId,
-      readingValue: s.val,
-      readingDate: new Date(s.date),
-      status: 'accepted',
-      readingType: 'standard',
-    })),
-  });
-};
-
 const meterRefForService = (
   serviceType: string,
   meters: Array<{ meterType: string; mprnGprn: string }>,
@@ -772,12 +724,6 @@ export const getPropertyDetail = async (userId: string, id: string) => {
     await syncMetersFromAddress(property.id, addressMprn, addressGprn);
     property = await getOwnedProperty(userId, id);
   }
-
-  // Ensure sample readings exist for meters if they currently have 0 readings
-  for (const m of property.meters) {
-    await ensureSampleMeterReadings(m, userId);
-  }
-  property = await getOwnedProperty(userId, id);
 
   const electricityMeter = property.meters.find((m) => m.meterType === 'electricity');
   const gasMeter = property.meters.find((m) => m.meterType === 'gas');
@@ -987,12 +933,6 @@ export const getMeterReadings = async (
     await syncMetersFromAddress(property.id, addressMprn, addressGprn);
     property = await getOwnedProperty(userId, propertyId);
   }
-
-  // Ensure sample readings exist for meters if they currently have 0 readings
-  for (const m of property.meters) {
-    await ensureSampleMeterReadings(m, userId);
-  }
-  property = await getOwnedProperty(userId, propertyId);
 
   const meter = query.meterId
     ? property.meters.find((item) => item.id === query.meterId)
