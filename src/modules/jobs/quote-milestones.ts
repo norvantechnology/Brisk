@@ -231,16 +231,6 @@ export const syncQuoteMilestones = async (
     (m) => !paid.some((p) => p.id === m.id)
   );
 
-  // Replace unpaid set; preserve paid rows as-is.
-  if (unpaidExisting.length > 0) {
-    await tx.quoteMilestone.deleteMany({
-      where: {
-        quoteId: args.quoteId,
-        id: { in: unpaidExisting.map((m) => m.id) },
-      },
-    });
-  }
-
   const paidSorted = [...paid].sort((a, b) => a.sortOrder - b.sortOrder);
   let sortOrder = 0;
   for (const p of paidSorted) {
@@ -250,40 +240,74 @@ export const syncQuoteMilestones = async (
     });
   }
 
-  const isInitial = paid.length === 0 && existing.length === 0;
-  const createRows = unpaidIncoming.map((m, i) => {
+  const existingUnpaidById = new Map(unpaidExisting.map((m) => [m.id, m]));
+  const keptUnpaidIds = new Set<string>();
+
+  for (let i = 0; i < unpaidIncoming.length; i++) {
+    const m = unpaidIncoming[i];
     const order = sortOrder + i;
-    // First submission: M1 PENDING, rest LOCKED. After any paid: new unpaid stay LOCKED
-    // until request-partial-payment unlocks the next one (except keep a single PENDING if one exists).
+    // No paid yet: M1 PENDING, rest LOCKED. After paid: new/updated unpaid stay LOCKED
+    // (or keep PENDING if that row was already PENDING).
     let status: QuoteMilestoneStatus = QuoteMilestoneStatus.LOCKED;
-    if (paid.length === 0 && order === 0) {
-      status = QuoteMilestoneStatus.PENDING;
-    } else if (!isInitial && paid.length === 0 && i === 0 && sortOrder === 0) {
+    if (paid.length === 0) {
+      status = i === 0 ? QuoteMilestoneStatus.PENDING : QuoteMilestoneStatus.LOCKED;
+    } else if (m.id && existingUnpaidById.get(m.id)?.status === QuoteMilestoneStatus.PENDING) {
       status = QuoteMilestoneStatus.PENDING;
     }
-    return {
-      quoteId: args.quoteId,
-      jobId: args.jobId,
-      title: m.title,
-      description: m.description ?? null,
-      amount: m.amount,
-      sortOrder: order,
-      status,
-      isPaid: false,
-    };
-  });
 
-  // Re-init statuses when no paid yet: always M1 PENDING, rest LOCKED.
-  if (paid.length === 0) {
-    for (let i = 0; i < createRows.length; i++) {
-      createRows[i].status =
-        i === 0 ? QuoteMilestoneStatus.PENDING : QuoteMilestoneStatus.LOCKED;
-      createRows[i].sortOrder = i;
+    if (m.id && existingUnpaidById.has(m.id)) {
+      keptUnpaidIds.add(m.id);
+      await tx.quoteMilestone.update({
+        where: { id: m.id },
+        data: {
+          title: m.title,
+          description: m.description ?? null,
+          amount: m.amount,
+          sortOrder: order,
+          status,
+          isPaid: false,
+        },
+      });
+    } else {
+      const created = await tx.quoteMilestone.create({
+        data: {
+          quoteId: args.quoteId,
+          jobId: args.jobId,
+          title: m.title,
+          description: m.description ?? null,
+          amount: m.amount,
+          sortOrder: order,
+          status,
+          isPaid: false,
+        },
+      });
+      keptUnpaidIds.add(created.id);
     }
   }
 
-  if (createRows.length > 0) {
-    await tx.quoteMilestone.createMany({ data: createRows });
+  // Drop unpaid rows removed from the plan (never delete paid).
+  const toDelete = unpaidExisting.filter((m) => !keptUnpaidIds.has(m.id)).map((m) => m.id);
+  if (toDelete.length > 0) {
+    await tx.quoteMilestone.deleteMany({
+      where: { quoteId: args.quoteId, id: { in: toDelete } },
+    });
+  }
+
+  // Re-assert M1 PENDING / rest LOCKED when nothing paid yet.
+  if (paid.length === 0) {
+    const rows = await tx.quoteMilestone.findMany({
+      where: { quoteId: args.quoteId },
+      orderBy: { sortOrder: 'asc' },
+    });
+    for (let i = 0; i < rows.length; i++) {
+      await tx.quoteMilestone.update({
+        where: { id: rows[i].id },
+        data: {
+          sortOrder: i,
+          status: i === 0 ? QuoteMilestoneStatus.PENDING : QuoteMilestoneStatus.LOCKED,
+        },
+      });
+    }
   }
 
   return tx.quoteMilestone.findMany({
@@ -361,10 +385,11 @@ export const loadQuoteMilestones = (quoteId: string) =>
   });
 
 export const allMilestonesPaid = async (tx: Tx, quoteId: string) => {
+  // Count only unpaid rows — do not OR with status (that double-counted inconsistencies).
   const open = await tx.quoteMilestone.count({
     where: {
       quoteId,
-      OR: [{ isPaid: false }, { status: { not: QuoteMilestoneStatus.COMPLETED } }],
+      isPaid: false,
     },
   });
   return open === 0;

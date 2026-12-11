@@ -1070,8 +1070,13 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
     if (quote.job?.customerId !== userId) {
       throw new ForbiddenError('You do not have access to this quote.');
     }
-    targetInvoiceId = quote.job?.booking?.invoice?.id;
-    if (!targetInvoiceId && quote.job) {
+    const existingInvoice = quote.job?.booking?.invoice ?? null;
+    targetInvoiceId =
+      existingInvoice && existingInvoice.status === InvoiceStatus.PAID
+        ? existingInvoice.id
+        : existingInvoice?.id ?? null;
+
+    if (quote.job) {
       const pricingRule = await resolvePricingRuleForJob({
         subcategoryId: (quote.job as any)?.subcategory?.id ?? (quote.job as any)?.subcategoryId,
         categoryId: (quote.job as any)?.category?.id ?? (quote.job as any)?.categoryId,
@@ -1096,41 +1101,75 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
         purpose: 'SERVICE',
         pricingRule,
       });
-      let bookingId = quote.job.booking?.id;
-      if (!bookingId) {
-        const b = await prisma.booking.create({
-          data: {
-            bookingRef: generateBookingRef(),
-            jobId: quote.job.id,
-            traderId: quote.traderId,
-            customerId: userId,
-            scheduledDate: quote.job.scheduledDate ?? new Date(),
-            status: BookingStatus.SCHEDULED,
-          },
-        });
-        bookingId = b.id;
+
+      // Milestone Accept & Pay: rebuild unpaid booking invoice if service amount is wrong
+      // (e.g. old invoice used full quote instead of M1).
+      const existingUnpaid =
+        existingInvoice && existingInvoice.status !== InvoiceStatus.PAID ? existingInvoice : null;
+      const needsMilestoneInvoiceFix =
+        Boolean(isMilestone && existingUnpaid) &&
+        Math.abs(money(existingUnpaid!.serviceCharge) - serviceCharge) > 0.009;
+
+      if ((!targetInvoiceId || needsMilestoneInvoiceFix) && existingInvoice?.status !== InvoiceStatus.PAID) {
+        let bookingId = quote.job.booking?.id;
+        if (!bookingId) {
+          const b = await prisma.booking.create({
+            data: {
+              bookingRef: generateBookingRef(),
+              jobId: quote.job.id,
+              traderId: quote.traderId,
+              customerId: userId,
+              scheduledDate: quote.job.scheduledDate ?? new Date(),
+              status: BookingStatus.SCHEDULED,
+            },
+          });
+          bookingId = b.id;
+        }
+        if (needsMilestoneInvoiceFix && existingUnpaid) {
+          const updated = await prisma.invoice.update({
+            where: { id: existingUnpaid.id },
+            data: {
+              serviceCharge: breakdown.serviceCharge,
+              traderOfferDiscount: breakdown.traderOfferDiscount,
+              promoDiscount: breakdown.promoDiscount,
+              platformFee: breakdown.platformFee,
+              platformFeeVat: breakdown.platformFeeVat,
+              materialsTotal: breakdown.materialsTotal,
+              siteVisitFee: breakdown.siteVisitFee,
+              traderVatRate: breakdown.traderVatRate,
+              traderVatAmount: breakdown.traderVatAmount,
+              twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+              tax: breakdown.tax,
+              totalAmount: breakdown.totalAmount,
+              currencyCode: breakdown.currencyCode,
+              status: InvoiceStatus.UNPAID,
+            },
+          });
+          targetInvoiceId = updated.id;
+        } else if (!targetInvoiceId) {
+          const inv = await prisma.invoice.create({
+            data: {
+              invoiceNumber: generateInvoiceNumber(),
+              bookingId,
+              serviceCharge: breakdown.serviceCharge,
+              traderOfferDiscount: breakdown.traderOfferDiscount,
+              promoDiscount: breakdown.promoDiscount,
+              platformFee: breakdown.platformFee,
+              platformFeeVat: breakdown.platformFeeVat,
+              materialsTotal: breakdown.materialsTotal,
+              siteVisitFee: breakdown.siteVisitFee,
+              traderVatRate: breakdown.traderVatRate,
+              traderVatAmount: breakdown.traderVatAmount,
+              twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+              tax: breakdown.tax,
+              totalAmount: breakdown.totalAmount,
+              currencyCode: breakdown.currencyCode,
+              status: InvoiceStatus.UNPAID,
+            },
+          });
+          targetInvoiceId = inv.id;
+        }
       }
-      const inv = await prisma.invoice.create({
-        data: {
-          invoiceNumber: generateInvoiceNumber(),
-          bookingId,
-          serviceCharge: breakdown.serviceCharge,
-          traderOfferDiscount: breakdown.traderOfferDiscount,
-          promoDiscount: breakdown.promoDiscount,
-          platformFee: breakdown.platformFee,
-          platformFeeVat: breakdown.platformFeeVat,
-          materialsTotal: breakdown.materialsTotal,
-          siteVisitFee: breakdown.siteVisitFee,
-          traderVatRate: breakdown.traderVatRate,
-          traderVatAmount: breakdown.traderVatAmount,
-          twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
-          tax: breakdown.tax,
-          totalAmount: breakdown.totalAmount,
-          currencyCode: breakdown.currencyCode,
-          status: InvoiceStatus.UNPAID,
-        },
-      });
-      targetInvoiceId = inv.id;
     }
   }
   if (!targetInvoiceId) throw new NotFoundError('Invoice not found.');

@@ -1,5 +1,6 @@
 import { runPaymentBreakdownTests } from './unit/payment-breakdown.test';
 import { runPaymentDetailsTests } from './unit/payment-details.test';
+import { runQuoteMilestoneTests } from './unit/quote-milestones.test';
 
 async function main() {
   const startTime = Date.now();
@@ -24,6 +25,14 @@ async function main() {
     passed += 5;
   } catch (err: any) {
     console.error('❌ Payment Details Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const milestoneCount = runQuoteMilestoneTests();
+    passed += milestoneCount;
+  } catch (err: any) {
+    console.error('❌ Quote Milestone Test Failed:', err.message);
     failed += 1;
   }
 
