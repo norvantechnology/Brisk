@@ -1074,7 +1074,7 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
     targetInvoiceId =
       existingInvoice && existingInvoice.status === InvoiceStatus.PAID
         ? existingInvoice.id
-        : existingInvoice?.id ?? null;
+        : existingInvoice?.id ?? undefined;
 
     if (quote.job) {
       const pricingRule = await resolvePricingRuleForJob({
