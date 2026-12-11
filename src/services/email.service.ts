@@ -159,7 +159,24 @@ export const smtpConfigFromSettings = (row: EmailSettings): SmtpConfig => ({
 export const resolveSmtpConfig = async (): Promise<SmtpConfig | null> => {
   try {
     const row = await prisma.emailSettings.findFirst({ orderBy: { updatedAt: 'desc' } });
-    if (row) return smtpConfigFromSettings(row);
+    if (row) {
+      try {
+        const config = smtpConfigFromSettings(row);
+        // Empty / undecryptable password → treat as unusable and fall back to env SMTP.
+        if (!config.pass) {
+          logger.warn('[EMAIL] Saved SMTP password missing/empty - falling back to env');
+          return getEnvSmtpConfig() ?? config;
+        }
+        return config;
+      } catch (decryptErr) {
+        logger.error(
+          '[EMAIL] Saved SMTP password cannot be decrypted (encryption key may have changed) - falling back to env',
+          {
+            error: decryptErr instanceof Error ? decryptErr.message : String(decryptErr),
+          }
+        );
+      }
+    }
   } catch (err) {
     logger.error('[EMAIL] Saved SMTP settings unavailable - falling back to env', {
       error: err instanceof Error ? err.message : String(err),
@@ -544,7 +561,8 @@ export const sendMail = async (input: SendMailInput): Promise<void> => {
   const ccList = rawCc.filter((e) => e.toLowerCase() !== toAddress.toLowerCase());
 
   if (!config) {
-    logger.info('[EMAIL] SMTP not configured - logging outbound mail', {
+    // Warn so missing SMTP on live is visible in PM2 logs (onboarding / OTP emails).
+    logger.warn('[EMAIL] SMTP not configured - mail NOT sent (logged only)', {
       to: toAddress,
       cc: ccList,
       from: getFromEmail(),

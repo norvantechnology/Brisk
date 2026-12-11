@@ -56,19 +56,73 @@ jobs:
             [ -z "$DB_USER" ] && DB_USER="brisk_user"
             [ -z "$DB_NAME" ] && DB_NAME="brisk_db"
 
-            if [ ! -s "$APP_DIR/.env" ] || ! grep -q "DATABASE_URL=" "$APP_DIR/.env" || grep -q "postgres:postgres" "$APP_DIR/.env" || grep -q "catbox.moe" "$APP_DIR/.env" || [ -n "$DB_PASS" ]; then
-              echo "=== Recreating valid .env from VPS postgres config ==="
-              printf "%s\n" \
-                "NODE_ENV=production" \
-                "PORT=3000" \
-                "DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/${DB_NAME}" \
-                "DIRECT_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/${DB_NAME}" \
-                "JWT_SECRET=super_secret_jwt_key_brisk_production_2026" \
-                "CONTACT_FROM_EMAIL=noreply@brisk.ie" \
-                "MAIL_FROM=noreply@brisk.ie" \
-                "CONTACT_ADMIN_EMAIL=admin@brisk.ie" > "$APP_DIR/.env"
+            # Keep SMTP / encryption / public URLs across deploys.
+            # Old logic rewrote .env whenever DB_PASS was set, wiping SMTP_* and breaking trader onboarding emails.
+            env_get() {
+              # usage: env_get KEY default
+              local key="$1"
+              local def="${2:-}"
+              if [ -s "$APP_DIR/.env" ]; then
+                local val
+                val=$(grep -E "^${key}=" "$APP_DIR/.env" | head -1 | cut -d= -f2- | tr -d '\r')
+                if [ -n "$val" ]; then
+                  printf '%s' "$val"
+                  return
+                fi
+              fi
+              printf '%s' "$def"
+            }
+
+            NEED_ENV_REBUILD=0
+            if [ ! -s "$APP_DIR/.env" ]; then NEED_ENV_REBUILD=1; fi
+            if [ -s "$APP_DIR/.env" ] && ! grep -q "DATABASE_URL=" "$APP_DIR/.env"; then NEED_ENV_REBUILD=1; fi
+            if [ -s "$APP_DIR/.env" ] && grep -q "postgres:postgres" "$APP_DIR/.env"; then NEED_ENV_REBUILD=1; fi
+            if [ -s "$APP_DIR/.env" ] && grep -q "catbox.moe" "$APP_DIR/.env"; then NEED_ENV_REBUILD=1; fi
+
+            JWT_SECRET_VAL=$(env_get JWT_SECRET "super_secret_jwt_key_brisk_production_2026")
+            SETTINGS_KEY_VAL=$(env_get SETTINGS_ENCRYPTION_KEY "")
+            CONTACT_FROM_VAL=$(env_get CONTACT_FROM_EMAIL "noreply@brisk.ie")
+            MAIL_FROM_VAL=$(env_get MAIL_FROM "noreply@brisk.ie")
+            CONTACT_ADMIN_VAL=$(env_get CONTACT_ADMIN_EMAIL "admin@brisk.ie")
+            ADMIN_CC_VAL=$(env_get ADMIN_EMAIL_CC "")
+            SMTP_HOST_VAL=$(env_get SMTP_HOST "")
+            SMTP_PORT_VAL=$(env_get SMTP_PORT "")
+            SMTP_USER_VAL=$(env_get SMTP_USER "")
+            SMTP_PASS_VAL=$(env_get SMTP_PASS "")
+            SMTP_SECURE_VAL=$(env_get SMTP_SECURE "")
+            PUBLIC_API_URL_VAL=$(env_get PUBLIC_API_URL "")
+            TRADER_WEB_URL_VAL=$(env_get TRADER_WEB_URL "")
+            ADMIN_WEB_URL_VAL=$(env_get ADMIN_WEB_URL "")
+
+            if [ "$NEED_ENV_REBUILD" = "1" ] || [ -n "$DB_PASS" ]; then
+              echo "=== Updating .env (preserve SMTP / encryption keys) ==="
+              {
+                printf "%s\n" \
+                  "NODE_ENV=production" \
+                  "PORT=3000" \
+                  "DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/${DB_NAME}" \
+                  "DIRECT_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/${DB_NAME}" \
+                  "JWT_SECRET=${JWT_SECRET_VAL}" \
+                  "CONTACT_FROM_EMAIL=${CONTACT_FROM_VAL}" \
+                  "MAIL_FROM=${MAIL_FROM_VAL}" \
+                  "CONTACT_ADMIN_EMAIL=${CONTACT_ADMIN_VAL}"
+                [ -n "$SETTINGS_KEY_VAL" ] && printf "SETTINGS_ENCRYPTION_KEY=%s\n" "$SETTINGS_KEY_VAL"
+                [ -n "$ADMIN_CC_VAL" ] && printf "ADMIN_EMAIL_CC=%s\n" "$ADMIN_CC_VAL"
+                [ -n "$SMTP_HOST_VAL" ] && printf "SMTP_HOST=%s\n" "$SMTP_HOST_VAL"
+                [ -n "$SMTP_PORT_VAL" ] && printf "SMTP_PORT=%s\n" "$SMTP_PORT_VAL"
+                [ -n "$SMTP_USER_VAL" ] && printf "SMTP_USER=%s\n" "$SMTP_USER_VAL"
+                [ -n "$SMTP_PASS_VAL" ] && printf "SMTP_PASS=%s\n" "$SMTP_PASS_VAL"
+                [ -n "$SMTP_SECURE_VAL" ] && printf "SMTP_SECURE=%s\n" "$SMTP_SECURE_VAL"
+                [ -n "$PUBLIC_API_URL_VAL" ] && printf "PUBLIC_API_URL=%s\n" "$PUBLIC_API_URL_VAL"
+                [ -n "$TRADER_WEB_URL_VAL" ] && printf "TRADER_WEB_URL=%s\n" "$TRADER_WEB_URL_VAL"
+                [ -n "$ADMIN_WEB_URL_VAL" ] && printf "ADMIN_WEB_URL=%s\n" "$ADMIN_WEB_URL_VAL"
+              } > "$APP_DIR/.env"
               chmod 600 "$APP_DIR/.env"
-              echo ".env successfully restored on VPS."
+              if [ -n "$SMTP_HOST_VAL" ]; then
+                echo ".env updated (SMTP_HOST preserved)."
+              else
+                echo ".env updated (no SMTP_HOST in previous .env — use Admin Email Settings or set SMTP_* on VPS)."
+              fi
             fi
 
             echo "=== Installing dependencies ==="

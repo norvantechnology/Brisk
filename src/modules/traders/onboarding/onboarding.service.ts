@@ -17,6 +17,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from '../../../utils/errors';
+import { logger } from '../../../utils/logger';
 import {
   ONBOARDING_STEPS,
 } from './onboarding.constants';
@@ -1273,8 +1274,8 @@ export const submitOnboarding = async (userId: string) => {
     }),
   ]);
 
-  void import('../../../services/trader-onboarding-notify.service').then(
-    ({ notifyAdminTraderPendingApproval }) =>
+  void import('../../../services/trader-onboarding-notify.service')
+    .then(({ notifyAdminTraderPendingApproval }) =>
       notifyAdminTraderPendingApproval({
         traderId: trader.id,
         traderUserId: userId,
@@ -1282,7 +1283,13 @@ export const submitOnboarding = async (userId: string) => {
         email: user.email,
         mobileNumber: user.mobileNumber,
       })
-  );
+    )
+    .catch((err) => {
+      // Do not fail submit if notify/email fails — log for ops.
+      logger.warn('[ONBOARDING] Pending-approval notify failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    });
 
   return getOnboardingStatus(userId);
 };
