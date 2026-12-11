@@ -49,15 +49,21 @@ export const toMilestoneApiRow = (m: {
 });
 
 /** API payload when paymentType is FULL (or legacy quote). */
-export const emptyMilestonePaymentFields = () => ({
-  paymentType: QuotePaymentType.FULL as const,
-  milestones: [] as MilestoneApiRow[],
+export const emptyMilestonePaymentFields = (): {
+  paymentType: 'FULL';
+  milestones: MilestoneApiRow[];
+} => ({
+  paymentType: 'FULL',
+  milestones: [],
 });
 
 export const buildMilestonePaymentFields = (
   paymentType: QuotePaymentType | string | null | undefined,
   milestones: Parameters<typeof toMilestoneApiRow>[0][] | null | undefined
-) => {
+): {
+  paymentType: 'FULL' | 'MILESTONE';
+  milestones: MilestoneApiRow[];
+} => {
   if (!isMilestonePaymentType(paymentType)) {
     return emptyMilestonePaymentFields();
   }
@@ -69,7 +75,7 @@ export const buildMilestonePaymentFields = (
     })
     .map(toMilestoneApiRow);
   return {
-    paymentType: QuotePaymentType.MILESTONE as const,
+    paymentType: 'MILESTONE',
     milestones: rows,
   };
 };
