@@ -8,12 +8,14 @@ import {
   OfferClaimStatus,
   PaymentStatus,
   Prisma,
+  QuotePaymentType,
   QuoteStatus,
   RefundStatus,
   TraderPaymentRequestStatus,
   TraderPaymentRequestType,
   TraderSiteVisitStatus,
 } from '@prisma/client';
+import { markFirstPendingMilestonePaidForQuote } from '../jobs/quote-milestones';
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { env } from '../../config/env';
@@ -1046,10 +1048,19 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
     const quote = await prisma.quote.findUnique({
       where: { id: input.quoteId },
       include: {
+        milestones: { orderBy: { sortOrder: 'asc' } },
         job: {
           include: {
             booking: {
               include: { invoice: true },
+            },
+            paymentRequests: {
+              where: {
+                type: TraderPaymentRequestType.SITE_VISIT_FEE,
+                status: TraderPaymentRequestStatus.PAID,
+              },
+              select: { id: true },
+              take: 1,
             },
           },
         },
@@ -1065,8 +1076,21 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
         subcategoryId: (quote.job as any)?.subcategory?.id ?? (quote.job as any)?.subcategoryId,
         categoryId: (quote.job as any)?.category?.id ?? (quote.job as any)?.categoryId,
       });
+      const isMilestone = String(quote.paymentType) === 'MILESTONE';
+      const firstMilestone = isMilestone
+        ? quote.milestones.find((m) => !m.isPaid) ?? quote.milestones[0]
+        : null;
+      const serviceCharge = firstMilestone
+        ? money(firstMilestone.amount)
+        : money(quote.quotedAmount);
+      const siteVisitAlreadyPaid = (quote.job.paymentRequests?.length ?? 0) > 0;
+      const uncollectedSiteVisitFee =
+        Boolean(quote.job.siteVisitRequested) && !siteVisitAlreadyPaid
+          ? money(quote.job.siteVisitFee ?? 0)
+          : 0;
       const breakdown = computeInvoiceBreakdown({
-        serviceCharge: money(quote.quotedAmount),
+        serviceCharge,
+        siteVisitFee: uncollectedSiteVisitFee,
         traderOfferDiscount: 0,
         currencyCode: quote.currencyCode || 'EUR',
         purpose: 'SERVICE',
@@ -1397,7 +1421,7 @@ export const finalizeInvoicePayment = async (
             siteVisitRequested: true,
             quotes: {
               where: { status: QuoteStatus.ACCEPTED },
-              select: { id: true },
+              select: { id: true, paymentType: true },
               take: 1,
             },
           },
@@ -1406,6 +1430,17 @@ export const finalizeInvoicePayment = async (
     });
     const job = booking?.job;
     if (job) {
+      const milestoneQuote =
+        job.quotes?.find((q) => q.paymentType === QuotePaymentType.MILESTONE) ??
+        (await tx.quote.findFirst({
+          where: { jobId: job.id, paymentType: QuotePaymentType.MILESTONE },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true },
+        }));
+      if (milestoneQuote) {
+        await markFirstPendingMilestonePaidForQuote(tx, milestoneQuote.id, { paidAt });
+      }
+
       const isOnlySiteVisitFeePayment =
         Boolean(job.siteVisitRequested) &&
         (job.quotes?.length ?? 0) === 0 &&

@@ -1,0 +1,395 @@
+import {
+  Prisma,
+  QuoteMilestoneStatus,
+  QuotePaymentType,
+} from '@prisma/client';
+import { prisma } from '../../config/database';
+import { BadRequestError, ConflictError } from '../../utils/errors';
+import { money, round2 } from './jobs.service';
+
+export const MILESTONE_MIN = 2;
+export const MILESTONE_MAX = 10;
+
+export type MilestoneInput = {
+  id?: string;
+  title: string;
+  description?: string | null;
+  amount: number;
+};
+
+export type MilestoneApiRow = {
+  id: string;
+  title: string;
+  description: string | null;
+  amount: number;
+  status: 'PENDING' | 'LOCKED' | 'COMPLETED';
+  isPaid: boolean;
+};
+
+const roundMoney = (n: number) => round2(n);
+
+export const isMilestonePaymentType = (
+  value: string | QuotePaymentType | null | undefined
+): boolean => String(value ?? QuotePaymentType.FULL).toUpperCase() === QuotePaymentType.MILESTONE;
+
+export const toMilestoneApiRow = (m: {
+  id: string;
+  title: string;
+  description: string | null;
+  amount: Prisma.Decimal | number;
+  status: QuoteMilestoneStatus;
+  isPaid: boolean;
+}): MilestoneApiRow => ({
+  id: m.id,
+  title: m.title,
+  description: m.description,
+  amount: money(m.amount),
+  status: m.status,
+  isPaid: m.isPaid || m.status === QuoteMilestoneStatus.COMPLETED,
+});
+
+/** API payload when paymentType is FULL (or legacy quote). */
+export const emptyMilestonePaymentFields = () => ({
+  paymentType: QuotePaymentType.FULL as const,
+  milestones: [] as MilestoneApiRow[],
+});
+
+export const buildMilestonePaymentFields = (
+  paymentType: QuotePaymentType | string | null | undefined,
+  milestones: Parameters<typeof toMilestoneApiRow>[0][] | null | undefined
+) => {
+  if (!isMilestonePaymentType(paymentType)) {
+    return emptyMilestonePaymentFields();
+  }
+  const rows = [...(milestones ?? [])]
+    .sort((a, b) => {
+      const ao = (a as { sortOrder?: number }).sortOrder ?? 0;
+      const bo = (b as { sortOrder?: number }).sortOrder ?? 0;
+      return ao - bo;
+    })
+    .map(toMilestoneApiRow);
+  return {
+    paymentType: QuotePaymentType.MILESTONE as const,
+    milestones: rows,
+  };
+};
+
+export const customerMilestoneSummary = (
+  paymentType: QuotePaymentType | string | null | undefined,
+  milestones: Array<{
+    amount: Prisma.Decimal | number;
+    status: QuoteMilestoneStatus;
+    isPaid: boolean;
+  }> | null | undefined
+) => {
+  if (!isMilestonePaymentType(paymentType)) {
+    return {
+      amountPaid: 0,
+      dueNowAmount: 0,
+      fundedPercentage: 0,
+    };
+  }
+  const rows = milestones ?? [];
+  const total = roundMoney(rows.reduce((s, m) => s + money(m.amount), 0));
+  const amountPaid = roundMoney(
+    rows
+      .filter((m) => m.isPaid || m.status === QuoteMilestoneStatus.COMPLETED)
+      .reduce((s, m) => s + money(m.amount), 0)
+  );
+  const due = rows.find(
+    (m) =>
+      !m.isPaid &&
+      m.status !== QuoteMilestoneStatus.COMPLETED &&
+      m.status === QuoteMilestoneStatus.PENDING
+  );
+  const dueNowAmount = due ? money(due.amount) : 0;
+  const fundedPercentage =
+    total > 0 ? Math.min(100, Math.round((amountPaid / total) * 100)) : 0;
+  return { amountPaid, dueNowAmount, fundedPercentage };
+};
+
+export const validateMilestonePayload = (input: {
+  paymentType?: string | null;
+  amount?: number | null;
+  milestones?: MilestoneInput[] | null;
+  isSiteVisitOnly?: boolean;
+}) => {
+  const paymentType = isMilestonePaymentType(input.paymentType)
+    ? QuotePaymentType.MILESTONE
+    : QuotePaymentType.FULL;
+
+  if (paymentType === QuotePaymentType.FULL) {
+    return { paymentType, milestones: [] as MilestoneInput[], amount: input.amount ?? null };
+  }
+
+  if (input.isSiteVisitOnly) {
+    throw new BadRequestError('Milestone payment requires a quote amount and milestone plan.');
+  }
+
+  const milestones = input.milestones ?? [];
+  if (milestones.length < MILESTONE_MIN || milestones.length > MILESTONE_MAX) {
+    throw new BadRequestError(
+      `Milestone quotes require between ${MILESTONE_MIN} and ${MILESTONE_MAX} milestones.`
+    );
+  }
+
+  const normalized: MilestoneInput[] = milestones.map((m, index) => {
+    const title = String(m.title ?? '').trim();
+    const amount = roundMoney(Number(m.amount));
+    if (!title) {
+      throw new BadRequestError(`Milestone ${index + 1}: title is required.`);
+    }
+    if (!(amount > 0)) {
+      throw new BadRequestError(`Milestone ${index + 1}: amount must be greater than 0.`);
+    }
+    return {
+      id: m.id,
+      title,
+      description: m.description?.trim() ? m.description.trim() : null,
+      amount,
+    };
+  });
+
+  const sum = roundMoney(normalized.reduce((s, m) => s + m.amount, 0));
+  const amount = input.amount != null ? roundMoney(Number(input.amount)) : sum;
+  if (Math.abs(amount - sum) > 0.009) {
+    throw new BadRequestError(
+      `Quote amount (${amount}) must equal the sum of milestone amounts (${sum}).`
+    );
+  }
+
+  return { paymentType, milestones: normalized, amount };
+};
+
+type Tx = Prisma.TransactionClient;
+
+export const syncQuoteMilestones = async (
+  tx: Tx,
+  args: {
+    quoteId: string;
+    jobId: string;
+    paymentType: QuotePaymentType;
+    milestones: MilestoneInput[];
+  }
+) => {
+  const existing = await tx.quoteMilestone.findMany({
+    where: { quoteId: args.quoteId },
+    orderBy: { sortOrder: 'asc' },
+  });
+  const paid = existing.filter(
+    (m) => m.isPaid || m.status === QuoteMilestoneStatus.COMPLETED
+  );
+  const paidSum = roundMoney(paid.reduce((s, m) => s + money(m.amount), 0));
+
+  if (args.paymentType === QuotePaymentType.FULL) {
+    if (paid.length > 0) {
+      throw new ConflictError(
+        'Cannot switch to Full & Final after a milestone has been paid.',
+        { code: 'MILESTONE_PAYMENT_MODE_LOCKED' }
+      );
+    }
+    // Keep draft rows in DB (Dipen: switching modes must not clear configured milestones).
+    return existing;
+  }
+
+  if (paid.length > 0) {
+    const incomingPaidIds = new Set(
+      args.milestones.map((m) => m.id).filter(Boolean) as string[]
+    );
+    for (const p of paid) {
+      if (!incomingPaidIds.has(p.id)) {
+        throw new BadRequestError('Paid milestones cannot be removed.');
+      }
+      const incoming = args.milestones.find((m) => m.id === p.id);
+      if (
+        incoming &&
+        (incoming.title !== p.title ||
+          roundMoney(incoming.amount) !== money(p.amount) ||
+          (incoming.description ?? null) !== (p.description ?? null))
+      ) {
+        throw new BadRequestError('Paid milestones cannot be edited.');
+      }
+    }
+    const newTotal = roundMoney(args.milestones.reduce((s, m) => s + m.amount, 0));
+    if (newTotal + 0.009 < paidSum) {
+      throw new BadRequestError(
+        `Updated quote total (${newTotal}) cannot be less than paid milestones (${paidSum}).`
+      );
+    }
+  }
+
+  const unpaidExisting = existing.filter(
+    (m) => !m.isPaid && m.status !== QuoteMilestoneStatus.COMPLETED
+  );
+  const unpaidIncoming = args.milestones.filter(
+    (m) => !paid.some((p) => p.id === m.id)
+  );
+
+  // Replace unpaid set; preserve paid rows as-is.
+  if (unpaidExisting.length > 0) {
+    await tx.quoteMilestone.deleteMany({
+      where: {
+        quoteId: args.quoteId,
+        id: { in: unpaidExisting.map((m) => m.id) },
+      },
+    });
+  }
+
+  const paidSorted = [...paid].sort((a, b) => a.sortOrder - b.sortOrder);
+  let sortOrder = 0;
+  for (const p of paidSorted) {
+    await tx.quoteMilestone.update({
+      where: { id: p.id },
+      data: { sortOrder: sortOrder++ },
+    });
+  }
+
+  const isInitial = paid.length === 0 && existing.length === 0;
+  const createRows = unpaidIncoming.map((m, i) => {
+    const order = sortOrder + i;
+    // First submission: M1 PENDING, rest LOCKED. After any paid: new unpaid stay LOCKED
+    // until request-partial-payment unlocks the next one (except keep a single PENDING if one exists).
+    let status: QuoteMilestoneStatus = QuoteMilestoneStatus.LOCKED;
+    if (paid.length === 0 && order === 0) {
+      status = QuoteMilestoneStatus.PENDING;
+    } else if (!isInitial && paid.length === 0 && i === 0 && sortOrder === 0) {
+      status = QuoteMilestoneStatus.PENDING;
+    }
+    return {
+      quoteId: args.quoteId,
+      jobId: args.jobId,
+      title: m.title,
+      description: m.description ?? null,
+      amount: m.amount,
+      sortOrder: order,
+      status,
+      isPaid: false,
+    };
+  });
+
+  // Re-init statuses when no paid yet: always M1 PENDING, rest LOCKED.
+  if (paid.length === 0) {
+    for (let i = 0; i < createRows.length; i++) {
+      createRows[i].status =
+        i === 0 ? QuoteMilestoneStatus.PENDING : QuoteMilestoneStatus.LOCKED;
+      createRows[i].sortOrder = i;
+    }
+  }
+
+  if (createRows.length > 0) {
+    await tx.quoteMilestone.createMany({ data: createRows });
+  }
+
+  return tx.quoteMilestone.findMany({
+    where: { quoteId: args.quoteId },
+    orderBy: { sortOrder: 'asc' },
+  });
+};
+
+export const markMilestonePaid = async (
+  tx: Tx,
+  milestoneId: string,
+  opts?: { paymentRequestId?: string | null; paidAt?: Date }
+) => {
+  const paidAt = opts?.paidAt ?? new Date();
+  return tx.quoteMilestone.update({
+    where: { id: milestoneId },
+    data: {
+      status: QuoteMilestoneStatus.COMPLETED,
+      isPaid: true,
+      paidAt,
+      ...(opts?.paymentRequestId
+        ? { paymentRequestId: opts.paymentRequestId }
+        : {}),
+    },
+  });
+};
+
+/** Mark first unpaid PENDING milestone paid (Accept & Pay / M1). */
+export const markFirstPendingMilestonePaidForQuote = async (
+  tx: Tx,
+  quoteId: string,
+  opts?: { paymentRequestId?: string | null; paidAt?: Date }
+) => {
+  const first = await tx.quoteMilestone.findFirst({
+    where: {
+      quoteId,
+      isPaid: false,
+      status: { in: [QuoteMilestoneStatus.PENDING, QuoteMilestoneStatus.LOCKED] },
+    },
+    orderBy: { sortOrder: 'asc' },
+  });
+  if (!first) return null;
+  // Only the current PENDING (or first if statuses drifted) should be marked.
+  const target =
+    first.status === QuoteMilestoneStatus.PENDING
+      ? first
+      : await tx.quoteMilestone.findFirst({
+          where: { quoteId, status: QuoteMilestoneStatus.PENDING, isPaid: false },
+          orderBy: { sortOrder: 'asc' },
+        });
+  if (!target) return null;
+  return markMilestonePaid(tx, target.id, opts);
+};
+
+export const unlockNextLockedMilestone = async (tx: Tx, quoteId: string) => {
+  const next = await tx.quoteMilestone.findFirst({
+    where: {
+      quoteId,
+      isPaid: false,
+      status: QuoteMilestoneStatus.LOCKED,
+    },
+    orderBy: { sortOrder: 'asc' },
+  });
+  if (!next) return null;
+  return tx.quoteMilestone.update({
+    where: { id: next.id },
+    data: { status: QuoteMilestoneStatus.PENDING },
+  });
+};
+
+export const loadQuoteMilestones = (quoteId: string) =>
+  prisma.quoteMilestone.findMany({
+    where: { quoteId },
+    orderBy: { sortOrder: 'asc' },
+  });
+
+export const allMilestonesPaid = async (tx: Tx, quoteId: string) => {
+  const open = await tx.quoteMilestone.count({
+    where: {
+      quoteId,
+      OR: [{ isPaid: false }, { status: { not: QuoteMilestoneStatus.COMPLETED } }],
+    },
+  });
+  return open === 0;
+};
+
+export const findMilestoneQuoteForJob = async (
+  jobId: string,
+  traderId?: string
+) => {
+  return prisma.quote.findFirst({
+    where: {
+      jobId,
+      paymentType: QuotePaymentType.MILESTONE,
+      ...(traderId ? { traderId } : {}),
+      status: { in: ['ACCEPTED', 'PENDING'] },
+    },
+    orderBy: { updatedAt: 'desc' },
+    include: {
+      milestones: { orderBy: { sortOrder: 'asc' } },
+    },
+  });
+};
+
+/** True when a PARTIAL request is tied to a quote milestone. */
+export const isMilestoneLinkedPartial = async (
+  tx: Tx,
+  paymentRequestId: string
+) => {
+  const linked = await tx.quoteMilestone.findFirst({
+    where: { paymentRequestId },
+    select: { id: true, quoteId: true },
+  });
+  return linked;
+};

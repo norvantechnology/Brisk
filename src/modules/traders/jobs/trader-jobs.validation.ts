@@ -117,6 +117,13 @@ export const jobsQueueQuerySchema = z.object({
 
 export type JobsQueueQuery = z.infer<typeof jobsQueueQuerySchema>['query'];
 
+const discoverMilestoneItemSchema = z.object({
+  id: z.string().uuid().optional(),
+  title: z.string().trim().min(1).max(255),
+  description: z.string().max(2000).nullable().optional(),
+  amount: z.number().positive('Milestone amount must be greater than 0.'),
+});
+
 /** POST Submit Quote / Site Visit from Discover Job Details */
 export const discoverQuoteBodySchema = z.object({
   params: z.object({
@@ -125,6 +132,8 @@ export const discoverQuoteBodySchema = z.object({
   body: z
     .object({
       amount: z.number().positive('amount must be a positive number.').nullable().optional(),
+      paymentType: z.enum(['FULL', 'MILESTONE']).optional(),
+      milestones: z.array(discoverMilestoneItemSchema).min(2).max(10).optional(),
       isSiteVisitRequired: z.boolean().optional(),
       slots: z
         .array(
@@ -144,6 +153,16 @@ export const discoverQuoteBodySchema = z.object({
       notes: z.string().max(2000).optional(),
     })
     .superRefine((body, ctx) => {
+      if (body.paymentType === 'MILESTONE') {
+        if (!body.milestones || body.milestones.length < 2) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Milestone quotes require between 2 and 10 milestones.',
+            path: ['milestones'],
+          });
+        }
+        return;
+      }
       if (body.isSiteVisitRequired) {
         if (!body.slots || body.slots.length === 0) {
           ctx.addIssue({

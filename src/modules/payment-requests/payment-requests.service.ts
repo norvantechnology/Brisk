@@ -5,6 +5,7 @@ import {
   PaymentMethod,
   PaymentStatus,
   Prisma,
+  QuoteMilestoneStatus,
   TraderPaymentRequestStatus,
   TraderPaymentRequestType,
   type TraderPaymentRequest,
@@ -439,27 +440,80 @@ export const markPaymentRequestPaid = async (
     });
     if (moved.count > 0) jobStatus = JobStatus.COMPLETED;
   } else if (request.type === TraderPaymentRequestType.PARTIAL) {
-    const job = await tx.job.findUnique({
-      where: { id: request.jobId },
-      select: {
-        status: true,
-        booking: { select: { finishedAt: true } },
-      },
+    const linkedMilestone = await tx.quoteMilestone.findFirst({
+      where: { paymentRequestId: id },
+      select: { id: true, quoteId: true },
     });
-    if (
-      job &&
-      !job.booking?.finishedAt &&
-      job.status !== JobStatus.IN_PROGRESS &&
-      job.status !== JobStatus.COMPLETED &&
-      job.status !== JobStatus.CANCELLED
-    ) {
-      await tx.job.update({
-        where: { id: request.jobId },
-        data: { status: JobStatus.IN_PROGRESS },
+    if (linkedMilestone) {
+      await tx.quoteMilestone.update({
+        where: { id: linkedMilestone.id },
+        data: {
+          status: QuoteMilestoneStatus.COMPLETED,
+          isPaid: true,
+          paidAt: paid.paidAt,
+        },
       });
-      jobStatus = JobStatus.IN_PROGRESS;
-    } else if (job) {
-      jobStatus = job.status;
+      const openMilestones = await tx.quoteMilestone.count({
+        where: {
+          quoteId: linkedMilestone.quoteId,
+          isPaid: false,
+        },
+      });
+      const job = await tx.job.findUnique({
+        where: { id: request.jobId },
+        select: {
+          status: true,
+          booking: { select: { finishedAt: true } },
+        },
+      });
+      if (openMilestones === 0 && job?.booking?.finishedAt) {
+        const moved = await tx.job.updateMany({
+          where: {
+            id: request.jobId,
+            status: { notIn: [JobStatus.COMPLETED, JobStatus.CANCELLED] },
+          },
+          data: { status: JobStatus.COMPLETED },
+        });
+        if (moved.count > 0) jobStatus = JobStatus.COMPLETED;
+        else jobStatus = job.status;
+      } else if (
+        job &&
+        !job.booking?.finishedAt &&
+        job.status !== JobStatus.IN_PROGRESS &&
+        job.status !== JobStatus.COMPLETED &&
+        job.status !== JobStatus.CANCELLED
+      ) {
+        await tx.job.update({
+          where: { id: request.jobId },
+          data: { status: JobStatus.IN_PROGRESS },
+        });
+        jobStatus = JobStatus.IN_PROGRESS;
+      } else if (job) {
+        jobStatus = job.status;
+      }
+    } else {
+      const job = await tx.job.findUnique({
+        where: { id: request.jobId },
+        select: {
+          status: true,
+          booking: { select: { finishedAt: true } },
+        },
+      });
+      if (
+        job &&
+        !job.booking?.finishedAt &&
+        job.status !== JobStatus.IN_PROGRESS &&
+        job.status !== JobStatus.COMPLETED &&
+        job.status !== JobStatus.CANCELLED
+      ) {
+        await tx.job.update({
+          where: { id: request.jobId },
+          data: { status: JobStatus.IN_PROGRESS },
+        });
+        jobStatus = JobStatus.IN_PROGRESS;
+      } else if (job) {
+        jobStatus = job.status;
+      }
     }
   }
   await tx.invoice.updateMany({

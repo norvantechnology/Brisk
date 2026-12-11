@@ -784,6 +784,7 @@ model Job {
   address      Address?      @relation(fields: [addressId], references: [id])
   photos       JobPhoto[]
   quotes       Quote[]
+  quoteMilestones QuoteMilestone[]
   booking      Booking?
   chatMessages ChatMessage[]
   bookmarkedBy TraderJobBookmark[]
@@ -822,25 +823,65 @@ enum JobPhotoKind {
   PROOF
 }
 
+enum QuotePaymentType {
+  FULL
+  MILESTONE
+}
+
+enum QuoteMilestoneStatus {
+  PENDING
+  LOCKED
+  COMPLETED
+}
+
 model Quote {
-  id            String      @id @default(uuid()) @db.Uuid
-  jobId         String      @map("job_id") @db.Uuid
-  traderId      String      @map("trader_id") @db.Uuid
-  quotedAmount  Decimal     @map("quoted_amount") @db.Decimal(10, 2)
-  currencyCode  String      @default("EUR") @map("currency_code")
-  notes         String?     @db.Text
-  estimatedDays Int?        @map("estimated_days")
-  status        QuoteStatus @default(PENDING)
+  id            String           @id @default(uuid()) @db.Uuid
+  jobId         String           @map("job_id") @db.Uuid
+  traderId      String           @map("trader_id") @db.Uuid
+  quotedAmount  Decimal          @map("quoted_amount") @db.Decimal(10, 2)
+  currencyCode  String           @default("EUR") @map("currency_code")
+  /// FULL = lump-sum (default / legacy). MILESTONE = staged plan on QuoteMilestone rows.
+  paymentType   QuotePaymentType @default(FULL) @map("payment_type")
+  notes         String?          @db.Text
+  estimatedDays Int?             @map("estimated_days")
+  status        QuoteStatus      @default(PENDING)
   /// Trader tapped Request/Accept Job — waiting for customer confirmation (still Discover).
-  requestedAt   DateTime?   @map("requested_at")
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
+  requestedAt   DateTime?        @map("requested_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
 
   // Relationships
-  job    Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  trader Trader @relation(fields: [traderId], references: [id], onDelete: Cascade)
+  job        Job              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  trader     Trader           @relation(fields: [traderId], references: [id], onDelete: Cascade)
+  milestones QuoteMilestone[]
 
   @@map("quotes")
+}
+
+/// Staged payment plan for a quote when paymentType = MILESTONE (2–10 rows).
+model QuoteMilestone {
+  id               String               @id @default(uuid()) @db.Uuid
+  quoteId          String               @map("quote_id") @db.Uuid
+  jobId            String               @map("job_id") @db.Uuid
+  title            String               @db.VarChar(255)
+  description      String?              @db.Text
+  amount           Decimal              @db.Decimal(10, 2)
+  sortOrder        Int                  @default(0) @map("sort_order")
+  status           QuoteMilestoneStatus @default(LOCKED)
+  isPaid           Boolean              @default(false) @map("is_paid")
+  paidAt           DateTime?            @map("paid_at")
+  /// PARTIAL payment request created when this milestone becomes payable (M2+), or after M1 Accept & Pay.
+  paymentRequestId String?              @unique @map("payment_request_id") @db.Uuid
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  quote          Quote                  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  job            Job                    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  paymentRequest TraderPaymentRequest?  @relation(fields: [paymentRequestId], references: [id], onDelete: SetNull)
+
+  @@index([quoteId, sortOrder])
+  @@index([jobId, status])
+  @@map("quote_milestones")
 }
 
 // ==========================================
@@ -1347,6 +1388,7 @@ model TraderPaymentRequest {
   job     Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
   trader  Trader   @relation(fields: [traderId], references: [id], onDelete: Cascade)
   invoice Invoice?
+  quoteMilestone QuoteMilestone?
 
   @@index([jobId, type])
   @@index([traderId, status])

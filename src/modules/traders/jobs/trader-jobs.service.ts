@@ -14,6 +14,10 @@ import { compareValues, resolveSortDir } from '../../../utils/list-sort';
 import { resolveCategoryIconUrl } from '../../categories/categories.serializers';
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
 import {
+  buildMilestonePaymentFields,
+  emptyMilestonePaymentFields,
+} from '../../jobs/quote-milestones';
+import {
   assertTraderCategoryCertified,
   getCertifiedCategoryIds,
   requestJob,
@@ -2119,10 +2123,23 @@ export const listJobsQueue = async (
     id: true,
     quotedAmount: true,
     currencyCode: true,
+    paymentType: true,
     status: true,
     requestedAt: true,
     createdAt: true,
     updatedAt: true,
+    milestones: {
+      orderBy: { sortOrder: 'asc' as const },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        amount: true,
+        status: true,
+        isPaid: true,
+        sortOrder: true,
+      },
+    },
     job: { select: jobSelect },
   } satisfies Prisma.QuoteSelect;
 
@@ -2397,6 +2414,9 @@ export const listJobsQueue = async (
         currency_symbol: currency.currencySymbol,
         scheduled,
         quoteId: quote?.id ?? null,
+        ...(quote
+          ? buildMilestonePaymentFields(quote.paymentType, quote.milestones)
+          : emptyMilestonePaymentFields()),
         siteVisitRequestId: visit?.id ?? null,
         isJobRequested: Boolean(quote?.requestedAt),
         isWaitingForCustomerConfirmation:

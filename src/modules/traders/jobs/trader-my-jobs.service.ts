@@ -7,6 +7,8 @@ import {
   JobStatus,
   PaymentStatus,
   Prisma,
+  QuoteMilestoneStatus,
+  QuotePaymentType,
   QuoteStatus,
   SiteVisitTimeSlot,
   TraderPaymentRequestStatus,
@@ -15,6 +17,13 @@ import {
   UserRole,
   type TraderPaymentRequest,
 } from '@prisma/client';
+import {
+  buildMilestonePaymentFields,
+  isMilestonePaymentType,
+  syncQuoteMilestones,
+  unlockNextLockedMilestone,
+  validateMilestonePayload,
+} from '../../jobs/quote-milestones';
 import { prisma } from '../../../config/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../utils/errors';
 import { buildPaginationMeta } from '../../../utils/pagination';
@@ -582,6 +591,9 @@ const assertMyJob = async (traderId: string, jobId: string) => {
         where: { traderId },
         orderBy: { createdAt: 'desc' },
         take: 1,
+        include: {
+          milestones: { orderBy: { sortOrder: 'asc' } },
+        },
       },
       siteVisitRequests: {
         where: { traderId },
@@ -1900,6 +1912,10 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     },
     distanceKm,
     quotePrice,
+    ...buildMilestonePaymentFields(
+      job.quotes[0]?.paymentType,
+      job.quotes[0]?.milestones
+    ),
     customer: {
       id: job.customer.id,
       fullName: job.customer.fullName,
@@ -3162,7 +3178,18 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
   if (isJobCancelled(job.status, job.booking?.status ?? null)) {
     throw new BadRequestError('This job was cancelled.');
   }
+
+  const isMilestoneJob = isMilestonePaymentType(job.quotes[0]?.paymentType);
+  const hasPaidMilestone = (job.quotes[0]?.milestones ?? []).some((m) => m.isPaid);
+  // Milestone M2+: allow Request Payment while job is still in progress (after M1 paid + arrived).
+  const milestoneReady =
+    isMilestoneJob &&
+    hasPaidMilestone &&
+    Boolean(job.booking?.arrivedAt) &&
+    !isJobCancelled(job.status, job.booking?.status ?? null);
+
   if (
+    !milestoneReady &&
     !job.booking?.finishedAt &&
     job.status !== JobStatus.COMPLETED &&
     job.status !== JobStatus.PAYMENT_PENDING
@@ -3172,10 +3199,48 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
     );
   }
 
-  return buildPaymentRequestScreenPayload(job, {
+  const payload = await buildPaymentRequestScreenPayload(job, {
     preferredCurrency: trader.user.preferredCurrency,
     country: trader.country,
   });
+
+  if (!isMilestoneJob || !job.quotes[0]) {
+    return payload;
+  }
+
+  const milestones = job.quotes[0].milestones ?? [];
+  const next =
+    milestones.find((m) => !m.isPaid && m.status === QuoteMilestoneStatus.PENDING) ??
+    milestones.find((m) => !m.isPaid && m.status === QuoteMilestoneStatus.LOCKED);
+  const milestoneFields = buildMilestonePaymentFields(job.quotes[0].paymentType, milestones);
+
+  return {
+    ...payload,
+    ...milestoneFields,
+    isMilestoneJob: true,
+    nextMilestone: next
+      ? {
+          id: next.id,
+          title: next.title,
+          description: next.description,
+          amount: money(next.amount),
+          status: next.status,
+        }
+      : null,
+    // Prefer next milestone amount on the Request Payment screen for MILESTONE jobs.
+    ...(next
+      ? {
+          totalAmount: formatMoneyFixed2(
+            payload.currency_symbol ?? payload.currencySymbol ?? '€',
+            money(next.amount)
+          ),
+          rawTotalAmount: money(next.amount),
+          canRequestPayment: true,
+          primaryAction: 'REQUEST_PARTIAL_PAYMENT' as const,
+          nextStep: 'REQUEST_PARTIAL_PAYMENT' as const,
+        }
+      : {}),
+  };
 };
 
 /** Customer realtime: a trader submitted / updated / requested a quotation on their open job. */
@@ -3313,6 +3378,13 @@ export const upsertQuote = async (
   jobId: string,
   body: {
     amount?: number | null;
+    paymentType?: 'FULL' | 'MILESTONE';
+    milestones?: Array<{
+      id?: string;
+      title: string;
+      description?: string | null;
+      amount: number;
+    }>;
     isSiteVisitRequired?: boolean;
     slots?: Array<{
       date: string;
@@ -3331,11 +3403,7 @@ export const upsertQuote = async (
   const isSiteVisitRequired = Boolean(body.isSiteVisitRequired);
   /** Only explicit `false` cancels a pending visit — omitted field must not clear slots. */
   const explicitlyDisabledSiteVisit = body.isSiteVisitRequired === false;
-  const hasAmount = body.amount != null && Number(body.amount) > 0;
 
-  if (!isSiteVisitRequired && !hasAmount) {
-    throw new BadRequestError('amount must be a positive number.');
-  }
   if (isSiteVisitRequired && (!body.slots || body.slots.length === 0)) {
     const existingVisit = await prisma.traderSiteVisitRequest.findFirst({
       where: {
@@ -3429,6 +3497,45 @@ export const upsertQuote = async (
     }
   }
 
+  const existing = await prisma.quote.findFirst({
+    where: { jobId, traderId: trader.id },
+    orderBy: { createdAt: 'desc' },
+    include: { milestones: { orderBy: { sortOrder: 'asc' } } },
+  });
+
+  const resolvedPaymentType =
+    body.paymentType ??
+    (existing?.paymentType as 'FULL' | 'MILESTONE' | undefined) ??
+    'FULL';
+  const resolvedMilestones =
+    body.milestones ??
+    (resolvedPaymentType === 'MILESTONE'
+      ? (existing?.milestones ?? []).map((m) => ({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          amount: money(m.amount),
+        }))
+      : undefined);
+
+  const milestonePlan = validateMilestonePayload({
+    paymentType: resolvedPaymentType,
+    amount: body.amount,
+    milestones: resolvedMilestones,
+  });
+  const quoteAmount =
+    milestonePlan.paymentType === QuotePaymentType.MILESTONE
+      ? milestonePlan.amount
+      : body.amount;
+  const hasAmount = quoteAmount != null && Number(quoteAmount) > 0;
+
+  if (milestonePlan.paymentType === QuotePaymentType.MILESTONE && !hasAmount) {
+    throw new BadRequestError('Milestone quote amount must be greater than 0.');
+  }
+  if (!isSiteVisitRequired && !hasAmount) {
+    throw new BadRequestError('amount must be a positive number.');
+  }
+
   if (!hasAmount) {
     // Case 2: Only Site Visit slots (no quotation amount yet).
     // Keep job PUBLISHED — QUOTED without a real Quote row breaks Discover canSubmitQuote.
@@ -3447,6 +3554,8 @@ export const upsertQuote = async (
       isSiteVisit: true,
       siteVisitFee: resolvedSiteVisitFee,
       amount: null,
+      paymentType: QuotePaymentType.FULL,
+      milestones: [],
       slots: siteVisitPayload?.slots ?? [],
       requestedSlots,
       siteVisit: siteVisitPayload,
@@ -3462,10 +3571,6 @@ export const upsertQuote = async (
     };
   }
 
-  const existing = await prisma.quote.findFirst({
-    where: { jobId, traderId: trader.id },
-    orderBy: { createdAt: 'desc' },
-  });
   const isOpenJob = !target.traderId;
   if (isOpenJob && existing?.status === QuoteStatus.ACCEPTED) {
     throw new ConflictError(
@@ -3483,36 +3588,49 @@ export const upsertQuote = async (
     currencyCodeFromCountry(trader.country ?? trader.user.country) ||
     'EUR';
 
-  const quote = existing
-    ? await prisma.quote.update({
-        where: { id: existing.id },
-        data: {
-          quotedAmount: body.amount!,
-          currencyCode: traderCurrency,
-          notes: body.notes ?? existing.notes,
-          status:
-            target.traderId === trader.id && existing.status === QuoteStatus.ACCEPTED
-              ? QuoteStatus.ACCEPTED
-              : QuoteStatus.PENDING,
-        },
-      })
-    : await prisma.quote.create({
-        data: {
-          jobId,
-          traderId: trader.id,
-          quotedAmount: body.amount!,
-          currencyCode: traderCurrency,
-          notes: body.notes,
-          status: QuoteStatus.PENDING,
-        },
-      });
+  const { quote, milestones } = await prisma.$transaction(async (tx) => {
+    const saved = existing
+      ? await tx.quote.update({
+          where: { id: existing.id },
+          data: {
+            quotedAmount: quoteAmount!,
+            currencyCode: traderCurrency,
+            paymentType: milestonePlan.paymentType,
+            notes: body.notes ?? existing.notes,
+            status:
+              target.traderId === trader.id && existing.status === QuoteStatus.ACCEPTED
+                ? QuoteStatus.ACCEPTED
+                : QuoteStatus.PENDING,
+          },
+        })
+      : await tx.quote.create({
+          data: {
+            jobId,
+            traderId: trader.id,
+            quotedAmount: quoteAmount!,
+            currencyCode: traderCurrency,
+            paymentType: milestonePlan.paymentType,
+            notes: body.notes,
+            status: QuoteStatus.PENDING,
+          },
+        });
 
-  if (target.status === JobStatus.PAYMENT_PENDING && quote.status === QuoteStatus.PENDING) {
-    await prisma.job.update({
-      where: { id: jobId },
-      data: { status: JobStatus.QUOTED },
+    const synced = await syncQuoteMilestones(tx, {
+      quoteId: saved.id,
+      jobId,
+      paymentType: milestonePlan.paymentType,
+      milestones: milestonePlan.milestones,
     });
-  }
+
+    if (target.status === JobStatus.PAYMENT_PENDING && saved.status === QuoteStatus.PENDING) {
+      await tx.job.update({
+        where: { id: jobId },
+        data: { status: JobStatus.QUOTED },
+      });
+    }
+
+    return { quote: saved, milestones: synced };
+  });
 
   const isOpenOrDirect = !target.traderId || target.status === JobStatus.PUBLISHED || target.status === JobStatus.PAYMENT_PENDING;
   if (isOpenOrDirect) await notifyQuoteReceived(trader.id, jobId, quote, existing ? 'UPDATED' : 'NEW');
@@ -3520,6 +3638,7 @@ export const upsertQuote = async (
   // Keep job PUBLISHED on Discover until customer confirms the trader.
   const isJobRequested = Boolean(quote.requestedAt);
   const isWaitingForCustomerConfirmation = isJobRequested || isSiteVisitRequired;
+  const milestoneFields = buildMilestonePaymentFields(quote.paymentType, milestones);
   return {
     id: quote.id,
     quoteId: quote.id,
@@ -3532,6 +3651,7 @@ export const upsertQuote = async (
     amount: money(quote.quotedAmount),
     currencyCode: quote.currencyCode,
     notes: quote.notes,
+    ...milestoneFields,
     slots: siteVisitPayload?.slots ?? [],
     requestedSlots: cancelledPendingSiteVisit ? [] : siteVisitPayload?.slots ?? [],
     siteVisit: cancelledPendingSiteVisit ? null : siteVisitPayload,
@@ -4850,9 +4970,9 @@ export const requestPartialPayment = async (
   userId: string,
   jobId: string,
   input: {
-    amount: number;
+    amount?: number;
     title?: string;
-    description: string;
+    description?: string;
     photoUrl?: string;
     photoUrls?: string[];
   }
@@ -4869,19 +4989,67 @@ export const requestPartialPayment = async (
   if (!job.booking.arrivedAt) {
     throw new BadRequestError('Mark arrival before requesting partial payment.');
   }
-  if (job.booking.finishedAt) {
+
+  const milestoneQuote = job.quotes[0];
+  const isMilestoneJob = isMilestonePaymentType(milestoneQuote?.paymentType);
+
+  // Milestone jobs: intermediate stages stay active (not finished). FULL partial still blocks after finish.
+  if (!isMilestoneJob && job.booking.finishedAt) {
     throw new BadRequestError(
       'Job is already finished. Use full payment request instead of partial.'
     );
   }
 
-  const amount = round2(input.amount);
+  let unlockedMilestone: {
+    id: string;
+    title: string;
+    description: string | null;
+    amount: Prisma.Decimal | number;
+  } | null = null;
+
+  if (isMilestoneJob && milestoneQuote) {
+    const paidCount = (milestoneQuote.milestones ?? []).filter((m) => m.isPaid).length;
+    if (paidCount <= 0) {
+      throw new BadRequestError(
+        'Customer must pay Milestone 1 via Accept & Pay before requesting the next milestone.'
+      );
+    }
+    unlockedMilestone = await prisma.$transaction(async (tx) => {
+      // Prefer existing PENDING unpaid (retry after M1); else unlock next LOCKED.
+      const pending = await tx.quoteMilestone.findFirst({
+        where: {
+          quoteId: milestoneQuote.id,
+          isPaid: false,
+          status: QuoteMilestoneStatus.PENDING,
+          sortOrder: { gt: 0 },
+        },
+        orderBy: { sortOrder: 'asc' },
+      });
+      if (pending) return pending;
+      return unlockNextLockedMilestone(tx, milestoneQuote.id);
+    });
+    if (!unlockedMilestone) {
+      throw new BadRequestError('No remaining locked milestones to request payment for.');
+    }
+  }
+
+  const amount = round2(
+    unlockedMilestone ? money(unlockedMilestone.amount) : Number(input.amount)
+  );
   if (!(amount > 0)) {
     throw new BadRequestError('Installment amount must be greater than 0.');
   }
 
-  const title = input.title?.trim() || null;
-  const description = input.description.trim();
+  const title =
+    input.title?.trim() ||
+    unlockedMilestone?.title ||
+    null;
+  const description = (
+    input.description?.trim() ||
+    unlockedMilestone?.description ||
+    unlockedMilestone?.title ||
+    ''
+  ).trim();
   if (!description) {
     throw new BadRequestError('Description for this installment is required.');
   }
@@ -4921,13 +5089,16 @@ export const requestPartialPayment = async (
   const alreadyPaid = sumPaidAmount(requests);
   const remainingBalance = round2(Math.max(0, jobAmount - alreadyPaid));
 
-  if (remainingBalance <= 0) {
-    throw new ConflictError('Job is already fully paid.');
-  }
-  if (amount > remainingBalance) {
-    throw new BadRequestError(
-      `Installment amount cannot exceed remaining balance (${remainingBalance}).`
-    );
+  // Milestone stage amounts are authoritative (M1 may already be paid via Accept & Pay).
+  if (!unlockedMilestone) {
+    if (remainingBalance <= 0) {
+      throw new ConflictError('Job is already fully paid.');
+    }
+    if (amount > remainingBalance) {
+      throw new BadRequestError(
+        `Installment amount cannot exceed remaining balance (${remainingBalance}).`
+      );
+    }
   }
 
   const openPartial = requests.find(
@@ -4945,15 +5116,19 @@ export const requestPartialPayment = async (
     ...new Set([...(input.photoUrls ?? []), ...(input.photoUrl ? [input.photoUrl] : [])]),
   ].filter(Boolean);
 
-  // Attribute installment to outstanding materials first so Submit & Next does not
-  // re-request the same materials (ensureRemainingMaterialPaymentSettled keys off materialsTotal).
-  const materialsNet = round2(job.materials.reduce((s, m) => s + money(m.price), 0));
-  const materialsAlreadyAttributed = round2(
-    requests.reduce((s, r) => s + money(r.materialsTotal), 0)
-  );
-  const materialsOutstanding = round2(Math.max(0, materialsNet - materialsAlreadyAttributed));
-  const materialsOnThisRequest = round2(Math.min(materialsOutstanding, amount));
-  const serviceOnThisRequest = round2(Math.max(0, amount - materialsOnThisRequest));
+  // FULL installments: attribute materials first. Milestone stage requests stay materials-free
+  // (extras keep the existing separate materials payment flow).
+  let materialsOnThisRequest = 0;
+  let serviceOnThisRequest = amount;
+  if (!unlockedMilestone) {
+    const materialsNet = round2(job.materials.reduce((s, m) => s + money(m.price), 0));
+    const materialsAlreadyAttributed = round2(
+      requests.reduce((s, r) => s + money(r.materialsTotal), 0)
+    );
+    const materialsOutstanding = round2(Math.max(0, materialsNet - materialsAlreadyAttributed));
+    materialsOnThisRequest = round2(Math.min(materialsOutstanding, amount));
+    serviceOnThisRequest = round2(Math.max(0, amount - materialsOnThisRequest));
+  }
 
   const paymentRequest = await prisma.$transaction(async (tx) => {
     if (photoUrls.length > 0) {
@@ -4967,7 +5142,7 @@ export const requestPartialPayment = async (
       });
     }
 
-    return createPaymentRequest(tx, {
+    const created = await createPaymentRequest(tx, {
       jobId,
       traderId: trader.id,
       customerId: job.customerId,
@@ -4986,6 +5161,18 @@ export const requestPartialPayment = async (
       totalAmount: amount,
       currencyCode: currency.currencyCode,
     });
+
+    if (unlockedMilestone) {
+      await tx.quoteMilestone.update({
+        where: { id: unlockedMilestone.id },
+        data: {
+          status: QuoteMilestoneStatus.PENDING,
+          paymentRequestId: created.id,
+        },
+      });
+    }
+
+    return created;
   });
 
   await notifyPaymentRequested(trader.id, paymentRequest);
@@ -5113,6 +5300,16 @@ export const requestPayment = async (userId: string, jobId: string) => {
   const trader = await getTraderContext(userId);
   const job = await assertMyJob(trader.id, jobId);
   const customerName = job.customer.fullName || 'Customer';
+
+  if (isMilestonePaymentType(job.quotes[0]?.paymentType)) {
+    const unpaid = (job.quotes[0]?.milestones ?? []).filter((m) => !m.isPaid);
+    if (unpaid.length > 0) {
+      throw new BadRequestError(
+        'This is a milestone job. Use request-partial-payment to unlock and request the next milestone.',
+        { code: 'MILESTONE_USE_PARTIAL_PAYMENT' }
+      );
+    }
+  }
 
   if (job.status !== JobStatus.COMPLETED && !job.booking?.finishedAt) {
     throw new BadRequestError('Finish the job before requesting payment.');

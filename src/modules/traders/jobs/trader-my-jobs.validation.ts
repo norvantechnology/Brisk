@@ -56,11 +56,20 @@ const quoteSiteVisitSlotSchema = z.object({
   endTime: z.string().trim().optional(),
 });
 
+const quoteMilestoneItemSchema = z.object({
+  id: z.string().uuid().optional(),
+  title: z.string().trim().min(1).max(255),
+  description: z.string().max(2000).nullable().optional(),
+  amount: z.number().positive('Milestone amount must be greater than 0.'),
+});
+
 export const myJobQuoteBodySchema = z.object({
   params: jobIdParam,
   body: z
     .object({
       amount: z.number().positive('amount must be a positive number.').nullable().optional(),
+      paymentType: z.enum(['FULL', 'MILESTONE']).optional(),
+      milestones: z.array(quoteMilestoneItemSchema).min(2).max(10).optional(),
       isSiteVisitRequired: z.boolean().optional(),
       slots: z
         .array(quoteSiteVisitSlotSchema)
@@ -70,6 +79,17 @@ export const myJobQuoteBodySchema = z.object({
       notes: z.string().max(2000).optional(),
     })
     .superRefine((body, ctx) => {
+      const isMilestone = body.paymentType === 'MILESTONE';
+      if (isMilestone) {
+        if (!body.milestones || body.milestones.length < 2) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Milestone quotes require between 2 and 10 milestones.',
+            path: ['milestones'],
+          });
+        }
+        return;
+      }
       if (!body.isSiteVisitRequired && (body.amount == null || !(body.amount > 0))) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -174,18 +194,16 @@ export const myJobMessageBodySchema = z.object({
 export const myJobPartialPaymentBodySchema = z.object({
   params: jobIdParam,
   body: z.object({
-    amount: z.number().positive('Installment amount must be greater than 0.'),
+    /** Optional for milestone jobs — backend uses the next milestone amount. */
+    amount: z.number().positive('Installment amount must be greater than 0.').optional(),
     title: z
       .string()
       .trim()
       .min(1, 'Title for this installment is required.')
       .max(255)
       .optional(),
-    description: z
-      .string()
-      .trim()
-      .min(1, 'Description for this installment is required.')
-      .max(2000),
+    /** Optional for milestone jobs — backend uses the milestone title/description. */
+    description: z.string().trim().max(2000).optional().default(''),
     /** Optional work-proof image URL(s). Upload via POST /uploads first. */
     photoUrl: z.string().url('photoUrl must be a valid URL.').optional(),
     photoUrls: z

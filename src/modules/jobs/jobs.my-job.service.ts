@@ -28,6 +28,10 @@ import { logger } from '../../utils/logger';
 import { resolveTimeSlotConfig } from './jobs.form-config';
 import { resolveIsTraderVatRegistered } from './job-payment-state';
 import {
+  buildMilestonePaymentFields,
+  customerMilestoneSummary,
+} from './quote-milestones';
+import {
   buildCustomerPaymentSummaryList,
   customerJobAmountSelect,
   customerHasFinalPaymentRequest,
@@ -112,6 +116,7 @@ export const getJobQuoteDetail = async (
   const quote = await prisma.quote.findFirst({
     where: { id: quoteId, jobId, job: { customerId } },
     include: {
+      milestones: { orderBy: { sortOrder: 'asc' } },
       job: {
         select: {
           id: true,
@@ -657,6 +662,8 @@ export const getJobQuoteDetail = async (
     status: quote.status,
     selectionStatus,
     invoiceId,
+    ...buildMilestonePaymentFields(quote.paymentType, quote.milestones),
+    ...customerMilestoneSummary(quote.paymentType, quote.milestones),
     canAccept:
       (isOpen && quote.status === QuoteStatus.PENDING) ||
       (job.status === JobStatus.PAYMENT_PENDING &&
