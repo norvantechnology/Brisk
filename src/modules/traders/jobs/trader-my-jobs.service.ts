@@ -2711,55 +2711,60 @@ const ensureRemainingMaterialPaymentSettled = async (
       traderVatRate: bd.vatRate,
     });
 
-    // Prefer explicit materials attribution on paid requests (avoid double bill).
-    const paidMaterialAmount = round2(
-      requests
-        .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
-        .reduce((s, r) => {
-          if (r.title === 'Additional Materials Payment') {
-            return s + money(r.totalAmount);
-          }
-          const matsNet = money(r.materialsTotal);
-          if (matsNet <= 0) return s;
-          if (money(r.serviceCharge) <= 0) {
-            return s + money(r.totalAmount);
-          }
-          return s + Math.min(charge.totalAmount, money(r.totalAmount));
-        }, 0)
-    );
-
+    // charge is already based on unpaidMaterialsNet (paid materialsTotal already excluded).
+    // Only apply legacy credit when paid requests did NOT attribute materialsTotal —
+    // otherwise subtracting paid again under-bills the next materials add (e.g. 150-50=100 → 100-50=50).
     const materialGross = charge.totalAmount;
-    const anyMaterialsAttributed = requests.some(
-      (r) =>
-        r.status !== TraderPaymentRequestStatus.CANCELLED &&
-        (money(r.materialsTotal) > 0 || r.title === 'Additional Materials Payment')
-    );
-    const paidUnattributedPartials = round2(
-      requests
-        .filter(
-          (r) =>
-            r.status === TraderPaymentRequestStatus.PAID &&
-            r.type === TraderPaymentRequestType.PARTIAL &&
-            money(r.materialsTotal) <= 0 &&
-            r.title !== 'Additional Materials Payment'
-        )
-        .reduce((s, r) => s + money(r.totalAmount), 0)
-    );
-    const legacyMaterialsCovered =
-      !anyMaterialsAttributed &&
-      paidUnattributedPartials + 0.01 >= materialGross &&
-      paidUnattributedPartials <= materialGross + 0.01;
+    let creditedAgainstUnpaid = 0;
+    if (paidMaterialsNet <= 0.001) {
+      const paidMaterialAmount = round2(
+        requests
+          .filter((r) => r.status === TraderPaymentRequestStatus.PAID)
+          .reduce((s, r) => {
+            if (r.title === 'Additional Materials Payment') {
+              return s + money(r.totalAmount);
+            }
+            const matsNet = money(r.materialsTotal);
+            if (matsNet <= 0) return s;
+            if (money(r.serviceCharge) <= 0) {
+              return s + money(r.totalAmount);
+            }
+            return s + Math.min(charge.totalAmount, money(r.totalAmount));
+          }, 0)
+      );
 
-    const creditedMaterials = legacyMaterialsCovered
-      ? Math.max(paidMaterialAmount, materialGross)
-      : paidMaterialAmount;
+      const anyMaterialsAttributed = requests.some(
+        (r) =>
+          r.status !== TraderPaymentRequestStatus.CANCELLED &&
+          (money(r.materialsTotal) > 0 || r.title === 'Additional Materials Payment')
+      );
+      const paidUnattributedPartials = round2(
+        requests
+          .filter(
+            (r) =>
+              r.status === TraderPaymentRequestStatus.PAID &&
+              r.type === TraderPaymentRequestType.PARTIAL &&
+              money(r.materialsTotal) <= 0 &&
+              r.title !== 'Additional Materials Payment'
+          )
+          .reduce((s, r) => s + money(r.totalAmount), 0)
+      );
+      const legacyMaterialsCovered =
+        !anyMaterialsAttributed &&
+        paidUnattributedPartials + 0.01 >= materialGross &&
+        paidUnattributedPartials <= materialGross + 0.01;
+
+      creditedAgainstUnpaid = legacyMaterialsCovered
+        ? Math.max(paidMaterialAmount, materialGross)
+        : paidMaterialAmount;
+    }
 
     return {
       breakdown: bd,
       currency: curr,
       charge,
       remainingBalance: Math.min(
-        round2(Math.max(0, materialGross - creditedMaterials)),
+        round2(Math.max(0, materialGross - creditedAgainstUnpaid)),
         netRemaining
       ),
     };

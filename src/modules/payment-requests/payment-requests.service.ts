@@ -144,8 +144,10 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const paidRequestsAmount = round2(
     requests.filter((r) => r.status === TraderPaymentRequestStatus.PAID).reduce((s, r) => s + money(r.totalAmount), 0)
   );
+  // Always include Initial Deposit / booking invoice payment when present.
+  // Do not gate on paidRequestsAmount === 0 — that dropped the deposit after the first materials pay.
   const invoicePaidAmount =
-    paidRequestsAmount === 0 && (invoice?.payments?.length ?? 0) > 0 ? money(invoice?.totalAmount) : 0;
+    (invoice?.payments?.length ?? 0) > 0 ? money(invoice?.totalAmount) : 0;
   const amountPaid = round2(paidRequestsAmount + invoicePaidAmount);
   const dueBalance = round2(Math.max(0, totalJobAmount - amountPaid));
 
