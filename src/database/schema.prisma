@@ -794,6 +794,10 @@ model Job {
 
   @@index([customerId, status])
   @@index([status, categoryId])
+  /// My Jobs / trader assigned lists
+  @@index([traderId])
+  @@index([traderId, status])
+  @@index([status, updatedAt])
   @@map("jobs")
 }
 
@@ -868,6 +872,8 @@ model Booking {
   traderCustomerReview TraderCustomerReview?
   chatMessages         ChatMessage[]
 
+  @@index([traderId])
+  @@index([traderId, status])
   @@map("bookings")
 }
 
@@ -1303,6 +1309,7 @@ model JobMaterial {
   trader Trader @relation(fields: [traderId], references: [id], onDelete: Cascade)
 
   @@index([jobId])
+  @@index([jobId, traderId])
   @@map("job_materials")
 }
 
@@ -1343,6 +1350,8 @@ model TraderPaymentRequest {
 
   @@index([jobId, type])
   @@index([traderId, status])
+  /// Customer installment / payment-request list
+  @@index([jobId, customerId, status])
   @@map("trader_payment_requests")
 }
 

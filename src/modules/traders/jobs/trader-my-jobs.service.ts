@@ -1692,14 +1692,23 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
   const customerPhotos = job.photos.filter((p) => p.kind === JobPhotoKind.CUSTOMER);
   const proofPhotos = job.photos.filter((p) => p.kind === JobPhotoKind.PROOF);
 
-  const messages = await prisma.chatMessage.findMany({
-    where: { jobId: job.id },
-    orderBy: { sentAt: 'desc' },
-    take: 5,
-    include: {
-      sender: { select: { id: true, fullName: true, role: true } },
-    },
-  });
+  // Independent I/O in parallel — same data, less wall-clock time.
+  const [messages, currency] = await Promise.all([
+    prisma.chatMessage.findMany({
+      where: { jobId: job.id },
+      orderBy: { sentAt: 'desc' },
+      take: 5,
+      include: {
+        sender: { select: { id: true, fullName: true, role: true } },
+      },
+    }),
+    resolveDiscoverCurrency({
+      customerPreferredCurrency: job.customer.preferredCurrency,
+      traderPreferredCurrency: trader.user.preferredCurrency,
+      jobCountry: job.address?.country ?? job.customer.country,
+      traderCountry: trader.user.country ?? trader.country,
+    }),
+  ]);
 
   const negotiationMessages = messages.reverse().map((m) => ({
     id: m.id,
@@ -1745,12 +1754,6 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
   const estimatedEarnings =
     quotePrice ?? (job.serviceCharge != null ? money(job.serviceCharge) : null);
 
-  const currency = await resolveDiscoverCurrency({
-    customerPreferredCurrency: job.customer.preferredCurrency,
-    traderPreferredCurrency: trader.user.preferredCurrency,
-    jobCountry: job.address?.country ?? job.customer.country,
-    traderCountry: trader.user.country ?? trader.country,
-  });
   const formatPriceLabel = (amount: number) =>
     `${currency.currencySymbol}${amount.toFixed(2)}`;
   const materialItems = job.materials.map((m) => {
@@ -1827,6 +1830,8 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
       : statusBadgeFor(job.status, job.booking?.status ?? null, flowStatus);
 
   const resolvedDetailPayments = resolveJobPaymentDetails(job);
+  // Same summary object reused — avoid recomputing breakdown 5× per detail response.
+  const submitPaymentSummary = buildSubmitPaymentSummary(job);
   return {
     id: job.id,
     title: job.title,
@@ -1863,13 +1868,13 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     currency_code: currency.currencyCode,
     currencySymbol: currency.currencySymbol,
     currencyCode: currency.currencyCode,
-    totalAmount: formatMoneyFixed2(currency.currencySymbol, buildSubmitPaymentSummary(job).totalAmount),
-    rawTotalAmount: buildSubmitPaymentSummary(job).totalAmount,
-    netPayout: formatMoneyFixed2(currency.currencySymbol, buildSubmitPaymentSummary(job).netPayout),
-    rawNetPayout: buildSubmitPaymentSummary(job).netPayout,
+    totalAmount: formatMoneyFixed2(currency.currencySymbol, submitPaymentSummary.totalAmount),
+    rawTotalAmount: submitPaymentSummary.totalAmount,
+    netPayout: formatMoneyFixed2(currency.currencySymbol, submitPaymentSummary.netPayout),
+    rawNetPayout: submitPaymentSummary.netPayout,
     invoiceId: job.booking?.invoice?.invoiceNumber ?? job.booking?.invoice?.id ?? null,
     invoiceUrl: `/traders/jobs/mine/${job.id}/invoice/download`,
-    paymentSummaryList: buildOutcomePaymentSummaryList(buildSubmitPaymentSummary(job), currency),
+    paymentSummaryList: buildOutcomePaymentSummaryList(submitPaymentSummary, currency),
     /** Boolean flag for Active-list FE routing (same meaning as list `siteVisit`). */
     isSiteVisit: Boolean(job.siteVisitRequested || job.siteVisitRequests[0]),
     /**

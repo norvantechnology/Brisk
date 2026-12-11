@@ -21,7 +21,11 @@ type CurrencyMeta = {
 };
 
 const rateCache = new Map<string, { expiresAt: number; rates: Map<string, number> }>();
+const currencyMetaCache = new Map<string, { expiresAt: number; meta: CurrencyMeta }>();
+let platformCurrencyCache: { expiresAt: number; baseCurrency: string } | null = null;
 const CACHE_TTL_MS = 60_000;
+/** Currency symbols / decimal places change rarely — longer TTL is safe. */
+const META_CACHE_TTL_MS = 5 * 60_000;
 
 const cacheKey = (base: string) => `rates:${base}`;
 
@@ -38,25 +42,39 @@ export const getPlatformCurrencySettings = async () => {
     settings = await prisma.platformCurrencySettings.create({
       data: { id: 'default', baseCurrency: 'EUR' },
     });
+    platformCurrencyCache = null;
   }
   return settings;
 };
 
 export const getBaseCurrencyCode = async () => {
+  if (platformCurrencyCache && platformCurrencyCache.expiresAt > Date.now()) {
+    return platformCurrencyCache.baseCurrency;
+  }
   const settings = await getPlatformCurrencySettings();
+  platformCurrencyCache = {
+    baseCurrency: settings.baseCurrency,
+    expiresAt: Date.now() + META_CACHE_TTL_MS,
+  };
   return settings.baseCurrency;
 };
 
 export const getCurrencyMeta = async (code: string): Promise<CurrencyMeta> => {
-  const currency = await prisma.currency.findUnique({ where: { code } });
-  if (currency) {
-    return {
-      code: currency.code,
-      symbol: currency.symbol,
-      decimalPlaces: currency.decimalPlaces,
-    };
+  const key = (code || 'EUR').toUpperCase();
+  const cached = currencyMetaCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.meta;
   }
-  return { code, symbol: code, decimalPlaces: 2 };
+  const currency = await prisma.currency.findUnique({ where: { code: key } });
+  const meta: CurrencyMeta = currency
+    ? {
+        code: currency.code,
+        symbol: currency.symbol,
+        decimalPlaces: currency.decimalPlaces,
+      }
+    : { code: key, symbol: key, decimalPlaces: 2 };
+  currencyMetaCache.set(key, { meta, expiresAt: Date.now() + META_CACHE_TTL_MS });
+  return meta;
 };
 
 export const formatMoney = async (amount: number, currencyCode: string) => {
@@ -91,6 +109,8 @@ const loadRatesFromBase = async (baseCurrency: string) => {
 
 export const invalidateRateCache = () => {
   rateCache.clear();
+  currencyMetaCache.clear();
+  platformCurrencyCache = null;
 };
 
 /** Convert amount between currencies using admin rates (via platform base). */

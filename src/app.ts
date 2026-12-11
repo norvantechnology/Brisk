@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import path from 'path';
+import compression from 'compression';
 import helmet from 'helmet';
 import cors from 'cors';
 import { errorMiddleware } from './middlewares/error.middleware';
@@ -60,6 +61,17 @@ import adminPropertySuppliersRoutes from './modules/admin/admin-property-supplie
 import propertySuppliersRoutes from './modules/property/property-suppliers.routes';
 
 const app = express();
+
+// Gzip JSON/API responses (same payloads, smaller over the wire — no behavior change).
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      if (req.headers['x-no-compression']) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
 
 // Set security HTTP headers
 // Disable HSTS / upgrade-insecure-requests until SSL (HTTPS) is configured on the VPS,
