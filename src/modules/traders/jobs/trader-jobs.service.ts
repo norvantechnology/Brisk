@@ -15,6 +15,7 @@ import { resolveCategoryIconUrl } from '../../categories/categories.serializers'
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
 import {
   buildMilestonePaymentFields,
+  canEditAcceptedMilestoneQuote,
   emptyMilestonePaymentFields,
 } from '../../jobs/quote-milestones';
 import {
@@ -405,6 +406,7 @@ type QuoteFlagRow = {
   notes: string | null;
   status: string;
   requestedAt: Date | null;
+  paymentType?: string | null;
 };
 
 /**
@@ -440,9 +442,14 @@ const resolveDiscoverQuoteFlags = (params: {
     isJobRequested && isAvailableForQuoting;
 
   if (isAssignedToThis && params.jobTraderId && params.jobStatus !== JobStatus.PUBLISHED) {
+    const canUpdateAcceptedMilestone = canEditAcceptedMilestoneQuote({
+      paymentType: quote?.paymentType,
+      quoteStatus: quote?.status,
+      jobStatus: params.jobStatus,
+    });
     return {
       hasSubmittedQuote,
-      canUpdateQuote: false,
+      canUpdateQuote: canUpdateAcceptedMilestone,
       canSubmitQuote: false,
       canRequestJob: false,
       isJobRequested,
@@ -471,12 +478,43 @@ const resolveDiscoverQuoteFlags = (params: {
   ) {
     return {
       hasSubmittedQuote: true,
-      canUpdateQuote: false,
+      canUpdateQuote: canEditAcceptedMilestoneQuote({
+        paymentType: quote.paymentType,
+        quoteStatus: quote.status,
+        jobStatus: params.jobStatus,
+      }),
       canSubmitQuote: false,
       canRequestJob: false,
       isJobRequested,
       isWaitingForCustomerConfirmation: false,
       assignmentStatus: 'CUSTOMER_ACCEPTED',
+      quoteId: quote.id,
+      quoteAmount: money(quote.quotedAmount),
+      quoteNotes: quote.notes,
+      quoteStatus: quote.status,
+    };
+  }
+
+  // After M1 pay the job can be SCHEDULED while the quote is still ACCEPTED and unassigned.
+  // FULL stays locked; accepted MILESTONE unpaid stages remain editable.
+  // PAYMENT_PENDING keeps the existing pending-quote flags below.
+  if (
+    quote.status === QuoteStatus.ACCEPTED &&
+    String(params.jobStatus) !== JobStatus.PAYMENT_PENDING &&
+    canEditAcceptedMilestoneQuote({
+      paymentType: quote.paymentType,
+      quoteStatus: quote.status,
+      jobStatus: params.jobStatus,
+    })
+  ) {
+    return {
+      hasSubmittedQuote: true,
+      canUpdateQuote: true,
+      canSubmitQuote: false,
+      canRequestJob: false,
+      isJobRequested,
+      isWaitingForCustomerConfirmation: false,
+      assignmentStatus: isAssignedToThis ? 'ASSIGNED' : 'CUSTOMER_ACCEPTED',
       quoteId: quote.id,
       quoteAmount: money(quote.quotedAmount),
       quoteNotes: quote.notes,
@@ -527,7 +565,8 @@ const resolvePrimaryActions = (
       canRequestSiteVisit: false,
       canRequestReschedule: false,
       canSubmitQuote: false,
-      canUpdateQuote: false,
+      // Confirm Job stays the primary action. Milestone unpaid stages may still be edited.
+      canUpdateQuote: quote.canUpdateQuote,
       canRequestJob: quote.canRequestJob ?? true,
       primaryAction: 'CONFIRM_JOB' as const,
     };
@@ -1193,6 +1232,7 @@ export const listDiscoverJobs = async (
           notes: true,
           status: true,
           requestedAt: true,
+          paymentType: true,
         },
         orderBy: { createdAt: 'desc' },
       })
@@ -1204,6 +1244,7 @@ export const listDiscoverJobs = async (
           notes: string | null;
           status: string;
           requestedAt: Date | null;
+          paymentType: string | null;
         }>
       ),
   ]);
@@ -2448,6 +2489,13 @@ export const listJobsQueue = async (
         canCompleteSiteVisit: isConfirmedSiteVisit,
         /** true when visit done and no quote yet — open quote sheet from Queue. */
         canSubmitQuote: isCompletedSiteVisitAwaitingQuote,
+        canUpdateQuote: awaitingTraderAccept
+          ? canEditAcceptedMilestoneQuote({
+              paymentType: quote?.paymentType,
+              quoteStatus: quote?.status,
+              jobStatus: job.status,
+            })
+          : false,
         canRequestReschedule:
           isConfirmedSiteVisit ||
           isCustomerInitiatedReschedule ||

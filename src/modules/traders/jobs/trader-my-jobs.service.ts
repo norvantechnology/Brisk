@@ -19,6 +19,7 @@ import {
 } from '@prisma/client';
 import {
   buildMilestonePaymentFields,
+  canEditAcceptedMilestoneQuote,
   isMilestonePaymentType,
   syncQuoteMilestones,
   unlockNextLockedMilestone,
@@ -656,6 +657,25 @@ const assertJobForQuote = async (traderId: string, jobId: string) => {
         }),
       ]);
       if (completedVisit && !acceptedQuote) {
+        return linked;
+      }
+      // Accepted FULL stays locked. Accepted MILESTONE may still edit unpaid stages.
+      const acceptedMilestone = await prisma.quote.findFirst({
+        where: {
+          jobId,
+          traderId,
+          status: QuoteStatus.ACCEPTED,
+          paymentType: QuotePaymentType.MILESTONE,
+        },
+        select: { id: true, paymentType: true, status: true },
+      });
+      if (
+        canEditAcceptedMilestoneQuote({
+          paymentType: acceptedMilestone?.paymentType,
+          quoteStatus: acceptedMilestone?.status,
+          jobStatus: linked.status,
+        })
+      ) {
         return linked;
       }
     }
@@ -3592,7 +3612,26 @@ export const upsertQuote = async (
   }
 
   const isOpenJob = !target.traderId;
-  if (isOpenJob && existing?.status === QuoteStatus.ACCEPTED) {
+  const acceptedMilestoneEdit = Boolean(
+    existing &&
+      canEditAcceptedMilestoneQuote({
+        paymentType: existing.paymentType,
+        quoteStatus: existing.status,
+        jobStatus: target.status,
+      })
+  );
+  if (
+    acceptedMilestoneEdit &&
+    existing &&
+    isMilestonePaymentType(existing.paymentType) &&
+    milestonePlan.paymentType !== QuotePaymentType.MILESTONE
+  ) {
+    throw new ConflictError(
+      'Accepted milestone quotations cannot be switched to Full & Final.',
+      { code: 'MILESTONE_PAYMENT_MODE_LOCKED' }
+    );
+  }
+  if (isOpenJob && existing?.status === QuoteStatus.ACCEPTED && !acceptedMilestoneEdit) {
     throw new ConflictError(
       'The customer has accepted your quotation. Accept or decline the job instead of editing it.',
       { code: 'QUOTE_ALREADY_ACCEPTED' }
@@ -3618,7 +3657,8 @@ export const upsertQuote = async (
             paymentType: milestonePlan.paymentType,
             notes: body.notes ?? existing.notes,
             status:
-              target.traderId === trader.id && existing.status === QuoteStatus.ACCEPTED
+              existing.status === QuoteStatus.ACCEPTED &&
+              (target.traderId === trader.id || acceptedMilestoneEdit)
                 ? QuoteStatus.ACCEPTED
                 : QuoteStatus.PENDING,
           },
@@ -3651,6 +3691,14 @@ export const upsertQuote = async (
 
     return { quote: saved, milestones: synced };
   });
+
+  // Assigned milestone jobs: keep serviceCharge aligned with the updated quote total.
+  if (acceptedMilestoneEdit && target.traderId === trader.id) {
+    await prisma.job.update({
+      where: { id: jobId },
+      data: { serviceCharge: quote.quotedAmount },
+    });
+  }
 
   const isOpenOrDirect = !target.traderId || target.status === JobStatus.PUBLISHED || target.status === JobStatus.PAYMENT_PENDING;
   if (isOpenOrDirect) await notifyQuoteReceived(trader.id, jobId, quote, existing ? 'UPDATED' : 'NEW');

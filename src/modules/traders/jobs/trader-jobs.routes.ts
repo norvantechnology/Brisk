@@ -477,6 +477,7 @@ router.post(
  *       Job stays PUBLISHED on Discover (does not move to My Jobs).
  *       Response includes hasSubmittedQuote / canUpdateQuote flags.
  *       Alias: POST /traders/jobs/mine/{id}/quotes
+ *       After customer accept, FULL quotes stay locked. MILESTONE unpaid stages can still be edited.
  *
  *       When `isSiteVisitRequired: false` and this trader still has a **PENDING**
  *       (or RESCHEDULE_REQUIRED) site-visit proposal, that visit is cancelled and

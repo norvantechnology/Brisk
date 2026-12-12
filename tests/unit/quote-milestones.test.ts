@@ -5,6 +5,8 @@ import {
   customerMilestoneSummary,
   emptyMilestonePaymentFields,
   isMilestonePaymentType,
+  canEditAcceptedMilestoneQuote,
+  isUnpaidMilestoneBilled,
   toMilestoneApiRow,
   validateMilestonePayload,
   resolveQuoteSummaryServiceCharge,
@@ -410,6 +412,107 @@ export const runQuoteMilestoneTests = () => {
     assert.strictEqual(rows[0].amount, '€ 1000.00');
     assert.ok(!rows.some((r) => r.label.startsWith('Platform Service Fee')));
     pass('Milestone 2/3 Payment Summary shows current stage €1000, not full job');
+  })();
+
+  // ── Accepted FULL stays locked; accepted MILESTONE stays editable ──────
+  (() => {
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'FULL',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'PAYMENT_PENDING',
+      }),
+      false
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'PENDING',
+        jobStatus: 'PUBLISHED',
+      }),
+      false
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'PAYMENT_PENDING',
+      }),
+      true
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'SCHEDULED',
+      }),
+      true
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'IN_PROGRESS',
+      }),
+      true
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'COMPLETED',
+      }),
+      false
+    );
+    assert.strictEqual(
+      canEditAcceptedMilestoneQuote({
+        paymentType: 'MILESTONE',
+        quoteStatus: 'ACCEPTED',
+        jobStatus: 'CANCELLED',
+      }),
+      false
+    );
+    pass('Accepted FULL stays locked; accepted MILESTONE unpaid stages stay editable');
+  })();
+
+  // ── Billed unpaid milestones stay locked; cancelled requests stay editable ─
+  (() => {
+    assert.strictEqual(
+      isUnpaidMilestoneBilled({
+        isPaid: false,
+        status: QuoteMilestoneStatus.PENDING,
+        paymentRequestId: null,
+      }),
+      false
+    );
+    assert.strictEqual(
+      isUnpaidMilestoneBilled({
+        isPaid: false,
+        status: QuoteMilestoneStatus.PENDING,
+        paymentRequestId: 'pr-1',
+        paymentRequestStatus: 'SENT',
+      }),
+      true
+    );
+    assert.strictEqual(
+      isUnpaidMilestoneBilled({
+        isPaid: false,
+        status: QuoteMilestoneStatus.PENDING,
+        paymentRequestId: 'pr-1',
+        paymentRequestStatus: 'CANCELLED',
+      }),
+      false
+    );
+    assert.strictEqual(
+      isUnpaidMilestoneBilled({
+        isPaid: true,
+        status: QuoteMilestoneStatus.COMPLETED,
+        paymentRequestId: 'pr-1',
+        paymentRequestStatus: 'PAID',
+      }),
+      false
+    );
+    pass('Unpaid billed milestones stay locked until the payment request is cancelled');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);

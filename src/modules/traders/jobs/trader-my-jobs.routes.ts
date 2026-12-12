@@ -948,6 +948,9 @@ router.post(
  *       3. **Site Visit + Quotation** (`isSiteVisitRequired: true`, `amount` required, 1–3 `slots` required)
  *       `siteVisitFee` is automatically resolved from Brisk Admin configuration (never sent by client).
  *       Discover alias: `POST /traders/jobs/discover/{id}/quotes`
+ *       After customer accept: FULL quotes stay locked (`QUOTE_ALREADY_ACCEPTED`).
+ *       MILESTONE quotes may still edit unpaid milestones and add new ones until the job is completed.
+ *       Paid milestones and unpaid milestones with a sent payment request stay locked.
  *     parameters:
  *       - in: path
  *         name: id

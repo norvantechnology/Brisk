@@ -32,6 +32,39 @@ export const isMilestonePaymentType = (
   value: string | QuotePaymentType | null | undefined
 ): boolean => String(value ?? QuotePaymentType.FULL).toUpperCase() === QuotePaymentType.MILESTONE;
 
+const ACCEPTED_MILESTONE_CLOSED_JOB_STATUSES = new Set(['COMPLETED', 'CANCELLED']);
+
+/**
+ * After the customer accepts a MILESTONE quotation, the trader may still edit
+ * unpaid milestones and add new ones until the job is completed or cancelled.
+ * FULL accepted quotations stay locked.
+ */
+export const canEditAcceptedMilestoneQuote = (params: {
+  paymentType?: string | null;
+  quoteStatus?: string | null;
+  jobStatus?: string | null;
+}): boolean => {
+  if (!isMilestonePaymentType(params.paymentType)) return false;
+  if (String(params.quoteStatus ?? '') !== 'ACCEPTED') return false;
+  if (!params.jobStatus) return false;
+  return !ACCEPTED_MILESTONE_CLOSED_JOB_STATUSES.has(String(params.jobStatus));
+};
+
+/** Unpaid milestone already sent for payment (SENT/PENDING/PAID). Cancelled requests stay editable. */
+export const isUnpaidMilestoneBilled = (m: {
+  isPaid: boolean;
+  status: QuoteMilestoneStatus | string;
+  paymentRequestId?: string | null;
+  paymentRequestStatus?: string | null;
+}): boolean => {
+  if (m.isPaid || m.status === QuoteMilestoneStatus.COMPLETED || m.status === 'COMPLETED') {
+    return false;
+  }
+  if (!m.paymentRequestId) return false;
+  if (!m.paymentRequestStatus) return true;
+  return String(m.paymentRequestStatus) !== 'CANCELLED';
+};
+
 export const toMilestoneApiRow = (m: {
   id: string;
   title: string;
@@ -209,9 +242,18 @@ export const syncQuoteMilestones = async (
   const existing = await tx.quoteMilestone.findMany({
     where: { quoteId: args.quoteId },
     orderBy: { sortOrder: 'asc' },
+    include: { paymentRequest: { select: { status: true } } },
   });
   const paid = existing.filter(
     (m) => m.isPaid || m.status === QuoteMilestoneStatus.COMPLETED
+  );
+  const billedUnpaid = existing.filter((m) =>
+    isUnpaidMilestoneBilled({
+      isPaid: m.isPaid,
+      status: m.status,
+      paymentRequestId: m.paymentRequestId,
+      paymentRequestStatus: m.paymentRequest?.status ?? null,
+    })
   );
   const paidSum = roundMoney(paid.reduce((s, m) => s + money(m.amount), 0));
 
@@ -249,6 +291,26 @@ export const syncQuoteMilestones = async (
       throw new BadRequestError(
         `Updated quote total (${newTotal}) cannot be less than paid milestones (${paidSum}).`
       );
+    }
+  }
+
+  if (billedUnpaid.length > 0) {
+    const incomingIds = new Set(
+      args.milestones.map((m) => m.id).filter(Boolean) as string[]
+    );
+    for (const billed of billedUnpaid) {
+      if (!incomingIds.has(billed.id)) {
+        throw new BadRequestError('Milestones with a payment request cannot be removed.');
+      }
+      const incoming = args.milestones.find((m) => m.id === billed.id);
+      if (
+        incoming &&
+        (incoming.title !== billed.title ||
+          roundMoney(incoming.amount) !== money(billed.amount) ||
+          (incoming.description ?? null) !== (billed.description ?? null))
+      ) {
+        throw new BadRequestError('Milestones with a payment request cannot be edited.');
+      }
     }
   }
 
