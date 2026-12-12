@@ -1371,6 +1371,19 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
         notes: true,
         status: true,
         requestedAt: true,
+        paymentType: true,
+        milestones: {
+          orderBy: { sortOrder: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            amount: true,
+            status: true,
+            isPaid: true,
+            sortOrder: true,
+          },
+        },
       },
     }),
   ]);
@@ -1628,6 +1641,9 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     quoteAmount: quoteState.quoteAmount,
     quoteNotes: quoteState.quoteNotes,
     quoteStatus: quoteState.quoteStatus,
+    ...(quoteRow
+      ? buildMilestonePaymentFields(quoteRow.paymentType, quoteRow.milestones)
+      : emptyMilestonePaymentFields()),
     siteVisit:
       activeVisit || siteVisit.status === 'RESCHEDULE_REQUIRED'
         ? {
