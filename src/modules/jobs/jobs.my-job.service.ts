@@ -30,6 +30,8 @@ import { resolveIsTraderVatRegistered } from './job-payment-state';
 import {
   buildMilestonePaymentFields,
   customerMilestoneSummary,
+  isMilestonePaymentType,
+  resolveQuoteSummaryServiceCharge,
 } from './quote-milestones';
 import {
   buildCustomerPaymentSummaryList,
@@ -481,16 +483,44 @@ export const getJobQuoteDetail = async (
   const isSiteVisit = Boolean(job.siteVisitRequested);
   const siteVisitPaid = (job.paymentRequests?.length ?? 0) > 0;
   const uncollectedSiteVisitFee = isSiteVisit && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
+  const isMilestoneQuote = isMilestonePaymentType(quote.paymentType);
+  const milestoneSummary = customerMilestoneSummary(quote.paymentType, quote.milestones);
+  const payableOriginal = resolveQuoteSummaryServiceCharge(
+    quote.paymentType,
+    originalAmount,
+    quote.milestones
+  );
+  let payableDisplayAmount = payableOriginal;
+  if (isMilestoneQuote && originalCurrency !== customerCurrency) {
+    try {
+      const converted = await convertAmount(payableOriginal, originalCurrency, customerCurrency);
+      payableDisplayAmount = converted.amount;
+    } catch {
+      payableDisplayAmount = round2(payableOriginal * exchangeRate);
+    }
+  } else if (!isMilestoneQuote) {
+    payableDisplayAmount = displayAmount;
+  }
+
+  // FULL: discount on full quote. MILESTONE: discount on the current due stage only.
+  const discountBase = isMilestoneQuote ? payableDisplayAmount : displayAmount;
   const traderOfferDiscount = job.offer
     ? computeTraderOfferDiscount(
-      displayAmount,
+      discountBase,
       job.offer.discountType,
       money(job.offer.discountValue)
     )
     : 0;
 
   const quoteInv = quote.status === QuoteStatus.ACCEPTED ? inv : null;
-  const pricingRule = !quoteInv
+  const invoiceMatchesCurrentMilestone =
+    !isMilestoneQuote ||
+    !quoteInv ||
+    isInvoicePaid ||
+    payableOriginal <= 0 ||
+    Math.abs(money(quoteInv.serviceCharge) - payableOriginal) <= 0.009;
+  const useQuoteInvoice = Boolean(quoteInv && invoiceMatchesCurrentMilestone);
+  const pricingRule = !useQuoteInvoice
     ? await resolvePricingRuleForJob({
       subcategoryId: job.subcategoryId,
       categoryId: job.categoryId,
@@ -502,7 +532,7 @@ export const getJobQuoteDetail = async (
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
 
-  const bd = quoteInv
+  const bd = useQuoteInvoice && quoteInv
     ? {
       serviceCharge: money(quoteInv.serviceCharge),
       siteVisitFee: money(quoteInv.siteVisitFee),
@@ -533,7 +563,7 @@ export const getJobQuoteDetail = async (
     }
     : (() => {
       const calculated = computeInvoiceBreakdown({
-        serviceCharge: displayAmount,
+        serviceCharge: payableDisplayAmount,
         traderOfferDiscount,
         promoDiscount: 0,
         materialsTotal: 0,
@@ -663,7 +693,13 @@ export const getJobQuoteDetail = async (
     selectionStatus,
     invoiceId,
     ...buildMilestonePaymentFields(quote.paymentType, quote.milestones),
-    ...customerMilestoneSummary(quote.paymentType, quote.milestones),
+    ...milestoneSummary,
+    // Converted current-stage amount (MILESTONE) for Payment Summary / Accept & Pay.
+    dueNowAmount: isMilestoneQuote
+      ? milestoneSummary.dueNowAmount > 0
+        ? payableDisplayAmount
+        : 0
+      : milestoneSummary.dueNowAmount,
     canAccept:
       (isOpen && quote.status === QuoteStatus.PENDING) ||
       (job.status === JobStatus.PAYMENT_PENDING &&

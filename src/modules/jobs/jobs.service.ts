@@ -675,6 +675,11 @@ const jobInclude = {
       status: true,
       notes: true,
       createdAt: true,
+      paymentType: true,
+      milestones: {
+        orderBy: { sortOrder: 'asc' as const },
+        select: { amount: true, status: true, isPaid: true, sortOrder: true },
+      },
       trader: {
         select: {
           id: true,
@@ -2136,6 +2141,7 @@ const buildCustomerJobView = async (
         materialsTotal: true,
         siteVisitFee: true,
         platformFee: true,
+        platformFeeVat: true,
         vatAmount: true,
         totalAmount: true,
         currencyCode: true,
@@ -2585,6 +2591,68 @@ const buildCustomerJobView = async (
     });
   }
 
+  // Milestone M2+: Job Details Payment Summary shows only the current due stage.
+  // FULL / materials / completed history stay on the existing combined totals.
+  const acceptedMilestoneQuote = ((job as any).quotes ?? []).find(
+    (q: { status: string; paymentType?: string | null }) =>
+      q.status === 'ACCEPTED' && String(q.paymentType ?? '').toUpperCase() === 'MILESTONE'
+  );
+  const pendingMilestoneStage =
+    acceptedMilestoneQuote && kind !== 'COMPLETED' && !cancelled
+      ? sentRequests.find(
+          (r) =>
+            r.type === 'PARTIAL' &&
+            money(r.materialsTotal) <= 0 &&
+            money(r.serviceCharge) > 0
+        ) ?? null
+      : null;
+
+  let displayServiceFee = serviceFee;
+  let displayMaterialsTotal = materialsTotal;
+  let displaySiteVisitFee = shownSiteVisitFee;
+  let displayPlatformFee = processingFee;
+  let displayTraderVat = invTraderVat;
+  let displayFeeVat = invFeeVat;
+  let displayDiscount = discount;
+  let displayTraderDiscount = invTraderDiscount;
+  let displayPromoDiscount = invPromoDiscount;
+  let displayVatAmount = vatAmount;
+  let displayVatPercentage = vatPercentage;
+  let displayTotalAmount = totalAmount;
+  if (pendingMilestoneStage) {
+    displayServiceFee = money(pendingMilestoneStage.serviceCharge);
+    displayMaterialsTotal = money(pendingMilestoneStage.materialsTotal);
+    displaySiteVisitFee = money(pendingMilestoneStage.siteVisitFee);
+    displayPlatformFee = money(pendingMilestoneStage.platformFee);
+    displayFeeVat = money(pendingMilestoneStage.platformFeeVat);
+    displayTraderVat = round2(Math.max(0, money(pendingMilestoneStage.vatAmount) - displayFeeVat));
+    displayDiscount = 0;
+    displayTraderDiscount = 0;
+    displayPromoDiscount = 0;
+    displayVatAmount = money(pendingMilestoneStage.vatAmount);
+    displayVatPercentage =
+      displayServiceFee > 0 ? round2((displayVatAmount / displayServiceFee) * 100) : 0;
+    displayTotalAmount = money(pendingMilestoneStage.totalAmount);
+    paymentSummaryList.length = 0;
+    paymentSummaryList.push(
+      ...buildCustomerPaymentSummaryList({
+        serviceFee: displayServiceFee,
+        materialsTotal: displayMaterialsTotal,
+        siteVisitFee: displaySiteVisitFee,
+        platformFee: displayPlatformFee,
+        platformFeeType: feeTypeForLabel,
+        platformFeePercentage: feeTypeForLabel === 'FIXED' ? null : feePct,
+        currencySymbol,
+        traderVatAmount: displayTraderVat,
+        traderVatPercent: invTraderVatPct,
+        platformFeeVat: displayFeeVat,
+        platformFeeVatPercent: defaultFeeVatPct,
+        totalVat: displayVatAmount,
+        formatCur,
+      })
+    );
+  }
+
   const activeSiteVisit =
     ((job as any).siteVisitRequests ?? []).find((v: any) => v.status !== 'CANCELLED') ?? null;
   const hasPendingSiteVisit = Boolean(activeSiteVisit && activeSiteVisit.status === 'PENDING');
@@ -2734,49 +2802,51 @@ const buildCustomerJobView = async (
       }
       : null,
     completionPhotos: proofPhotos.map((p) => p.photoUrl),
-    totalAmount,
-    formattedTotalAmount: formatCur(totalAmount),
+    totalAmount: displayTotalAmount,
+    formattedTotalAmount: formatCur(displayTotalAmount),
     paymentSummary: {
-      serviceFee: isAwaitingQuoteAcceptance ? 0 : isSiteVisit ? 0 : serviceFee,
-      traderDiscount: isAwaitingQuoteAcceptance ? 0 : invTraderDiscount,
-      materialsTotal: isAwaitingQuoteAcceptance ? 0 : materialsTotal,
+      serviceFee: isAwaitingQuoteAcceptance ? 0 : pendingMilestoneStage ? displayServiceFee : isSiteVisit ? 0 : serviceFee,
+      traderDiscount: isAwaitingQuoteAcceptance ? 0 : displayTraderDiscount,
+      materialsTotal: isAwaitingQuoteAcceptance ? 0 : displayMaterialsTotal,
       siteVisitFee: isAwaitingQuoteAcceptance
         ? 0
-        : isSiteVisit
-          ? siteVisitFeePart > 0
-            ? siteVisitFeePart
-            : serviceFee
-          : siteVisitFeePart,
-      traderVat: isAwaitingQuoteAcceptance ? 0 : invTraderVat,
+        : pendingMilestoneStage
+          ? displaySiteVisitFee
+          : isSiteVisit
+            ? siteVisitFeePart > 0
+              ? siteVisitFeePart
+              : serviceFee
+            : siteVisitFeePart,
+      traderVat: isAwaitingQuoteAcceptance ? 0 : displayTraderVat,
       traderSubtotal: isAwaitingQuoteAcceptance
         ? 0
         : round2(
-          Math.max(0, serviceFee - invTraderDiscount) +
-          materialsTotal +
-          shownSiteVisitFee +
-          invTraderVat
+          Math.max(0, displayServiceFee - displayTraderDiscount) +
+          displayMaterialsTotal +
+          displaySiteVisitFee +
+          displayTraderVat
         ),
-      processingFee: isAwaitingQuoteAcceptance ? 0 : processingFee,
-      vatOnPlatformFee: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
-      platformFeeVat: isAwaitingQuoteAcceptance ? 0 : invFeeVat,
-      promoDiscount: isAwaitingQuoteAcceptance ? 0 : invPromoDiscount,
-      discount: isAwaitingQuoteAcceptance ? 0 : discount,
-      vatPercentage: isAwaitingQuoteAcceptance ? 0 : vatPercentage,
-      vatAmount: isAwaitingQuoteAcceptance ? 0 : vatAmount,
+      processingFee: isAwaitingQuoteAcceptance ? 0 : displayPlatformFee,
+      vatOnPlatformFee: isAwaitingQuoteAcceptance ? 0 : displayFeeVat,
+      platformFeeVat: isAwaitingQuoteAcceptance ? 0 : displayFeeVat,
+      promoDiscount: isAwaitingQuoteAcceptance ? 0 : displayPromoDiscount,
+      discount: isAwaitingQuoteAcceptance ? 0 : displayDiscount,
+      vatPercentage: isAwaitingQuoteAcceptance ? 0 : displayVatPercentage,
+      vatAmount: isAwaitingQuoteAcceptance ? 0 : displayVatAmount,
       totalPaid,
       amountDue,
-      totalAmount,
-      formattedTotalAmount: formatCur(totalAmount),
+      totalAmount: displayTotalAmount,
+      formattedTotalAmount: formatCur(displayTotalAmount),
       paymentStatus,
       currencyCode,
       currencySymbol,
       cardBrand: card?.brand ?? null,
       cardLast4: card?.last4 ?? null,
       /** Legacy keys — same values as serviceFee / processingFee / -discount / billed total. */
-      baseRate: isAwaitingQuoteAcceptance ? 0 : isSiteVisit ? 0 : serviceFee,
-      platformFee: isAwaitingQuoteAcceptance ? 0 : processingFee,
-      offerApplied: !isAwaitingQuoteAcceptance && discount > 0 ? -discount : 0,
-      netPayout: totalAmount,
+      baseRate: isAwaitingQuoteAcceptance ? 0 : pendingMilestoneStage ? displayServiceFee : isSiteVisit ? 0 : serviceFee,
+      platformFee: isAwaitingQuoteAcceptance ? 0 : displayPlatformFee,
+      offerApplied: !isAwaitingQuoteAcceptance && displayDiscount > 0 ? -displayDiscount : 0,
+      netPayout: displayTotalAmount,
       confirmedPayments,
     },
     paymentSummaryList,

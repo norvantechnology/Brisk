@@ -15,7 +15,11 @@ import {
   TraderPaymentRequestType,
   TraderSiteVisitStatus,
 } from '@prisma/client';
-import { markFirstPendingMilestonePaidForQuote } from '../jobs/quote-milestones';
+import {
+  isMilestonePaymentType,
+  markFirstPendingMilestonePaidForQuote,
+  resolveQuoteSummaryServiceCharge,
+} from '../jobs/quote-milestones';
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { env } from '../../config/env';
@@ -133,7 +137,19 @@ const invoiceJobInclude = {
   },
   claim: { select: { id: true, status: true } },
   photos: { take: 1, orderBy: { createdAt: 'asc' as const } },
-  quotes: { where: { status: QuoteStatus.ACCEPTED }, select: { id: true }, take: 1 },
+  quotes: {
+    where: { status: QuoteStatus.ACCEPTED },
+    select: {
+      id: true,
+      paymentType: true,
+      quotedAmount: true,
+      milestones: {
+        orderBy: { sortOrder: 'asc' as const },
+        select: { amount: true, status: true, isPaid: true, sortOrder: true },
+      },
+    },
+    take: 1,
+  },
 } satisfies Prisma.JobInclude;
 
 const invoiceTraderSelect = {
@@ -813,8 +829,27 @@ const ensureInvoiceTotalsConsistent = async (invoice: InvoiceWithRelations) => {
     subcategoryId: (job as any)?.subcategory?.id ?? (job as any)?.subcategoryId,
     categoryId: (job as any)?.category?.id ?? (job as any)?.categoryId,
   });
+
+  const acceptedQuote = (job as { quotes?: Array<{
+    paymentType?: string | null;
+    quotedAmount?: Prisma.Decimal | number;
+    milestones?: Array<{ amount: Prisma.Decimal | number; status: any; isPaid: boolean }>;
+  }> }).quotes?.[0];
+  const dueMilestone =
+    acceptedQuote && isMilestonePaymentType(acceptedQuote.paymentType)
+      ? resolveQuoteSummaryServiceCharge(
+          acceptedQuote.paymentType,
+          acceptedQuote.quotedAmount ?? 0,
+          acceptedQuote.milestones
+        )
+      : 0;
+  const serviceCharge =
+    dueMilestone > 0 && Math.abs(money(invoice.serviceCharge) - dueMilestone) > 0.009
+      ? dueMilestone
+      : money(invoice.serviceCharge);
+
   const breakdown = computeInvoiceBreakdown({
-    serviceCharge: money(invoice.serviceCharge),
+    serviceCharge,
     traderOfferDiscount: money(invoice.traderOfferDiscount),
     promoDiscount: money(invoice.promoDiscount),
     materialsTotal: money(invoice.materialsTotal),
@@ -826,6 +861,7 @@ const ensureInvoiceTotalsConsistent = async (invoice: InvoiceWithRelations) => {
   });
 
   const drift =
+    money(invoice.serviceCharge) !== breakdown.serviceCharge ||
     money(invoice.platformFee) !== breakdown.platformFee ||
     money(invoice.tax) !== breakdown.tax ||
     money(invoice.totalAmount) !== breakdown.totalAmount ||
@@ -838,6 +874,7 @@ const ensureInvoiceTotalsConsistent = async (invoice: InvoiceWithRelations) => {
   return prisma.invoice.update({
     where: { id: invoice.id },
     data: {
+      serviceCharge: breakdown.serviceCharge,
       promoDiscount: breakdown.promoDiscount,
       platformFee: breakdown.platformFee,
       platformFeeVat: breakdown.platformFeeVat,

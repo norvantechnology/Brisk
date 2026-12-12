@@ -114,6 +114,34 @@ export const customerMilestoneSummary = (
   return { amountPaid, dueNowAmount, fundedPercentage };
 };
 
+/**
+ * Customer Payment Summary base:
+ * FULL = full quote. MILESTONE = current unpaid PENDING stage (fallback first unpaid).
+ * Fully paid milestone quotes return 0 so callers can keep the paid invoice.
+ */
+export const resolveQuoteSummaryServiceCharge = (
+  paymentType: QuotePaymentType | string | null | undefined,
+  quotedAmount: Prisma.Decimal | number,
+  milestones: Array<{
+    amount: Prisma.Decimal | number;
+    status: QuoteMilestoneStatus;
+    isPaid: boolean;
+  }> | null | undefined
+): number => {
+  const quoteAmt = money(quotedAmount);
+  if (!isMilestonePaymentType(paymentType)) return quoteAmt;
+  const summary = customerMilestoneSummary(paymentType, milestones);
+  if (summary.dueNowAmount > 0) return summary.dueNowAmount;
+  // Before any payment, statuses can drift; still bill the first unpaid stage (M1).
+  if (summary.amountPaid <= 0) {
+    const firstUnpaid = (milestones ?? []).find(
+      (m) => !m.isPaid && m.status !== QuoteMilestoneStatus.COMPLETED
+    );
+    return firstUnpaid ? money(firstUnpaid.amount) : quoteAmt;
+  }
+  return 0;
+};
+
 export const validateMilestonePayload = (input: {
   paymentType?: string | null;
   amount?: number | null;

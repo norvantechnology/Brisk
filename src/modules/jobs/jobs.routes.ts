@@ -1413,6 +1413,8 @@ router.delete('/:id', ...customerOnly, validate(cancelJobSchema), controller.can
  *       Returns `hasSiteVisit`, `requestId`, `slots[]` (`id`, `date`, `isSelected` — `false` for newly proposed reschedule slots),
  *       payment breakdown (`amount`, `totalAmount`, `formattedTotalAmount`, `currencySymbol`, `currencyCode`, `paymentSummaryList`),
  *       and `selectionStatus` (`ACCEPT QUOTE` | `RESCHEDULE` | `PAYMENT PENDING` | `COMPLETED`).
+ *       FULL quotes: Payment Summary uses the full quote amount.
+ *       MILESTONE quotes: Payment Summary / `totalAmount` use the current due milestone plus VAT and platform fees. `quoteAmount` remains the full job quote.
  *       Accept via `POST /jobs/{id}/quotes/{quoteId}/accept` (chained after `confirm` slot when `hasSiteVisit=true`).
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }

@@ -100,7 +100,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
       ? prisma.quote.findFirst({
           where: { jobId, traderId: job.traderId },
           orderBy: { createdAt: 'desc' },
-          select: { quotedAmount: true, currencyCode: true },
+          select: { quotedAmount: true, currencyCode: true, paymentType: true },
         })
       : null,
   ]);
@@ -150,28 +150,75 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const invoicePaidAmount =
     (invoice?.payments?.length ?? 0) > 0 ? money(invoice?.totalAmount) : 0;
   const amountPaid = round2(paidRequestsAmount + invoicePaidAmount);
-  const dueBalance = round2(Math.max(0, totalJobAmount - amountPaid));
 
-  const paymentSummaryList = buildPaymentSummary({
-    serviceFee: calc.serviceCharge,
-    traderDiscount: calc.traderOfferDiscount,
-    materialsTotal: calc.materialsTotal,
-    materials: (job.materials ?? []).map((m) => ({
-      name: m.name,
-      description: m.detail ?? '',
-      price: `${currencySymbol} ${money(m.price).toFixed(2)}`,
-    })),
-    siteVisitFee: calc.siteVisitFee,
-    promoDiscount: calc.promoDiscount,
-    platformFee: calc.platformFee,
+  const isMilestoneJob = String(quote?.paymentType ?? '').toUpperCase() === 'MILESTONE';
+  const pendingMilestoneStage =
+    isMilestoneJob &&
+    pendingRequest &&
+    pendingRequest.type === TraderPaymentRequestType.PARTIAL &&
+    money(pendingRequest.materialsTotal) <= 0 &&
+    money(pendingRequest.serviceCharge) > 0
+      ? pendingRequest
+      : null;
+  const pendingMaterialsRequest = Boolean(
+    pendingRequest && money(pendingRequest.materialsTotal) > 0
+  );
+  const dueBalance = isMilestoneJob && !pendingMaterialsRequest
+    ? round2(pendingMilestoneStage ? money(pendingMilestoneStage.totalAmount) : 0)
+    : round2(Math.max(0, totalJobAmount - amountPaid));
+
+  const summaryServiceFee = pendingMilestoneStage
+    ? money(pendingMilestoneStage.serviceCharge)
+    : calc.serviceCharge;
+  const summaryMaterialsTotal = pendingMilestoneStage
+    ? money(pendingMilestoneStage.materialsTotal)
+    : calc.materialsTotal;
+  const summarySiteVisitFee = pendingMilestoneStage
+    ? money(pendingMilestoneStage.siteVisitFee)
+    : calc.siteVisitFee;
+  const summaryPlatformFee = pendingMilestoneStage
+    ? money(pendingMilestoneStage.platformFee)
+    : calc.platformFee;
+  const summaryPlatformFeeVat = pendingMilestoneStage
+    ? money(pendingMilestoneStage.platformFeeVat)
+    : calc.platformFeeVat;
+  const summaryTraderVat = pendingMilestoneStage
+    ? round2(Math.max(0, money(pendingMilestoneStage.vatAmount) - summaryPlatformFeeVat))
+    : calc.traderVatAmount;
+  const summaryTraderVatPct = pendingMilestoneStage
+    ? money(pendingMilestoneStage.vatRate)
+    : Math.round(calc.traderVatRate * 10000) / 100;
+  const summaryTax = pendingMilestoneStage
+    ? money(pendingMilestoneStage.vatAmount)
+    : calc.tax;
+  const summaryDueTotal = pendingMilestoneStage
+    ? money(pendingMilestoneStage.totalAmount)
+    : calc.totalAmount;
+
+  const paymentSummaryList = isMilestoneJob && !pendingMilestoneStage && !pendingMaterialsRequest
+    ? []
+    : buildPaymentSummary({
+    serviceFee: summaryServiceFee,
+    traderDiscount: pendingMilestoneStage ? 0 : calc.traderOfferDiscount,
+    materialsTotal: summaryMaterialsTotal,
+    materials: pendingMilestoneStage
+      ? []
+      : (job.materials ?? []).map((m) => ({
+          name: m.name,
+          description: m.detail ?? '',
+          price: `${currencySymbol} ${money(m.price).toFixed(2)}`,
+        })),
+    siteVisitFee: summarySiteVisitFee,
+    promoDiscount: pendingMilestoneStage ? 0 : calc.promoDiscount,
+    platformFee: summaryPlatformFee,
     platformFeeType: calc.platformFeeType,
     platformFeePercentage: calc.platformFeePercentage,
     currencySymbol,
-    traderVatAmount: calc.traderVatAmount,
-    traderVatPercent: Math.round(calc.traderVatRate * 10000) / 100,
-    platformFeeVat: calc.platformFeeVat,
+    traderVatAmount: summaryTraderVat,
+    traderVatPercent: summaryTraderVatPct,
+    platformFeeVat: summaryPlatformFeeVat,
     platformFeeVatPercent: Math.round(calc.platformFeeVatRate * 10000) / 100,
-    totalVat: calc.tax,
+    totalVat: summaryTax,
     formatCur: (n: number) => `${currencySymbol} ${n.toFixed(2)}`,
   });
 
@@ -180,35 +227,53 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     return `${symbol} ${val}`;
   };
 
-  const breakdownList: Array<{ title: string; amount: string; label?: string }> = [
-    {
-      title: 'Quote Price',
-      amount: `${currencySymbol} ${calc.serviceCharge}`,
-    },
-    ...(calc.materialsTotal > 0
-      ? [{ title: 'Materials & Consumables', amount: `${currencySymbol} ${calc.materialsTotal}` }]
-      : []),
-    ...(calc.siteVisitFee > 0
-      ? [{ title: 'Site Visit Fee', amount: `${currencySymbol} ${calc.siteVisitFee}` }]
-      : []),
-    ...(calc.traderVatAmount > 0
-      ? [{ title: `Trader VAT (${Math.round(calc.traderVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.traderVatAmount}` }]
-      : []),
-    {
-      title: 'Platform Fee',
-      amount: `${currencySymbol} ${calc.platformFee}`,
-    },
-    ...(calc.platformFeeVat > 0
-      ? [{ title: `VAT on Platform Fee (${Math.round(calc.platformFeeVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.platformFeeVat}` }]
-      : []),
-    {
-      title: 'Offer Discount',
-      amount: offerDiscount !== 0
-        ? formatAmountString(offerDiscount, currencySymbol)
-        : `${currencySymbol} 0`,
-      ...(offerLabel ? { label: offerLabel } : {}),
-    },
-  ];
+  const breakdownList: Array<{ title: string; amount: string; label?: string }> = pendingMilestoneStage
+    ? [
+        {
+          title: pendingMilestoneStage.title?.trim() || 'Current Milestone',
+          amount: `${currencySymbol} ${summaryServiceFee}`,
+        },
+        ...(summaryTraderVat > 0
+          ? [{ title: `Trader VAT (${summaryTraderVatPct}%)`, amount: `${currencySymbol} ${summaryTraderVat}` }]
+          : []),
+        ...(summaryPlatformFee > 0
+          ? [{ title: 'Platform Fee', amount: `${currencySymbol} ${summaryPlatformFee}` }]
+          : []),
+        ...(summaryPlatformFeeVat > 0
+          ? [{ title: 'VAT on Platform Fee', amount: `${currencySymbol} ${summaryPlatformFeeVat}` }]
+          : []),
+      ]
+    : isMilestoneJob && !pendingMaterialsRequest
+      ? []
+      : [
+        {
+          title: 'Quote Price',
+          amount: `${currencySymbol} ${calc.serviceCharge}`,
+        },
+        ...(calc.materialsTotal > 0
+          ? [{ title: 'Materials & Consumables', amount: `${currencySymbol} ${calc.materialsTotal}` }]
+          : []),
+        ...(calc.siteVisitFee > 0
+          ? [{ title: 'Site Visit Fee', amount: `${currencySymbol} ${calc.siteVisitFee}` }]
+          : []),
+        ...(calc.traderVatAmount > 0
+          ? [{ title: `Trader VAT (${Math.round(calc.traderVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.traderVatAmount}` }]
+          : []),
+        {
+          title: 'Platform Fee',
+          amount: `${currencySymbol} ${calc.platformFee}`,
+        },
+        ...(calc.platformFeeVat > 0
+          ? [{ title: `VAT on Platform Fee (${Math.round(calc.platformFeeVatRate * 10000) / 100}%)`, amount: `${currencySymbol} ${calc.platformFeeVat}` }]
+          : []),
+        {
+          title: 'Offer Discount',
+          amount: offerDiscount !== 0
+            ? formatAmountString(offerDiscount, currencySymbol)
+            : `${currencySymbol} 0`,
+          ...(offerLabel ? { label: offerLabel } : {}),
+        },
+      ];
 
   // paymentProgress array as specified by Dipen
   const paidProgress = requests
@@ -301,7 +366,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     title: job.title,
     invoiceId,
     jobCategory,
-    totalJobAmount,
+    totalJobAmount: isMilestoneJob ? (pendingMilestoneStage ? summaryDueTotal : amountPaid) : totalJobAmount,
     amountPaid,
     dueBalance,
     currencyCode,

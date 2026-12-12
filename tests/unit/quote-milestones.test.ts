@@ -7,10 +7,12 @@ import {
   isMilestonePaymentType,
   toMilestoneApiRow,
   validateMilestonePayload,
+  resolveQuoteSummaryServiceCharge,
   MILESTONE_MIN,
   MILESTONE_MAX,
 } from '../../src/modules/jobs/quote-milestones';
 import { BadRequestError } from '../../src/utils/errors';
+import { buildCustomerPaymentSummaryList, computeInvoiceBreakdown } from '../../src/modules/jobs/jobs.service';
 
 /**
  * Milestone payment helpers — validation, API shaping, customer summary math.
@@ -311,6 +313,103 @@ export const runQuoteMilestoneTests = () => {
     ]);
     assert.strictEqual(afterM1.fundedPercentage, 40);
     pass('Dipen sample plan 400+300+300 and 40% funded after M1');
+  })();
+
+  // ── Payment Summary base: FULL vs current milestone ───────────────────
+  (() => {
+    const plan = [
+      { amount: 1000, status: QuoteMilestoneStatus.PENDING, isPaid: false },
+      { amount: 1000, status: QuoteMilestoneStatus.LOCKED, isPaid: false },
+      { amount: 1000, status: QuoteMilestoneStatus.LOCKED, isPaid: false },
+    ];
+    assert.strictEqual(resolveQuoteSummaryServiceCharge('FULL', 3000, plan), 3000);
+    assert.strictEqual(resolveQuoteSummaryServiceCharge('MILESTONE', 3000, plan), 1000);
+    pass('Payment Summary base: FULL keeps 3000, MILESTONE uses current M1 1000');
+  })();
+
+  (() => {
+    const afterM1 = [
+      { amount: 1000, status: QuoteMilestoneStatus.COMPLETED, isPaid: true },
+      { amount: 1000, status: QuoteMilestoneStatus.LOCKED, isPaid: false },
+      { amount: 1000, status: QuoteMilestoneStatus.LOCKED, isPaid: false },
+    ];
+    assert.strictEqual(resolveQuoteSummaryServiceCharge('MILESTONE', 3000, afterM1), 0);
+    pass('Payment Summary base after M1 paid is 0 until next milestone is unlocked');
+  })();
+
+  (() => {
+    const m2Due = [
+      { amount: 1000, status: QuoteMilestoneStatus.COMPLETED, isPaid: true },
+      { amount: 1000, status: QuoteMilestoneStatus.PENDING, isPaid: false },
+      { amount: 1000, status: QuoteMilestoneStatus.LOCKED, isPaid: false },
+    ];
+    assert.strictEqual(resolveQuoteSummaryServiceCharge('MILESTONE', 3000, m2Due), 1000);
+    pass('Payment Summary base after unlock uses current M2 amount');
+  })();
+
+  // ── Screenshot example: M1 Payment Summary must not use full €3000 ─────
+  (() => {
+    const full = computeInvoiceBreakdown({
+      serviceCharge: 3000,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+    const m1 = computeInvoiceBreakdown({
+      serviceCharge: 1000,
+      traderOfferDiscount: 0,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+    });
+    assert.strictEqual(full.serviceCharge, 3000);
+    assert.strictEqual(full.traderVatAmount, 405);
+    assert.strictEqual(full.platformFee, 300);
+    assert.strictEqual(full.platformFeeVat, 69);
+    assert.strictEqual(full.totalAmount, 3774);
+
+    assert.strictEqual(m1.serviceCharge, 1000);
+    assert.strictEqual(m1.traderVatAmount, 135);
+    assert.strictEqual(m1.platformFee, 100);
+    assert.strictEqual(m1.platformFeeVat, 23);
+    assert.strictEqual(m1.totalAmount, 1258);
+
+    const formatCur = (amt: number) => `€ ${Math.abs(amt).toFixed(2)}`;
+    const rows = buildCustomerPaymentSummaryList({
+      serviceFee: m1.serviceCharge,
+      platformFee: m1.platformFee,
+      platformFeeType: 'PERCENTAGE',
+      platformFeePercentage: 10,
+      traderVatAmount: m1.traderVatAmount,
+      traderVatPercent: 13.5,
+      platformFeeVat: m1.platformFeeVat,
+      platformFeeVatPercent: 23,
+      totalVat: m1.tax,
+      formatCur,
+    });
+    assert.strictEqual(rows[0].label, 'Base Service Amount');
+    assert.strictEqual(rows[0].amount, '€ 1000.00');
+    assert.ok(rows.some((r) => r.label === 'Trader VAT (13.5%)' && r.amount === '€ 135.00'));
+    assert.ok(rows.some((r) => r.label === 'Trader Subtotal' && r.amount === '€ 1135.00'));
+    assert.ok(rows.some((r) => r.label === 'Platform Service Fee (10%)' && r.amount === '€ 100.00'));
+    assert.ok(rows.some((r) => r.label === 'VAT on Platform Fee (23%)' && r.amount === '€ 23.00'));
+    pass('Milestone Payment Summary breakdown uses M1 €1000 → €1258, not full €3774');
+  })();
+
+  // ── Later milestone uses existing partial-payment amount style ─────────
+  (() => {
+    const formatCur = (amt: number) => `€ ${Math.abs(amt).toFixed(2)}`;
+    const rows = buildCustomerPaymentSummaryList({
+      serviceFee: 1000,
+      platformFee: 0,
+      traderVatAmount: 0,
+      platformFeeVat: 0,
+      totalVat: 0,
+      formatCur,
+    });
+    assert.strictEqual(rows[0].label, 'Base Service Amount');
+    assert.strictEqual(rows[0].amount, '€ 1000.00');
+    assert.ok(!rows.some((r) => r.label.startsWith('Platform Service Fee')));
+    pass('Milestone 2/3 Payment Summary shows current stage €1000, not full job');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);
