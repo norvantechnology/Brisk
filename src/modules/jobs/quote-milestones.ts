@@ -50,6 +50,20 @@ export const canEditAcceptedMilestoneQuote = (params: {
   return !ACCEPTED_MILESTONE_CLOSED_JOB_STATUSES.has(String(params.jobStatus));
 };
 
+export const hasUnpaidMilestones = (
+  milestones?: Array<{ isPaid?: boolean; status?: string | null }> | null
+): boolean =>
+  (milestones ?? []).some(
+    (m) => !m.isPaid && String(m.status ?? '') !== QuoteMilestoneStatus.COMPLETED
+  );
+
+/** Milestone jobs with unpaid stages must use request-partial-payment, including after finish. */
+export const shouldUseMilestonePartialPayment = (quote?: {
+  paymentType?: string | null;
+  milestones?: Array<{ isPaid?: boolean; status?: string | null }> | null;
+} | null): boolean =>
+  Boolean(quote && isMilestonePaymentType(quote.paymentType) && hasUnpaidMilestones(quote.milestones));
+
 /** Unpaid milestone already sent for payment (SENT/PENDING/PAID). Cancelled requests stay editable. */
 export const isUnpaidMilestoneBilled = (m: {
   isPaid: boolean;

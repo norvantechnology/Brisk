@@ -21,6 +21,7 @@ import {
   buildMilestonePaymentFields,
   canEditAcceptedMilestoneQuote,
   isMilestonePaymentType,
+  shouldUseMilestonePartialPayment,
   syncQuoteMilestones,
   unlockNextLockedMilestone,
   validateMilestonePayload,
@@ -825,19 +826,21 @@ const buildActions = (job: MyJobRow, traderId: string) => {
     (job.status === JobStatus.PUBLISHED ||
       job.status === JobStatus.QUOTED ||
       (Boolean(visit) && !assignedToThis));
+  const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
   const canRequestPayment =
     assignedToThis &&
     !hasFinalPaymentRequest(job) &&
     !hasOpenPartial &&
-    Boolean(bookingFinished);
+    Boolean(bookingFinished) &&
+    !milestonePartialDue;
   const canRequestPartialPayment =
     assignedToThis &&
     bookingArrived &&
-    !bookingFinished &&
-    isInProgress &&
     job.status !== JobStatus.CANCELLED &&
     remainingBalance > 0 &&
-    !hasOpenPartial;
+    !hasOpenPartial &&
+    ((!bookingFinished && isInProgress) ||
+      (milestonePartialDue && Boolean(job.quotes[0]?.milestones?.some((m) => m.isPaid))));
   const canCompleteSiteVisit =
     Boolean(hasActiveVisit) &&
     !visitCompleted &&
@@ -1236,7 +1239,13 @@ const myJobCardSelect = (traderId: string) =>
           where: { traderId },
           orderBy: { createdAt: 'desc' },
           take: 1,
-          select: { quotedAmount: true, status: true, currencyCode: true },
+          select: {
+            quotedAmount: true,
+            status: true,
+            currencyCode: true,
+            paymentType: true,
+            milestones: { select: { isPaid: true, status: true } },
+          },
         },
         siteVisitRequests: {
           // Keep cancelled visits so cancelled site-visit jobs still get siteVisit=true.
@@ -1599,7 +1608,9 @@ const myJobCardMapper =
       const hasProof = job.photos.length > 0;
       primaryAction = hasProof ? 'FINISH' : 'UPLOAD_PROOF';
     } else if (flowStatus === 'PAYMENT_REQUEST_PENDING' || (job.booking?.finishedAt && !finalRequested)) {
-      primaryAction = 'REQUEST_PAYMENT';
+      primaryAction = shouldUseMilestonePartialPayment(job.quotes[0])
+        ? 'REQUEST_PARTIAL_PAYMENT'
+        : 'REQUEST_PAYMENT';
     } else if (job.status === JobStatus.PAYMENT_PENDING || flowStatus === 'AWAITING_PAYMENT') {
       primaryAction = 'AWAITING_PAYOUT';
     } else if (job.status === JobStatus.COMPLETED || flowStatus === 'COMPLETED') {
@@ -3083,14 +3094,25 @@ export const submitJobCompletion = async (
     preferredCurrency: trader.user.preferredCurrency,
     country: trader.country,
   });
+  const milestonePartialDue =
+    !isFullyPaidAlready && shouldUseMilestonePartialPayment(fresh.quotes[0]);
   return {
     ...payload,
     flowStatus: (isFullyPaidAlready ? 'COMPLETED' : 'PAYMENT_REQUEST_PENDING') as FlowStatus,
     statusLabel: isFullyPaidAlready ? 'Completed' : 'Payment Request Pending',
     proofPhotosAdded: photoUrls.length,
-    nextStep: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
-    canRequestPayment: !isFullyPaidAlready,
-    primaryAction: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
+    nextStep: isFullyPaidAlready
+      ? 'COMPLETED'
+      : milestonePartialDue
+        ? 'REQUEST_PARTIAL_PAYMENT'
+        : 'REQUEST_PAYMENT',
+    canRequestPayment: !isFullyPaidAlready && !milestonePartialDue,
+    canRequestPartialPayment: milestonePartialDue,
+    primaryAction: isFullyPaidAlready
+      ? 'COMPLETED'
+      : milestonePartialDue
+        ? 'REQUEST_PARTIAL_PAYMENT'
+        : 'REQUEST_PAYMENT',
   };
 };
 
@@ -3131,6 +3153,7 @@ const buildPaymentRequestScreenPayload = async (
         p.status === TraderPaymentRequestStatus.PAID
     )
   );
+  const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
   const awaitingRequest = Boolean(job.booking?.finishedAt) && !finalRequested;
   const flowStatus = (awaitingRequest
     ? 'PAYMENT_REQUEST_PENDING'
@@ -3195,13 +3218,20 @@ const buildPaymentRequestScreenPayload = async (
     paymentStatus,
     isPartPayment: isPartialJob,
     isPartialJob,
-    canRequestPayment: awaitingRequest,
+    canRequestPayment: awaitingRequest && !milestonePartialDue,
+    canRequestPartialPayment: awaitingRequest && milestonePartialDue,
     primaryAction: awaitingRequest
-      ? 'REQUEST_PAYMENT'
+      ? milestonePartialDue
+        ? 'REQUEST_PARTIAL_PAYMENT'
+        : 'REQUEST_PAYMENT'
       : finalRequested && !finalPaid
         ? 'AWAITING_PAYOUT'
         : 'VIEW_DETAILS',
-    nextStep: awaitingRequest ? 'REQUEST_PAYMENT' : null,
+    nextStep: awaitingRequest
+      ? milestonePartialDue
+        ? 'REQUEST_PARTIAL_PAYMENT'
+        : 'REQUEST_PAYMENT'
+      : null,
     invoiceId,
     invoiceUrl: `/traders/jobs/mine/${job.id}/invoice/download`,
   };
@@ -3275,7 +3305,8 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
             money(next.amount)
           ),
           rawTotalAmount: money(next.amount),
-          canRequestPayment: true,
+          canRequestPayment: false,
+          canRequestPartialPayment: true,
           primaryAction: 'REQUEST_PARTIAL_PAYMENT' as const,
           nextStep: 'REQUEST_PARTIAL_PAYMENT' as const,
         }
@@ -5003,7 +5034,10 @@ export const getPartialPaymentScreen = async (userId: string, jobId: string) => 
     previousPayments,
     escrowNote:
       'Funds are securely held and released only upon customer confirmation of milestone completion.',
-    canRequestPartialPayment: remainingBalance > 0 && !job.booking.finishedAt && !hasOpenPartial,
+    canRequestPartialPayment:
+      remainingBalance > 0 &&
+      !hasOpenPartial &&
+      (!job.booking.finishedAt || shouldUseMilestonePartialPayment(job.quotes[0])),
   };
 };
 

@@ -6,6 +6,7 @@ import {
   emptyMilestonePaymentFields,
   isMilestonePaymentType,
   canEditAcceptedMilestoneQuote,
+  shouldUseMilestonePartialPayment,
   isUnpaidMilestoneBilled,
   toMilestoneApiRow,
   validateMilestonePayload,
@@ -513,6 +514,38 @@ export const runQuoteMilestoneTests = () => {
       false
     );
     pass('Unpaid billed milestones stay locked until the payment request is cancelled');
+  })();
+
+  // ── After finish, unpaid milestone stages still use partial payment ─────
+  (() => {
+    assert.strictEqual(
+      shouldUseMilestonePartialPayment({
+        paymentType: 'FULL',
+        milestones: [],
+      }),
+      false
+    );
+    assert.strictEqual(
+      shouldUseMilestonePartialPayment({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { isPaid: false, status: QuoteMilestoneStatus.LOCKED },
+        ],
+      }),
+      true
+    );
+    assert.strictEqual(
+      shouldUseMilestonePartialPayment({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+        ],
+      }),
+      false
+    );
+    pass('Unpaid milestone stages still require partial payment after work is finished');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);
