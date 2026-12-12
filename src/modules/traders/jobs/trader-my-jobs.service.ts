@@ -699,6 +699,26 @@ const resolveQuotePrice = (job: {
   return null;
 };
 
+/** Accept & Pay service amount: FULL = quote total; MILESTONE = current unpaid PENDING milestone. */
+const resolveQuoteAcceptServiceCharge = (quote: {
+  quotedAmount: Prisma.Decimal | number;
+  paymentType?: string | null;
+  milestones?: Array<{
+    amount: Prisma.Decimal | number;
+    status: string;
+    isPaid: boolean;
+  }> | null;
+}): number => {
+  if (!isMilestonePaymentType(quote.paymentType)) {
+    return money(quote.quotedAmount);
+  }
+  const rows = quote.milestones ?? [];
+  const due =
+    rows.find((m) => !m.isPaid && m.status === QuoteMilestoneStatus.PENDING) ??
+    rows.find((m) => !m.isPaid);
+  return due ? money(due.amount) : money(quote.quotedAmount);
+};
+
 const buildActions = (job: MyJobRow, traderId: string) => {
   const visit = job.siteVisitRequests[0] ?? null;
   const booking = job.booking;
@@ -3930,7 +3950,10 @@ export const confirmQuoteAssignment = async (params: {
       quotes: {
         where: { id: params.quoteId },
         take: 1,
-        include: { trader: { select: { isVatRegistered: true, vatNumber: true } } },
+        include: {
+          trader: { select: { isVatRegistered: true, vatNumber: true } },
+          milestones: { orderBy: { sortOrder: 'asc' } },
+        },
       },
     },
   });
@@ -3966,21 +3989,72 @@ export const confirmQuoteAssignment = async (params: {
         include: { invoice: true },
       });
       if (existingBooking?.traderId === targetTraderId && existingBooking.invoice) {
-        const feeOrQuoteAmt = quote ? money(quote.quotedAmount) : money(job.siteVisitFee ?? 0);
-        const curCode = existingBooking.invoice.currencyCode || 'EUR';
+        const payableAmt = quote
+          ? resolveQuoteAcceptServiceCharge(quote)
+          : money(job.siteVisitFee ?? 0);
+        let invoice = existingBooking.invoice;
+        // Milestone Accept: unpaid invoice must charge the current milestone, not the full quote.
+        if (
+          quote &&
+          isMilestonePaymentType(quote.paymentType) &&
+          invoice.status === InvoiceStatus.UNPAID &&
+          Math.abs(money(invoice.serviceCharge) - payableAmt) > 0.009
+        ) {
+          const pricingRule = await resolvePricingRuleForJob({
+            subcategoryId: job.subcategoryId,
+            categoryId: job.categoryId,
+          });
+          const siteVisitPaid = job.paymentRequests.length > 0;
+          const siteVisitFee =
+            job.siteVisitRequested && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
+          const traderOfferDiscount = job.offer
+            ? computeTraderOfferDiscount(
+                payableAmt,
+                job.offer.discountType,
+                money(job.offer.discountValue)
+              )
+            : 0;
+          const breakdown = computeInvoiceBreakdown({
+            serviceCharge: payableAmt,
+            traderOfferDiscount,
+            siteVisitFee,
+            isTraderVatRegistered: resolveIsTraderVatRegistered(quote.trader),
+            currencyCode: quote.currencyCode || 'EUR',
+            purpose: 'SERVICE',
+            pricingRule,
+          });
+          invoice = await prisma.invoice.update({
+            where: { id: invoice.id },
+            data: {
+              serviceCharge: breakdown.serviceCharge,
+              traderOfferDiscount: breakdown.traderOfferDiscount,
+              platformFee: breakdown.platformFee,
+              platformFeeVat: breakdown.platformFeeVat,
+              materialsTotal: breakdown.materialsTotal,
+              siteVisitFee: breakdown.siteVisitFee,
+              traderVatRate: breakdown.traderVatRate,
+              traderVatAmount: breakdown.traderVatAmount,
+              twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+              tax: breakdown.tax,
+              totalAmount: breakdown.totalAmount,
+              currencyCode: breakdown.currencyCode,
+            },
+          });
+        }
+        const curCode = invoice.currencyCode || 'EUR';
         return {
           jobId: job.id,
           traderId: targetTraderId,
           quoteId: quote ? quote.id : visitReq!.id,
           ...(visitReq ? { siteVisitRequestId: visitReq.id } : {}),
-          invoiceId: existingBooking.invoice.id,
+          invoiceId: invoice.id,
           selectionStatus: 'PAYMENT PENDING' as const,
           status: 'PAYMENT PENDING',
           assignmentStatus: 'AWAITING TRADER CONFIRMATION' as const,
-          amount: feeOrQuoteAmt,
-          totalAmount: money(existingBooking.invoice.totalAmount),
+          amount: payableAmt,
+          totalAmount: money(invoice.totalAmount),
           currencyCode: curCode,
-          originalAmount: feeOrQuoteAmt,
+          originalAmount: payableAmt,
           originalCurrencyCode: curCode,
         };
       }
@@ -4163,7 +4237,8 @@ export const confirmQuoteAssignment = async (params: {
       });
     }
 
-    const quoteAmt = money(quote.quotedAmount);
+    // FULL = full quote. MILESTONE = current due milestone (M1 / dueNowAmount).
+    const quoteAmt = resolveQuoteAcceptServiceCharge(quote);
     const quoteCurrency = quote.currencyCode || 'EUR';
     const siteVisitPaid = job.paymentRequests.length > 0;
     const siteVisitFee =
@@ -4292,7 +4367,7 @@ export const confirmQuoteAssignment = async (params: {
     asBriskCurrency(customer?.preferredCurrency) ||
     currencyCodeFromCountry(customer?.country) ||
     'EUR';
-  const originalAmount = money(quote.quotedAmount);
+  const originalAmount = resolveQuoteAcceptServiceCharge(quote);
   const originalCurrency = quote.currencyCode || 'EUR';
   let displayAmount = originalAmount;
   if (originalCurrency !== customerCurrency) {
