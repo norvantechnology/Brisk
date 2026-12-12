@@ -1278,8 +1278,10 @@ router.get(
  *     responses:
  *       200:
  *         description: |
- *           Creates the FULL_JOB payment request + invoice (customer then sees Payment Pending / Completed tab).
- *           Idempotent if a non-cancelled FULL_JOB request already exists.
+ *           FULL jobs: creates the FULL_JOB payment request + invoice.
+ *           Milestone jobs with unpaid stages: sends the next milestone request
+ *           (same current Request Payment screen). Idempotent if that milestone
+ *           request is already pending, or if a FULL_JOB request already exists.
  *         content:
  *           application/json:
  *             example:

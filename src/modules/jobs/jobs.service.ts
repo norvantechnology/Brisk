@@ -864,6 +864,9 @@ const serializeJob = (
   const offerApplied = Boolean(job.offer);
   const traderDisplayName =
     job.trader?.businessName || job.trader?.user?.fullName || null;
+  const bookingInvoiceUnpaid =
+    Boolean(job.booking?.invoice?.id) &&
+    (isAwaitingUpfrontPayment(job) || job.booking?.invoice?.status === InvoiceStatus.UNPAID);
   const payScreen =
     job.quoteType === JobQuoteType.ONSITE || job.siteVisitRequested
       ? 'SITE_VISIT_PAY_FEE'
@@ -1137,9 +1140,7 @@ const serializeJob = (
     nextSteps: {
       needsLocation: !job.addressId,
       canPublish: Boolean(job.addressId) && job.status === JobStatus.DRAFT,
-      canPay:
-        Boolean(job.booking?.invoice?.id) &&
-        (isAwaitingUpfrontPayment(job) || job.booking?.invoice?.status === InvoiceStatus.UNPAID),
+      canPay: bookingInvoiceUnpaid,
       invoiceId: str(job.booking?.invoice?.id),
       bookingId: str(job.booking?.id),
       nextAfterLocation:
@@ -1151,7 +1152,7 @@ const serializeJob = (
       paymentScreen: payScreen,
       nextScreen: !job.addressId
         ? 'CHOOSE_LOCATION'
-        : isAwaitingUpfrontPayment(job) || job.booking?.invoice?.status === InvoiceStatus.UNPAID
+        : bookingInvoiceUnpaid
           ? payScreen
           : job.status === JobStatus.DRAFT
             ? 'PUBLISH'
@@ -1808,7 +1809,37 @@ export const listMyJobsByTab = async (
 
 export const getJob = async (customerId: string, jobId: string) => {
   const job = await getOwnedJob(customerId, jobId);
-  return serializeJob(job);
+  const serialized = serializeJob(job);
+  const pendingPartial = await prisma.traderPaymentRequest.findFirst({
+    where: {
+      jobId,
+      customerId,
+      type: TraderPaymentRequestType.PARTIAL,
+      status: TraderPaymentRequestStatus.SENT,
+    },
+    select: {
+      invoice: { select: { id: true, status: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  const pendingPartialInvoiceId =
+    pendingPartial?.invoice?.id && pendingPartial.invoice.status !== InvoiceStatus.PAID
+      ? pendingPartial.invoice.id
+      : null;
+  if (!pendingPartialInvoiceId) return serialized;
+
+  return {
+    ...serialized,
+    nextSteps: {
+      ...serialized.nextSteps,
+      canPay: true,
+      invoiceId: pendingPartialInvoiceId,
+      paymentScreen: 'INSTALLMENT_PAYMENT',
+      nextScreen: serialized.nextSteps.nextScreen === 'CHOOSE_LOCATION'
+        ? 'CHOOSE_LOCATION'
+        : 'INSTALLMENT_PAYMENT',
+    },
+  };
 };
 
 const formatOutcomeDateLabel = (date: Date, kind: 'COMPLETED' | 'CANCELLED') => {
@@ -2897,6 +2928,7 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     status: view.status,
     statusLabel: view.statusBadge,
     invoiceId: view.invoiceId ?? job.booking?.invoice?.id ?? null,
+    canPay: Boolean(view.hasPendingPartial && (view.invoiceId ?? job.booking?.invoice?.id)),
     jobType: view.jobType,
     jobTypeLabel: view.jobTypeLabel,
     isSiteVisit: view.isSiteVisit,

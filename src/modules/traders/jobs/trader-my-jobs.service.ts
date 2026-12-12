@@ -20,7 +20,10 @@ import {
 import {
   buildMilestonePaymentFields,
   canEditAcceptedMilestoneQuote,
+  allQuoteMilestonesPaid,
   isMilestonePaymentType,
+  resolveNextUnpaidMilestone,
+  resolveTraderMilestoneRequestAmount,
   shouldUseMilestonePartialPayment,
   syncQuoteMilestones,
   unlockNextLockedMilestone,
@@ -386,6 +389,8 @@ const resolveFlowStatus = (input: {
   hasFinalPaymentRequest?: boolean;
   alreadyPaidAmount?: number;
   jobAmount?: number;
+  /** Milestone plan fully collected. Later stages use amount-only charges, so leftover VAT is not a FULL request. */
+  milestonePlanPaid?: boolean;
 }): { flowStatus: FlowStatus; statusLabel: string } => {
   const {
     status,
@@ -399,6 +404,7 @@ const resolveFlowStatus = (input: {
     hasFinalPaymentRequest = false,
     alreadyPaidAmount = 0,
     jobAmount = 0,
+    milestonePlanPaid = false,
   } = input;
 
   if (status === JobStatus.CANCELLED || bookingStatus === BookingStatus.CANCELLED) {
@@ -433,6 +439,9 @@ const resolveFlowStatus = (input: {
   // via isPartialJob + paymentStatus instead.
 
   if (finishedAt || status === JobStatus.COMPLETED) {
+    if (milestonePlanPaid) {
+      return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
+    }
     if (!hasFinalPaymentRequest && finishedAt) {
       // Work proof submitted / finished — trader must still Request Payment (stays ACTIVE).
       return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
@@ -827,12 +836,13 @@ const buildActions = (job: MyJobRow, traderId: string) => {
       job.status === JobStatus.QUOTED ||
       (Boolean(visit) && !assignedToThis));
   const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
+  const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
   const canRequestPayment =
     assignedToThis &&
     !hasFinalPaymentRequest(job) &&
     !hasOpenPartial &&
     Boolean(bookingFinished) &&
-    !milestonePartialDue;
+    !milestonePlanPaid;
   const canRequestPartialPayment =
     assignedToThis &&
     bookingArrived &&
@@ -1567,6 +1577,7 @@ const myJobCardMapper =
       hasFinalPaymentRequest: finalRequested,
       alreadyPaidAmount,
       jobAmount,
+      milestonePlanPaid: allQuoteMilestonesPaid(job.quotes[0]),
     });
     const myReview = serializeJobReview(job.booking?.traderCustomerReview);
     const hasMyReview = Boolean(myReview);
@@ -1607,10 +1618,13 @@ const myJobCardMapper =
     } else if (job.booking?.arrivedAt && !job.booking.finishedAt) {
       const hasProof = job.photos.length > 0;
       primaryAction = hasProof ? 'FINISH' : 'UPLOAD_PROOF';
-    } else if (flowStatus === 'PAYMENT_REQUEST_PENDING' || (job.booking?.finishedAt && !finalRequested)) {
-      primaryAction = shouldUseMilestonePartialPayment(job.quotes[0])
-        ? 'REQUEST_PARTIAL_PAYMENT'
-        : 'REQUEST_PAYMENT';
+    } else if (
+      (flowStatus === 'PAYMENT_REQUEST_PENDING' || (job.booking?.finishedAt && !finalRequested)) &&
+      !allQuoteMilestonesPaid(job.quotes[0])
+    ) {
+      // Current Request Payment screen calls request-payment. Milestone jobs
+      // reuse that button after finish; FULL jobs stay on the same action.
+      primaryAction = 'REQUEST_PAYMENT';
     } else if (job.status === JobStatus.PAYMENT_PENDING || flowStatus === 'AWAITING_PAYMENT') {
       primaryAction = 'AWAITING_PAYOUT';
     } else if (job.status === JobStatus.COMPLETED || flowStatus === 'COMPLETED') {
@@ -1869,6 +1883,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     hasFinalPaymentRequest: hasFinalPaymentRequest(job),
     alreadyPaidAmount,
     jobAmount,
+    milestonePlanPaid: allQuoteMilestonesPaid(job.quotes[0]),
   });
 
   const customerReview = serializeCustomerJobReview(job.booking?.ratingReview);
@@ -3062,7 +3077,8 @@ export const submitJobCompletion = async (
     preferredCurrency: trader.user.preferredCurrency,
     country: trader.user.country ?? trader.country,
   });
-  const isFullyPaidAlready = payloadBeforeFinish.remainingBalance <= 0;
+  const isFullyPaidAlready =
+    payloadBeforeFinish.remainingBalance <= 0 || allQuoteMilestonesPaid(job.quotes[0]);
   const targetJobStatus = isFullyPaidAlready
     ? JobStatus.COMPLETED
     : JobStatus.IN_PROGRESS;
@@ -3101,18 +3117,10 @@ export const submitJobCompletion = async (
     flowStatus: (isFullyPaidAlready ? 'COMPLETED' : 'PAYMENT_REQUEST_PENDING') as FlowStatus,
     statusLabel: isFullyPaidAlready ? 'Completed' : 'Payment Request Pending',
     proofPhotosAdded: photoUrls.length,
-    nextStep: isFullyPaidAlready
-      ? 'COMPLETED'
-      : milestonePartialDue
-        ? 'REQUEST_PARTIAL_PAYMENT'
-        : 'REQUEST_PAYMENT',
-    canRequestPayment: !isFullyPaidAlready && !milestonePartialDue,
+    nextStep: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
+    canRequestPayment: !isFullyPaidAlready,
     canRequestPartialPayment: milestonePartialDue,
-    primaryAction: isFullyPaidAlready
-      ? 'COMPLETED'
-      : milestonePartialDue
-        ? 'REQUEST_PARTIAL_PAYMENT'
-        : 'REQUEST_PAYMENT',
+    primaryAction: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
   };
 };
 
@@ -3121,24 +3129,48 @@ const buildPaymentRequestScreenPayload = async (
   job: MyJobRow,
   traderCurrency?: { preferredCurrency?: string | null; country?: string | null }
 ) => {
-  const paymentSummary = buildSubmitPaymentSummary(job);
   const currency = await resolveDiscoverCurrency({
     customerPreferredCurrency: job.customer.preferredCurrency,
     traderPreferredCurrency: traderCurrency?.preferredCurrency,
     jobCountry: job.address?.country ?? job.customer.country,
     traderCountry: traderCurrency?.country,
   });
+  const milestoneRequestAmount = resolveTraderMilestoneRequestAmount(job.quotes[0]);
+  const fullJobPaymentSummary = buildSubmitPaymentSummary(job);
+  // Later milestone requests charge the current stage amount only.
+  // Keep rows, VAT, site visit, and total on that same stage so they add up.
+  const paymentSummary =
+    milestoneRequestAmount != null
+      ? {
+          ...fullJobPaymentSummary,
+          baseRate: milestoneRequestAmount,
+          materialCost: 0,
+          materialsTotal: 0,
+          platformFee: 0,
+          platformFeeVat: 0,
+          platformFeeGross: 0,
+          offerApplied: 0,
+          siteVisitFee: 0,
+          vatRate: 0,
+          vatPercentage: 0,
+          vatAmount: 0,
+          totalAmount: milestoneRequestAmount,
+          netPayout: milestoneRequestAmount,
+        }
+      : fullJobPaymentSummary;
   const paymentDetails = buildPaymentSummaryDetails(
     paymentSummary,
     currency,
-    (job.materials ?? []).map((m) => {
-      const mat = m as { name?: string; detail?: string | null; price: unknown };
-      return {
-        name: mat.name ?? 'Material',
-        description: mat.detail ?? '',
-        price: `${currency.currencySymbol} ${money(mat.price as number).toFixed(2)}`,
-      };
-    })
+    milestoneRequestAmount != null
+      ? []
+      : (job.materials ?? []).map((m) => {
+          const mat = m as { name?: string; detail?: string | null; price: unknown };
+          return {
+            name: mat.name ?? 'Material',
+            description: mat.detail ?? '',
+            price: `${currency.currencySymbol} ${money(mat.price as number).toFixed(2)}`,
+          };
+        })
   );
   const paymentStatus = resolvePaymentStatusLabel(job);
   const completedAt = job.booking?.finishedAt ?? job.updatedAt;
@@ -3154,7 +3186,9 @@ const buildPaymentRequestScreenPayload = async (
     )
   );
   const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
-  const awaitingRequest = Boolean(job.booking?.finishedAt) && !finalRequested;
+  const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
+  const awaitingRequest =
+    Boolean(job.booking?.finishedAt) && !finalRequested && !milestonePlanPaid;
   const flowStatus = (awaitingRequest
     ? 'PAYMENT_REQUEST_PENDING'
     : finalRequested && !finalPaid
@@ -3162,6 +3196,11 @@ const buildPaymentRequestScreenPayload = async (
       : 'COMPLETED') as FlowStatus;
 
   const requests = job.paymentRequests ?? [];
+  const hasOpenPartial = requests.some(
+    (p) =>
+      p.type === TraderPaymentRequestType.PARTIAL &&
+      p.status === TraderPaymentRequestStatus.SENT
+  );
   const alreadyPaid = getJobPaidAmount(job);
   const breakdown = computePaymentBreakdown(job);
   const jobAmount = breakdown.totalAmount;
@@ -3173,14 +3212,37 @@ const buildPaymentRequestScreenPayload = async (
   );
   const isPartialJob = (hasAnyPartial || alreadyPaid > 0) && !isPaidUpfrontInFull(job);
   const displayTotal =
-    remainingBalance > 0 && alreadyPaid > 0 && !isPaidUpfrontInFull(job)
-      ? remainingBalance
-      : paymentSummary.netPayout;
+    milestoneRequestAmount != null
+      ? milestoneRequestAmount
+      : remainingBalance > 0 && alreadyPaid > 0 && !isPaidUpfrontInFull(job)
+        ? remainingBalance
+        : paymentSummary.netPayout;
 
   // Flat shape for Payment Request UI — do not nest location / paymentSummary (breaks mobile parsers).
   const formattedTotalAmount = formatMoneyFixed2(currency.currencySymbol, displayTotal);
   const formattedNetPayout = formatMoneyFixed2(currency.currencySymbol, paymentSummary.netPayout);
   const outcomeSummaryList = buildOutcomePaymentSummaryList(paymentSummary, currency);
+  const moneyLabel = (amount: number) =>
+    formatMoneyWithSymbol(currency.currencySymbol, amount);
+  const outcomePaymentSummary =
+    milestoneRequestAmount != null
+      ? {
+          baseRate: moneyLabel(paymentSummary.baseRate),
+          platformFee: moneyLabel(0),
+          offerApplied: moneyLabel(0),
+          materialsTotal: moneyLabel(0),
+          materialCost: moneyLabel(0),
+          siteVisitFee: moneyLabel(0),
+          vatPercentage: 0,
+          vatRate: 0,
+          vatAmount: moneyLabel(0),
+          netPayout: moneyLabel(paymentSummary.netPayout),
+          totalAmount: moneyLabel(paymentSummary.netPayout),
+          currencyCode: currency.currencyCode,
+          currencySymbol: currency.currencySymbol,
+          paymentStatus: resolvePaymentStatusLabel(job),
+        }
+      : buildOutcomePaymentSummary(job, currency);
 
   return {
     id: job.id,
@@ -3212,26 +3274,22 @@ const buildPaymentRequestScreenPayload = async (
     paymentDetails,
     paymentSummaryList: outcomeSummaryList,
     paymentSummary: {
-      ...buildOutcomePaymentSummary(job, currency),
+      ...outcomePaymentSummary,
       paymentSummaryList: outcomeSummaryList,
     },
     paymentStatus,
     isPartPayment: isPartialJob,
     isPartialJob,
-    canRequestPayment: awaitingRequest && !milestonePartialDue,
-    canRequestPartialPayment: awaitingRequest && milestonePartialDue,
+    canRequestPayment: awaitingRequest && !hasOpenPartial,
+    canRequestPartialPayment: awaitingRequest && milestonePartialDue && !hasOpenPartial,
     primaryAction: awaitingRequest
-      ? milestonePartialDue
-        ? 'REQUEST_PARTIAL_PAYMENT'
+      ? hasOpenPartial
+        ? 'AWAITING_PARTIAL_PAYMENT'
         : 'REQUEST_PAYMENT'
       : finalRequested && !finalPaid
         ? 'AWAITING_PAYOUT'
         : 'VIEW_DETAILS',
-    nextStep: awaitingRequest
-      ? milestonePartialDue
-        ? 'REQUEST_PARTIAL_PAYMENT'
-        : 'REQUEST_PAYMENT'
-      : null,
+    nextStep: awaitingRequest && !hasOpenPartial ? 'REQUEST_PAYMENT' : null,
     invoiceId,
     invoiceUrl: `/traders/jobs/mine/${job.id}/invoice/download`,
   };
@@ -3279,10 +3337,16 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
   }
 
   const milestones = job.quotes[0].milestones ?? [];
-  const next =
-    milestones.find((m) => !m.isPaid && m.status === QuoteMilestoneStatus.PENDING) ??
-    milestones.find((m) => !m.isPaid && m.status === QuoteMilestoneStatus.LOCKED);
+  const next = resolveNextUnpaidMilestone(milestones);
   const milestoneFields = buildMilestonePaymentFields(job.quotes[0].paymentType, milestones);
+  const hasOpenPartial = (job.paymentRequests ?? []).some(
+    (p) =>
+      p.type === TraderPaymentRequestType.PARTIAL &&
+      p.status === TraderPaymentRequestStatus.SENT
+  );
+  const canSendMilestoneRequest = Boolean(next) && !hasOpenPartial && Boolean(job.booking?.arrivedAt);
+  const canSendFromRequestPaymentScreen =
+    canSendMilestoneRequest && Boolean(job.booking?.finishedAt);
 
   return {
     ...payload,
@@ -3305,12 +3369,33 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
             money(next.amount)
           ),
           rawTotalAmount: money(next.amount),
-          canRequestPayment: false,
-          canRequestPartialPayment: true,
-          primaryAction: 'REQUEST_PARTIAL_PAYMENT' as const,
-          nextStep: 'REQUEST_PARTIAL_PAYMENT' as const,
+          canRequestPayment: canSendFromRequestPaymentScreen,
+          canRequestPartialPayment: canSendMilestoneRequest,
+          primaryAction: hasOpenPartial
+            ? ('AWAITING_PARTIAL_PAYMENT' as const)
+            : canSendFromRequestPaymentScreen
+              ? ('REQUEST_PAYMENT' as const)
+              : canSendMilestoneRequest
+                ? ('REQUEST_PARTIAL_PAYMENT' as const)
+                : payload.primaryAction,
+          nextStep: hasOpenPartial
+            ? null
+            : canSendFromRequestPaymentScreen
+              ? ('REQUEST_PAYMENT' as const)
+              : canSendMilestoneRequest
+                ? ('REQUEST_PARTIAL_PAYMENT' as const)
+                : payload.nextStep,
         }
-      : {}),
+      : allQuoteMilestonesPaid(job.quotes[0])
+        ? {
+            canRequestPayment: false,
+            canRequestPartialPayment: false,
+            primaryAction: 'VIEW_DETAILS' as const,
+            nextStep: null,
+            flowStatus: 'COMPLETED' as FlowStatus,
+            statusLabel: 'Completed',
+          }
+        : {}),
   };
 };
 
@@ -5459,13 +5544,51 @@ export const requestPayment = async (userId: string, jobId: string) => {
   const customerName = job.customer.fullName || 'Customer';
 
   if (isMilestonePaymentType(job.quotes[0]?.paymentType)) {
-    const unpaid = (job.quotes[0]?.milestones ?? []).filter((m) => !m.isPaid);
-    if (unpaid.length > 0) {
-      throw new BadRequestError(
-        'This is a milestone job. Use request-partial-payment to unlock and request the next milestone.',
-        { code: 'MILESTONE_USE_PARTIAL_PAYMENT' }
-      );
+    if (allQuoteMilestonesPaid(job.quotes[0])) {
+      throw new ConflictError('Payment already received for this job.');
     }
+    // Compatibility: the live Request Payment screen still calls request-payment.
+    // Unpaid milestone stages are sent as the next milestone request, not FULL_JOB.
+    if (shouldUseMilestonePartialPayment(job.quotes[0])) {
+      if (job.status !== JobStatus.COMPLETED && !job.booking?.finishedAt) {
+        throw new BadRequestError('Finish the job before requesting payment.');
+      }
+      const openPartial = (job.paymentRequests ?? []).find(
+        (p) =>
+          p.type === TraderPaymentRequestType.PARTIAL &&
+          p.status === TraderPaymentRequestStatus.SENT
+      );
+      const partial = openPartial
+        ? null
+        : await requestPartialPayment(userId, jobId, {});
+      const screenPayload = await getPaymentRequestScreen(userId, jobId);
+      const milestoneAmount =
+        partial?.installment?.amount ??
+        resolveTraderMilestoneRequestAmount(job.quotes[0]) ??
+        screenPayload.rawTotalAmount;
+      return {
+        ...screenPayload,
+        paymentRequestId: partial?.paymentRequestId ?? openPartial?.id ?? null,
+        invoiceId: partial?.invoiceId ?? screenPayload.invoiceId,
+        invoiceUrl: `/traders/jobs/mine/${job.id}/invoice/download`,
+        jobRef: job.jobRef,
+        totalAmount: screenPayload.totalAmount,
+        rawTotalAmount: milestoneAmount,
+        netPayout: screenPayload.netPayout,
+        rawNetPayout: screenPayload.rawNetPayout,
+        alreadyPaid: screenPayload.alreadyPaid,
+        remainingBalance: milestoneAmount,
+        status: 'SENT',
+        customerName,
+        currency_symbol: screenPayload.currency_symbol,
+        currency_code: screenPayload.currency_code,
+        currencySymbol: screenPayload.currencySymbol,
+        currencyCode: screenPayload.currencyCode,
+        paymentSummaryList: screenPayload.paymentSummaryList,
+        installment: partial?.installment ?? null,
+      };
+    }
+    throw new BadRequestError('No remaining milestone payment to request.');
   }
 
   if (job.status !== JobStatus.COMPLETED && !job.booking?.finishedAt) {

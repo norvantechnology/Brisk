@@ -64,6 +64,69 @@ export const shouldUseMilestonePartialPayment = (quote?: {
 } | null): boolean =>
   Boolean(quote && isMilestonePaymentType(quote.paymentType) && hasUnpaidMilestones(quote.milestones));
 
+/** True when a milestone quote has stages and every stage is paid. FULL quotes stay false. */
+export const allQuoteMilestonesPaid = (quote?: {
+  paymentType?: string | null;
+  milestones?: Array<{ isPaid?: boolean; status?: string | null }> | null;
+} | null): boolean => {
+  if (!quote || !isMilestonePaymentType(quote.paymentType)) return false;
+  const rows = quote.milestones ?? [];
+  return rows.length > 0 && !hasUnpaidMilestones(rows);
+};
+
+const isCompletedMilestone = (m: { isPaid?: boolean; status?: string | null }) =>
+  Boolean(m.isPaid) ||
+  String(m.status ?? '') === QuoteMilestoneStatus.COMPLETED ||
+  String(m.status ?? '') === 'COMPLETED';
+
+/** Next unpaid stage: PENDING first, otherwise the first remaining unpaid milestone. */
+export const resolveNextUnpaidMilestone = <
+  T extends {
+    isPaid?: boolean;
+    status?: QuoteMilestoneStatus | string | null;
+    amount?: Prisma.Decimal | number;
+    sortOrder?: number;
+  },
+>(
+  milestones?: T[] | null
+): T | null => {
+  const rows = [...(milestones ?? [])].sort(
+    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+  );
+  const unpaid = rows.filter((m) => !isCompletedMilestone(m));
+  return (
+    unpaid.find(
+      (m) =>
+        String(m.status ?? '') === QuoteMilestoneStatus.PENDING ||
+        String(m.status ?? '') === 'PENDING'
+    ) ??
+    unpaid[0] ??
+    null
+  );
+};
+
+/**
+ * Trader Request Payment amount for the current unpaid milestone.
+ * Later stages use the existing partial-payment style: stage amount only.
+ */
+export const resolveTraderMilestoneRequestAmount = (
+  quote?: {
+    paymentType?: string | null;
+    milestones?: Array<{
+      amount: Prisma.Decimal | number;
+      status: QuoteMilestoneStatus | string;
+      isPaid: boolean;
+      sortOrder?: number;
+    }> | null;
+  } | null
+): number | null => {
+  if (!shouldUseMilestonePartialPayment(quote)) return null;
+  const next = resolveNextUnpaidMilestone(quote?.milestones);
+  if (!next) return null;
+  const amount = money(next.amount);
+  return amount > 0 ? amount : null;
+};
+
 /** Unpaid milestone already sent for payment (SENT/PENDING/PAID). Cancelled requests stay editable. */
 export const isUnpaidMilestoneBilled = (m: {
   isPaid: boolean;

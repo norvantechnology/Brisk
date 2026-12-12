@@ -7,7 +7,10 @@ import {
   isMilestonePaymentType,
   canEditAcceptedMilestoneQuote,
   shouldUseMilestonePartialPayment,
+  allQuoteMilestonesPaid,
   isUnpaidMilestoneBilled,
+  resolveNextUnpaidMilestone,
+  resolveTraderMilestoneRequestAmount,
   toMilestoneApiRow,
   validateMilestonePayload,
   resolveQuoteSummaryServiceCharge,
@@ -546,6 +549,91 @@ export const runQuoteMilestoneTests = () => {
       false
     );
     pass('Unpaid milestone stages still require partial payment after work is finished');
+  })();
+
+  // ── request-payment compatibility stays milestone-only ─────────────────
+  (() => {
+    assert.strictEqual(
+      shouldUseMilestonePartialPayment({
+        paymentType: 'FULL',
+        milestones: [
+          { isPaid: false, status: QuoteMilestoneStatus.PENDING },
+        ],
+      }),
+      false
+    );
+    assert.strictEqual(
+      shouldUseMilestonePartialPayment({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { isPaid: false, status: QuoteMilestoneStatus.LOCKED },
+        ],
+      }),
+      true
+    );
+    pass('request-payment milestone routing does not apply to FULL jobs');
+  })();
+
+  // ── Trader Request Payment uses the current unpaid milestone amount ────
+  (() => {
+    const afterM1 = [
+      { amount: 1000, status: QuoteMilestoneStatus.COMPLETED, isPaid: true, sortOrder: 0 },
+      { amount: 1500, status: QuoteMilestoneStatus.LOCKED, isPaid: false, sortOrder: 1 },
+      { amount: 500, status: QuoteMilestoneStatus.LOCKED, isPaid: false, sortOrder: 2 },
+    ];
+    const next = resolveNextUnpaidMilestone(afterM1);
+    assert.strictEqual(next?.amount, 1500);
+    assert.strictEqual(
+      resolveTraderMilestoneRequestAmount({ paymentType: 'MILESTONE', milestones: afterM1 }),
+      1500
+    );
+    assert.strictEqual(
+      resolveTraderMilestoneRequestAmount({ paymentType: 'FULL', milestones: afterM1 }),
+      null
+    );
+    assert.strictEqual(
+      resolveTraderMilestoneRequestAmount({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { amount: 1000, status: QuoteMilestoneStatus.COMPLETED, isPaid: true, sortOrder: 0 },
+          { amount: 1500, status: QuoteMilestoneStatus.COMPLETED, isPaid: true, sortOrder: 1 },
+        ],
+      }),
+      null
+    );
+    pass('Trader Request Payment amount is current unpaid milestone €1500, FULL stays unused');
+  })();
+
+  (() => {
+    assert.strictEqual(
+      allQuoteMilestonesPaid({
+        paymentType: 'FULL',
+        milestones: [],
+      }),
+      false
+    );
+    assert.strictEqual(
+      allQuoteMilestonesPaid({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { isPaid: false, status: QuoteMilestoneStatus.LOCKED },
+        ],
+      }),
+      false
+    );
+    assert.strictEqual(
+      allQuoteMilestonesPaid({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+        ],
+      }),
+      true
+    );
+    pass('All-paid milestone plan is detected; FULL stays unused');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);
