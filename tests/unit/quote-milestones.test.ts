@@ -8,6 +8,7 @@ import {
   canEditAcceptedMilestoneQuote,
   shouldUseMilestonePartialPayment,
   allQuoteMilestonesPaid,
+  sumPaidMilestoneAmount,
   isUnpaidMilestoneBilled,
   resolveNextUnpaidMilestone,
   resolveTraderMilestoneRequestAmount,
@@ -634,6 +635,40 @@ export const runQuoteMilestoneTests = () => {
       true
     );
     pass('All-paid milestone plan is detected; FULL stays unused');
+  })();
+
+  (() => {
+    assert.strictEqual(
+      sumPaidMilestoneAmount({
+        paymentType: 'FULL',
+        milestones: [
+          { amount: 100, isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { amount: 100, isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+        ],
+      }),
+      0
+    );
+    assert.strictEqual(
+      sumPaidMilestoneAmount({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { amount: 100, isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { amount: 100, isPaid: false, status: QuoteMilestoneStatus.LOCKED },
+        ],
+      }),
+      100
+    );
+    assert.strictEqual(
+      sumPaidMilestoneAmount({
+        paymentType: 'MILESTONE',
+        milestones: [
+          { amount: 100, isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+          { amount: 100, isPaid: true, status: QuoteMilestoneStatus.COMPLETED },
+        ],
+      }),
+      200
+    );
+    pass('Paid milestone total is €200 after both stages; FULL stays unused');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);

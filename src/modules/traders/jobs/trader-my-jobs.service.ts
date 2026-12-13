@@ -25,6 +25,7 @@ import {
   resolveNextUnpaidMilestone,
   resolveTraderMilestoneRequestAmount,
   shouldUseMilestonePartialPayment,
+  sumPaidMilestoneAmount,
   syncQuoteMilestones,
   unlockNextLockedMilestone,
   validateMilestonePayload,
@@ -1019,7 +1020,15 @@ const arrivalStatus = (job: {
 
 /** Minimal job fields needed to compute the Payment Summary block (list + payment-request). */
 type PaymentSummarySource = {
-  quotes: { quotedAmount: Prisma.Decimal }[];
+  quotes: {
+    quotedAmount: Prisma.Decimal;
+    paymentType?: string | null;
+    milestones?: Array<{
+      amount?: Prisma.Decimal | number | null;
+      isPaid?: boolean;
+      status?: string | null;
+    }>;
+  }[];
   serviceCharge?: Prisma.Decimal | null;
   siteVisitFee?: Prisma.Decimal | null;
   materials: { price: Prisma.Decimal }[];
@@ -1254,7 +1263,7 @@ const myJobCardSelect = (traderId: string) =>
             status: true,
             currencyCode: true,
             paymentType: true,
-            milestones: { select: { isPaid: true, status: true } },
+            milestones: { select: { amount: true, isPaid: true, status: true } },
           },
         },
         siteVisitRequests: {
@@ -2195,7 +2204,15 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   const breakdown = computePaymentBreakdown(job);
   // Only trader-funded offer discount reduces trader payout; BRISK promo vouchers do not reduce trader payout.
   const traderOfferDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
-  const baseRate = invoice ? money(invoice.serviceCharge) : breakdown.serviceCharge;
+  // Milestone Accept & Pay invoice only covers the first stage. Completed trader
+  // summary / invoice must use every paid milestone amount.
+  const paidMilestoneAmount = sumPaidMilestoneAmount(job.quotes[0]);
+  const baseRate =
+    paidMilestoneAmount > 0
+      ? paidMilestoneAmount
+      : invoice
+        ? money(invoice.serviceCharge)
+        : breakdown.serviceCharge;
   const platformFee = invoice ? money(invoice.platformFee) : breakdown.platformFee;
   const platformFeeVat = invoice ? money(invoice.platformFeeVat) : breakdown.platformFeeVat;
   const materialCost = breakdown.materialsTotal;

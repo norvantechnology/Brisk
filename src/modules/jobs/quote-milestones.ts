@@ -127,6 +127,30 @@ export const resolveTraderMilestoneRequestAmount = (
   return amount > 0 ? amount : null;
 };
 
+/** Paid milestone service total for trader completed summary / invoice. FULL quotes stay 0. */
+export const sumPaidMilestoneAmount = (
+  quote?: {
+    paymentType?: string | null;
+    milestones?: Array<{
+      amount?: Prisma.Decimal | number | null;
+      isPaid?: boolean;
+      status?: string | null;
+    }> | null;
+  } | null
+): number => {
+  if (!quote || !isMilestonePaymentType(quote.paymentType)) return 0;
+  return roundMoney(
+    (quote.milestones ?? [])
+      .filter(
+        (m) =>
+          Boolean(m.isPaid) ||
+          String(m.status ?? '') === QuoteMilestoneStatus.COMPLETED ||
+          String(m.status ?? '') === 'COMPLETED'
+      )
+      .reduce((sum, m) => sum + money(m.amount ?? 0), 0)
+  );
+};
+
 /** Unpaid milestone already sent for payment (SENT/PENDING/PAID). Cancelled requests stay editable. */
 export const isUnpaidMilestoneBilled = (m: {
   isPaid: boolean;
