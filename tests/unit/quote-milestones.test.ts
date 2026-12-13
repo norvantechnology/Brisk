@@ -9,6 +9,7 @@ import {
   shouldUseMilestonePartialPayment,
   allQuoteMilestonesPaid,
   sumPaidMilestoneAmount,
+  sumCustomerInvoiceDisplayTotal,
   isUnpaidMilestoneBilled,
   resolveNextUnpaidMilestone,
   resolveTraderMilestoneRequestAmount,
@@ -669,6 +670,20 @@ export const runQuoteMilestoneTests = () => {
       200
     );
     pass('Paid milestone total is €200 after both stages; FULL stays unused');
+  })();
+
+  (() => {
+    assert.strictEqual(
+      sumCustomerInvoiceDisplayTotal({
+        baseRate: 300,
+        materialsTotal: 50,
+        siteVisitFee: 30,
+        platformFee: 20,
+        vatAmount: 4.6,
+      }),
+      404.6
+    );
+    pass('Customer milestone invoice total matches displayed paid rows');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);

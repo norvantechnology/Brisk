@@ -151,6 +151,26 @@ export const sumPaidMilestoneAmount = (
   );
 };
 
+/** Customer invoice total from the same rows shown on the PDF. */
+export const sumCustomerInvoiceDisplayTotal = (parts: {
+  baseRate: number;
+  materialsTotal?: number;
+  siteVisitFee?: number;
+  offerApplied?: number;
+  promoDiscount?: number;
+  platformFee?: number;
+  vatAmount?: number;
+}): number =>
+  roundMoney(
+    Math.max(0, parts.baseRate) +
+      (parts.materialsTotal ?? 0) +
+      (parts.siteVisitFee ?? 0) +
+      (parts.offerApplied ?? 0) -
+      (parts.promoDiscount ?? 0) +
+      (parts.platformFee ?? 0) +
+      (parts.vatAmount ?? 0)
+  );
+
 /** Unpaid milestone already sent for payment (SENT/PENDING/PAID). Cancelled requests stay editable. */
 export const isUnpaidMilestoneBilled = (m: {
   isPaid: boolean;

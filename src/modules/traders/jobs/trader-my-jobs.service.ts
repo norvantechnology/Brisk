@@ -26,6 +26,7 @@ import {
   resolveTraderMilestoneRequestAmount,
   shouldUseMilestonePartialPayment,
   sumPaidMilestoneAmount,
+  sumCustomerInvoiceDisplayTotal,
   syncQuoteMilestones,
   unlockNextLockedMilestone,
   validateMilestonePayload,
@@ -2222,8 +2223,21 @@ const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
   // Trader VAT only (13.5% / 23% on their service charge + materials — excludes platform fee VAT)
   const traderVatAmount =
     invoice && materialCost === 0 ? money(invoice.traderVatAmount) : breakdown.traderVatAmount;
+  // Milestone invoices show paid-stage rows plus the original Accept & Pay fees.
+  // Do not replace that total with the full-quote breakdown when materials exist.
   const totalAmount =
-    invoice && materialCost === 0 ? money(invoice.totalAmount) : breakdown.totalAmount;
+    paidMilestoneAmount > 0
+      ? sumCustomerInvoiceDisplayTotal({
+          baseRate: Math.max(0, baseRate - traderOfferDiscount),
+          materialsTotal: materialCost,
+          siteVisitFee: breakdown.siteVisitFee,
+          promoDiscount: invoice ? money(invoice.promoDiscount) : 0,
+          platformFee,
+          vatAmount: round2(traderVatAmount + platformFeeVat),
+        })
+      : invoice && materialCost === 0
+        ? money(invoice.totalAmount)
+        : breakdown.totalAmount;
 
   // Net payout = Trader Net + Trader VAT (BRISK charges 0% commission; platform fee is paid by customer)
   const platformFeeGross = round2(platformFee + platformFeeVat);
