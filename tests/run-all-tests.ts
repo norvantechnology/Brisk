@@ -14,7 +14,7 @@ async function main() {
 
   try {
     runPaymentBreakdownTests();
-    passed += 17;
+    passed += 18;
   } catch (err: any) {
     console.error('❌ Payment Breakdown Test Failed:', err.message);
     failed += 1;

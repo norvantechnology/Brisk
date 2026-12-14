@@ -59,6 +59,7 @@ const customerOnly = [authMiddleware, roleMiddleware(['CUSTOMER'] as const)];
  *       - `transactionHistory[]` — Transaction history records for the job (full list for Installment Payments History screen; top 3 previewed on the Installments section).
  *       - `invoiceId` — Invoice ID to pass to `POST /payments/intent` when tapping "Pay Now".
  *       - MILESTONE jobs: while a milestone or materials request is payable, `dueBalance` and `totalJobAmount` are that current request total, and Payment Summary uses that request only.
+ *       - Platform fee uses the job subcategory/category custom rate, same as Job Details. Painting 12% must not fall back to the global 10%.
  *     parameters:
  *       - in: path
  *         name: id

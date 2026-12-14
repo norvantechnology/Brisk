@@ -21,6 +21,7 @@ import { NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta, parsePageLimit, type PaginationQuery } from '../../utils/pagination';
 import { resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
 import { resolveMilestoneInstallmentTotals } from '../jobs/quote-milestones';
+import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 
 const PAYABLE_STATUSES: TraderPaymentRequestStatus[] = [
   TraderPaymentRequestStatus.SENT,
@@ -52,6 +53,8 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
       title: true,
       status: true,
       traderId: true,
+      categoryId: true,
+      subcategoryId: true,
       serviceCharge: true,
       siteVisitFee: true,
       materials: { select: { name: true, detail: true, price: true } },
@@ -131,6 +134,10 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const materialsTotal = round2(
     (job.materials ?? []).reduce((s, m) => s + money(m.price), 0)
   );
+  const pricingRule = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId,
+    categoryId: job.categoryId,
+  });
   const calc = calculateJobPaymentBreakdown({
     serviceCharge: quotePrice ?? 0,
     traderOfferDiscount: money(invoice?.traderOfferDiscount),
@@ -138,7 +145,8 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     materialsTotal,
     siteVisitFee: rawSiteVisitFee,
     isTraderVatRegistered: resolveIsTraderVatRegistered(job.trader),
-    currencyCode: 'EUR',
+    currencyCode,
+    pricingRule,
   });
   const totalPayment = calc.totalAmount;
   const totalJobAmount = totalPayment;

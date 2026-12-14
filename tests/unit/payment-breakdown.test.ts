@@ -358,4 +358,23 @@ export const runPaymentBreakdownTests = () => {
     assert.strictEqual(res.totalAmount, 205.37, 'Total = 180 + 24.30 + 9 + 2.07 - 10 = 205.37 EUR');
     console.log('  ✔ Test 17: Custom 5% + Trader Discount + Promo Code combined passed');
   })();
+
+  // Test 18: Painting category 12% must not fall back to the global 10% fee
+  (() => {
+    const res = computeInvoiceBreakdown({
+      serviceCharge: 100,
+      traderOfferDiscount: 0,
+      materialsTotal: 100,
+      isTraderVatRegistered: true,
+      currencyCode: 'EUR',
+      pricingRule: { type: 'PERCENTAGE', percentage: 12 },
+    });
+
+    assert.strictEqual(res.platformFeePercentage, 12, 'Painting platform fee label must be 12%');
+    assert.strictEqual(res.platformFee, 12, 'Painting platform fee must be 12% of €100');
+    assert.strictEqual(res.platformFeeVat, 2.76, 'VAT on 12% platform fee must be €2.76');
+    assert.strictEqual(res.traderVatAmount, 27, 'Trader VAT 13.5% of €200 must be €27');
+    assert.strictEqual(res.totalAmount, 241.76, 'Painting total must be €241.76, not the 10% total €239.30');
+    console.log('  ✔ Test 18: Painting 12% platform fee matches Job Details total €241.76');
+  })();
 };
