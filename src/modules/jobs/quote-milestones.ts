@@ -269,6 +269,55 @@ export const customerMilestoneSummary = (
 };
 
 /**
+ * Customer Trader Details Due Now amount.
+ * Stage due from customerMilestoneSummary stays the billing base.
+ * Before the booking invoice is paid, Due Now matches Accept & Pay total
+ * (current milestone + unpaid site visit + platform fee + VAT).
+ * After that invoice is paid, a later pending milestone is the stage charge.
+ */
+export const resolveCustomerQuoteDueNowAmount = (input: {
+  isMilestoneQuote: boolean;
+  stageDueAmount: number;
+  bookingInvoicePaid: boolean;
+  payableTotal: number;
+  laterStageAmount: number;
+}): number => {
+  if (!input.isMilestoneQuote || input.stageDueAmount <= 0) return 0;
+  if (!input.bookingInvoicePaid) {
+    const payable = roundMoney(input.payableTotal);
+    return payable > 0 ? payable : roundMoney(input.laterStageAmount);
+  }
+  return roundMoney(input.laterStageAmount);
+};
+
+/**
+ * Customer Installment Payments totals.
+ * FULL keeps the full job total and remaining balance.
+ * MILESTONE shows only the current payable request. With nothing due, total is amount already paid.
+ */
+export const resolveMilestoneInstallmentTotals = (input: {
+  isMilestoneJob: boolean;
+  pendingCurrentTotal: number | null;
+  fullJobTotal: number;
+  amountPaid: number;
+}): { totalJobAmount: number; dueBalance: number } => {
+  if (!input.isMilestoneJob) {
+    return {
+      totalJobAmount: roundMoney(input.fullJobTotal),
+      dueBalance: roundMoney(Math.max(0, input.fullJobTotal - input.amountPaid)),
+    };
+  }
+  if (input.pendingCurrentTotal != null && input.pendingCurrentTotal > 0) {
+    const due = roundMoney(input.pendingCurrentTotal);
+    return { totalJobAmount: due, dueBalance: due };
+  }
+  return {
+    totalJobAmount: roundMoney(input.amountPaid),
+    dueBalance: 0,
+  };
+};
+
+/**
  * Customer Payment Summary base:
  * FULL = full quote. MILESTONE = current unpaid PENDING stage (fallback first unpaid).
  * Fully paid milestone quotes return 0 so callers can keep the paid invoice.

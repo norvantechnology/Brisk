@@ -58,6 +58,7 @@ const customerOnly = [authMiddleware, roleMiddleware(['CUSTOMER'] as const)];
  *         - Pending installment (`isCompleted: false`, `formattedAmount`, `dueDate`).
  *       - `transactionHistory[]` — Transaction history records for the job (full list for Installment Payments History screen; top 3 previewed on the Installments section).
  *       - `invoiceId` — Invoice ID to pass to `POST /payments/intent` when tapping "Pay Now".
+ *       - MILESTONE jobs: while a milestone or materials request is payable, `dueBalance` and `totalJobAmount` are that current request total, and Payment Summary uses that request only.
  *     parameters:
  *       - in: path
  *         name: id

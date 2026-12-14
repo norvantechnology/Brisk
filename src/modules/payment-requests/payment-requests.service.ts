@@ -20,6 +20,7 @@ import { formatDisplayDay } from '../jobs/jobs.service';
 import { NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta, parsePageLimit, type PaginationQuery } from '../../utils/pagination';
 import { resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
+import { resolveMilestoneInstallmentTotals } from '../jobs/quote-milestones';
 
 const PAYABLE_STATUSES: TraderPaymentRequestStatus[] = [
   TraderPaymentRequestStatus.SENT,
@@ -160,46 +161,47 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     money(pendingRequest.serviceCharge) > 0
       ? pendingRequest
       : null;
-  const pendingMaterialsRequest = Boolean(
-    pendingRequest && money(pendingRequest.materialsTotal) > 0
-  );
-  const dueBalance = isMilestoneJob && !pendingMaterialsRequest
-    ? round2(pendingMilestoneStage ? money(pendingMilestoneStage.totalAmount) : 0)
-    : round2(Math.max(0, totalJobAmount - amountPaid));
+  const pendingMaterialsPayment =
+    isMilestoneJob && pendingRequest && money(pendingRequest.materialsTotal) > 0
+      ? pendingRequest
+      : null;
+  const pendingCurrentPayment = pendingMilestoneStage ?? pendingMaterialsPayment;
+  const installmentTotals = resolveMilestoneInstallmentTotals({
+    isMilestoneJob,
+    pendingCurrentTotal: pendingCurrentPayment ? money(pendingCurrentPayment.totalAmount) : null,
+    fullJobTotal: totalJobAmount,
+    amountPaid,
+  });
 
-  const summaryServiceFee = pendingMilestoneStage
-    ? money(pendingMilestoneStage.serviceCharge)
+  const summaryServiceFee = pendingCurrentPayment
+    ? money(pendingCurrentPayment.serviceCharge)
     : calc.serviceCharge;
-  const summaryMaterialsTotal = pendingMilestoneStage
-    ? money(pendingMilestoneStage.materialsTotal)
+  const summaryMaterialsTotal = pendingCurrentPayment
+    ? money(pendingCurrentPayment.materialsTotal)
     : calc.materialsTotal;
-  const summarySiteVisitFee = pendingMilestoneStage
-    ? money(pendingMilestoneStage.siteVisitFee)
+  const summarySiteVisitFee = pendingCurrentPayment
+    ? money(pendingCurrentPayment.siteVisitFee)
     : calc.siteVisitFee;
-  const summaryPlatformFee = pendingMilestoneStage
-    ? money(pendingMilestoneStage.platformFee)
+  const summaryPlatformFee = pendingCurrentPayment
+    ? money(pendingCurrentPayment.platformFee)
     : calc.platformFee;
-  const summaryPlatformFeeVat = pendingMilestoneStage
-    ? money(pendingMilestoneStage.platformFeeVat)
+  const summaryPlatformFeeVat = pendingCurrentPayment
+    ? money(pendingCurrentPayment.platformFeeVat)
     : calc.platformFeeVat;
-  const summaryTraderVat = pendingMilestoneStage
-    ? round2(Math.max(0, money(pendingMilestoneStage.vatAmount) - summaryPlatformFeeVat))
+  const summaryTraderVat = pendingCurrentPayment
+    ? round2(Math.max(0, money(pendingCurrentPayment.vatAmount) - summaryPlatformFeeVat))
     : calc.traderVatAmount;
-  const summaryTraderVatPct = pendingMilestoneStage
-    ? money(pendingMilestoneStage.vatRate)
+  const summaryTraderVatPct = pendingCurrentPayment
+    ? money(pendingCurrentPayment.vatRate)
     : Math.round(calc.traderVatRate * 10000) / 100;
-  const summaryTax = pendingMilestoneStage
-    ? money(pendingMilestoneStage.vatAmount)
+  const summaryTax = pendingCurrentPayment
+    ? money(pendingCurrentPayment.vatAmount)
     : calc.tax;
-  const summaryDueTotal = pendingMilestoneStage
-    ? money(pendingMilestoneStage.totalAmount)
-    : calc.totalAmount;
-
-  const paymentSummaryList = isMilestoneJob && !pendingMilestoneStage && !pendingMaterialsRequest
+  const paymentSummaryList = isMilestoneJob && !pendingCurrentPayment
     ? []
     : buildPaymentSummary({
     serviceFee: summaryServiceFee,
-    traderDiscount: pendingMilestoneStage ? 0 : calc.traderOfferDiscount,
+    traderDiscount: pendingCurrentPayment ? 0 : calc.traderOfferDiscount,
     materialsTotal: summaryMaterialsTotal,
     materials: pendingMilestoneStage
       ? []
@@ -209,7 +211,7 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
           price: `${currencySymbol} ${money(m.price).toFixed(2)}`,
         })),
     siteVisitFee: summarySiteVisitFee,
-    promoDiscount: pendingMilestoneStage ? 0 : calc.promoDiscount,
+    promoDiscount: pendingCurrentPayment ? 0 : calc.promoDiscount,
     platformFee: summaryPlatformFee,
     platformFeeType: calc.platformFeeType,
     platformFeePercentage: calc.platformFeePercentage,
@@ -243,9 +245,19 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
           ? [{ title: 'VAT on Platform Fee', amount: `${currencySymbol} ${summaryPlatformFeeVat}` }]
           : []),
       ]
-    : isMilestoneJob && !pendingMaterialsRequest
-      ? []
-      : [
+    : pendingMaterialsPayment
+      ? [
+          {
+            title: 'Materials & Consumables',
+            amount: `${currencySymbol} ${summaryMaterialsTotal}`,
+          },
+          ...(summaryTraderVat > 0
+            ? [{ title: `Trader VAT (${summaryTraderVatPct}%)`, amount: `${currencySymbol} ${summaryTraderVat}` }]
+            : []),
+        ]
+      : isMilestoneJob
+        ? []
+        : [
         {
           title: 'Quote Price',
           amount: `${currencySymbol} ${calc.serviceCharge}`,
@@ -366,9 +378,9 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     title: job.title,
     invoiceId,
     jobCategory,
-    totalJobAmount: isMilestoneJob ? (pendingMilestoneStage ? summaryDueTotal : amountPaid) : totalJobAmount,
+    totalJobAmount: installmentTotals.totalJobAmount,
     amountPaid,
-    dueBalance,
+    dueBalance: installmentTotals.dueBalance,
     currencyCode,
     currencySymbol,
     breakdown: breakdownList,

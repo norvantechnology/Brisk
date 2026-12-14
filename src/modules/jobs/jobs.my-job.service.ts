@@ -32,6 +32,7 @@ import {
   customerMilestoneSummary,
   isMilestonePaymentType,
   resolveQuoteSummaryServiceCharge,
+  resolveCustomerQuoteDueNowAmount,
 } from './quote-milestones';
 import {
   buildCustomerPaymentSummaryList,
@@ -694,12 +695,14 @@ export const getJobQuoteDetail = async (
     invoiceId,
     ...buildMilestonePaymentFields(quote.paymentType, quote.milestones),
     ...milestoneSummary,
-    // Converted current-stage amount (MILESTONE) for Payment Summary / Accept & Pay.
-    dueNowAmount: isMilestoneQuote
-      ? milestoneSummary.dueNowAmount > 0
-        ? payableDisplayAmount
-        : 0
-      : milestoneSummary.dueNowAmount,
+    // Due Now matches the amount the customer pays now. Stage billing still uses payableDisplayAmount.
+    dueNowAmount: resolveCustomerQuoteDueNowAmount({
+      isMilestoneQuote,
+      stageDueAmount: milestoneSummary.dueNowAmount,
+      bookingInvoicePaid: isInvoicePaid,
+      payableTotal: totalAmount,
+      laterStageAmount: payableDisplayAmount,
+    }),
     canAccept:
       (isOpen && quote.status === QuoteStatus.PENDING) ||
       (job.status === JobStatus.PAYMENT_PENDING &&

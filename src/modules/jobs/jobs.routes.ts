@@ -1415,6 +1415,7 @@ router.delete('/:id', ...customerOnly, validate(cancelJobSchema), controller.can
  *       and `selectionStatus` (`ACCEPT QUOTE` | `RESCHEDULE` | `PAYMENT PENDING` | `COMPLETED`).
  *       FULL quotes: Payment Summary uses the full quote amount.
  *       MILESTONE quotes: Payment Summary / `totalAmount` use the current due milestone plus VAT and platform fees. `quoteAmount` remains the full job quote.
+ *       Before the booking invoice is paid, `dueNowAmount` matches that Accept & Pay total. After it is paid, a later pending milestone `dueNowAmount` is that stage charge.
  *       Accept via `POST /jobs/{id}/quotes/{quoteId}/accept` (chained after `confirm` slot when `hasSiteVisit=true`).
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }

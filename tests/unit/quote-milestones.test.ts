@@ -16,6 +16,8 @@ import {
   toMilestoneApiRow,
   validateMilestonePayload,
   resolveQuoteSummaryServiceCharge,
+  resolveCustomerQuoteDueNowAmount,
+  resolveMilestoneInstallmentTotals,
   MILESTONE_MIN,
   MILESTONE_MAX,
 } from '../../src/modules/jobs/quote-milestones';
@@ -684,6 +686,101 @@ export const runQuoteMilestoneTests = () => {
       404.6
     );
     pass('Customer milestone invoice total matches displayed paid rows');
+  })();
+
+  (() => {
+    assert.strictEqual(
+      resolveCustomerQuoteDueNowAmount({
+        isMilestoneQuote: true,
+        stageDueAmount: 100,
+        bookingInvoicePaid: false,
+        payableTotal: 142.3,
+        laterStageAmount: 100,
+      }),
+      142.3
+    );
+    assert.strictEqual(
+      resolveCustomerQuoteDueNowAmount({
+        isMilestoneQuote: true,
+        stageDueAmount: 0,
+        bookingInvoicePaid: true,
+        payableTotal: 142.3,
+        laterStageAmount: 100,
+      }),
+      0
+    );
+    assert.strictEqual(
+      resolveCustomerQuoteDueNowAmount({
+        isMilestoneQuote: true,
+        stageDueAmount: 200,
+        bookingInvoicePaid: true,
+        payableTotal: 142.3,
+        laterStageAmount: 200,
+      }),
+      200
+    );
+    assert.strictEqual(
+      resolveCustomerQuoteDueNowAmount({
+        isMilestoneQuote: false,
+        stageDueAmount: 0,
+        bookingInvoicePaid: false,
+        payableTotal: 142.3,
+        laterStageAmount: 300,
+      }),
+      0
+    );
+    pass('Customer Due Now matches Accept & Pay total, later milestone stays stage amount');
+  })();
+
+  (() => {
+    const materialsDue = resolveMilestoneInstallmentTotals({
+      isMilestoneJob: true,
+      pendingCurrentTotal: 50,
+      fullJobTotal: 416.9,
+      amountPaid: 142.3,
+    });
+    assert.deepStrictEqual(materialsDue, { totalJobAmount: 50, dueBalance: 50 });
+
+    const milestoneDue = resolveMilestoneInstallmentTotals({
+      isMilestoneJob: true,
+      pendingCurrentTotal: 200,
+      fullJobTotal: 416.9,
+      amountPaid: 142.3,
+    });
+    assert.deepStrictEqual(milestoneDue, { totalJobAmount: 200, dueBalance: 200 });
+
+    const idle = resolveMilestoneInstallmentTotals({
+      isMilestoneJob: true,
+      pendingCurrentTotal: null,
+      fullJobTotal: 416.9,
+      amountPaid: 142.3,
+    });
+    assert.deepStrictEqual(idle, { totalJobAmount: 142.3, dueBalance: 0 });
+
+    const fullMaterials = resolveMilestoneInstallmentTotals({
+      isMilestoneJob: false,
+      pendingCurrentTotal: 50,
+      fullJobTotal: 416.9,
+      amountPaid: 142.3,
+    });
+    assert.deepStrictEqual(fullMaterials, { totalJobAmount: 416.9, dueBalance: 274.6 });
+
+    const formatCur = (amt: number) => `€ ${Math.abs(amt).toFixed(2)}`;
+    const rows = buildCustomerPaymentSummaryList({
+      serviceFee: 0,
+      materialsTotal: 50,
+      siteVisitFee: 0,
+      platformFee: 0,
+      traderVatAmount: 0,
+      platformFeeVat: 0,
+      totalVat: 0,
+      formatCur,
+    });
+    assert.ok(rows.some((r) => r.label === 'Materials & Consumables' && r.amount === '€ 50.00'));
+    assert.ok(!rows.some((r) => r.label === 'Base Service Amount'));
+    assert.ok(!rows.some((r) => r.label === 'Site Visit Fee'));
+    assert.ok(!rows.some((r) => r.label.startsWith('Platform Service Fee')));
+    pass('Milestone materials Pay Now due and summary stay €50; FULL remaining balance unchanged');
   })();
 
   console.log(`\n  Quote milestone tests completed: ${n} passed`);
