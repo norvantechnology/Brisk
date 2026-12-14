@@ -328,6 +328,7 @@ router.patch('/offers/:id', validate(updateOfferSchema), controller.updateOffer)
  * /admin/offers/{id}/status:
  *   patch:
  *     summary: Enable, disable, or expire an offer
+ *     description: Linked promo codes follow the offer status. DISABLED or EXPIRED turns the code off. ACTIVE turns it on again.
  *     tags: ['Admin / Offers']
  *     security:
  *       - bearerAuth: []

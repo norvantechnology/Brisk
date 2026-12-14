@@ -7,6 +7,7 @@ import { buildOfferWhere, normalizeOfferListFilters } from '../../offers/offers.
 import {
   createOfferRecord,
   loadOffer,
+  syncPromoCodesForOfferStatus,
   updateOfferRecord,
   writeOfferAudit,
   type OfferWriteInput,
@@ -175,6 +176,7 @@ export const updateOfferStatus = async (
     throw new NotFoundError('Offer not found.');
   }
   await prisma.offer.update({ where: { id }, data: { status } });
+  await syncPromoCodesForOfferStatus(id, status);
   await writeOfferAudit(adminId, adminLabel, 'OFFER_STATUS_UPDATED', id, `Offer ${existing.offerCode} status set to ${status}.`);
   return loadOffer(id);
 };

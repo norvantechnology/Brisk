@@ -1,6 +1,8 @@
 import { runPaymentBreakdownTests } from './unit/payment-breakdown.test';
 import { runPaymentDetailsTests } from './unit/payment-details.test';
 import { runQuoteMilestoneTests } from './unit/quote-milestones.test';
+import { runPromoEligibilityTests } from './unit/promo-eligibility.test';
+import { runMaterialDeleteLockTests } from './unit/material-delete-lock.test';
 
 async function main() {
   const startTime = Date.now();
@@ -14,7 +16,7 @@ async function main() {
 
   try {
     runPaymentBreakdownTests();
-    passed += 18;
+    passed += 20;
   } catch (err: any) {
     console.error('❌ Payment Breakdown Test Failed:', err.message);
     failed += 1;
@@ -33,6 +35,22 @@ async function main() {
     passed += milestoneCount;
   } catch (err: any) {
     console.error('❌ Quote Milestone Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const promoCount = runPromoEligibilityTests();
+    passed += promoCount;
+  } catch (err: any) {
+    console.error('❌ Promo Eligibility Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const materialLockCount = runMaterialDeleteLockTests();
+    passed += materialLockCount;
+  } catch (err: any) {
+    console.error('❌ Material Delete Lock Test Failed:', err.message);
     failed += 1;
   }
 

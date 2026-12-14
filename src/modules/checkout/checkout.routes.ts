@@ -38,12 +38,12 @@ const customerOnly = [authMiddleware, roleMiddleware(['CUSTOMER'] as const)];
  *       - `purpose` — SITE_VISIT_FEE vs SERVICE
  *       - `totalAmount` / `siteVisitFee`
  *       - Trader payment-request invoices (auto-created when the trader sends a final payment / installment / site visit fee
- *         request): `materialsTotal`, `siteVisitFee`, `vatRate` and `tax` (VAT) come from that request, `booking` may be null
+ *         request): `materialsTotal`, `siteVisitFee`, `vatRate` and `tax` (VAT) come from that request. Trader VAT label keeps 13.5%, `booking` may be null
  *         (site visit fee before booking) and promo codes are not allowed
  *       - `trader` — name, verified, rating, reviewsCount, photo
  *       - `serviceSummary` — category/subcategory/title/scheduledDate/timeSlot from job
  *       - `billingTypes` / `paymentMethods` — keys only
- *       - `briskOffers` / `promoCodes` — Brisk Offers bottom sheet (title + couponCode)
+ *       - `briskOffers` / `promoCodes` — Brisk Offers bottom sheet (title + couponCode). A code is listed only when its linked Brisk or trader offer is still ACTIVE and inside its valid dates.
  *       - `lineItems` — keys + amounts
  *
  *       Job offer discount is **not** deducted from site-visit fee (unless FREE_SERVICE).
@@ -117,7 +117,7 @@ router.get(
  *                 message: { type: string }
  *                 data: { $ref: '#/components/schemas/ApplyPromoResult' }
  *       400:
- *         description: Invalid/expired promo, wrong category, or invoice not UNPAID.
+ *         description: Invalid/expired promo, offer not active, wrong category, or invoice not UNPAID.
  *       403:
  *         description: Not the invoice owner.
  *       404:

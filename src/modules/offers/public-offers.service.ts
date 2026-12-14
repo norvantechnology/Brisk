@@ -3,6 +3,7 @@ import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import { effectiveStatus, enrichOfferWithCurrency, offerInclude, serializeOfferWithMeta } from './offers.serializers';
 import { buildOfferWhere, normalizeOfferListFilters } from './offers.query';
+import { isPromoRedeemable, livePromoWhere } from './promo-eligibility';
 import { resolveUserCurrency } from '../../services/currency.service';
 import { buildJobFormConfig, buildOfferAppliedBanner, buildNextJobPrefill } from '../jobs/jobs.form-config';
 
@@ -771,11 +772,7 @@ export const listMyClaims = async (userId: string, offerType?: OfferType) => {
 export const listPromoCodes = async (categoryId?: string, userId?: string) => {
   const now = new Date();
   const codes = await prisma.promoCode.findMany({
-    where: {
-      active: true,
-      validFrom: { lte: now },
-      validUntil: { gte: now },
-    },
+    where: livePromoWhere(now),
     orderBy: { createdAt: 'desc' },
     include: {
       offer: {
@@ -783,18 +780,22 @@ export const listPromoCodes = async (categoryId?: string, userId?: string) => {
           id: true,
           title: true,
           offerType: true,
+          status: true,
+          validFrom: true,
+          validUntil: true,
           categories: { select: { categoryId: true } },
         },
       },
     },
   });
 
+  const liveCodes = codes.filter((code) => isPromoRedeemable(code, now));
   let filtered = categoryId
-    ? codes.filter((code) => {
+    ? liveCodes.filter((code) => {
         if (!code.categoryScope) return true;
         return code.categoryScope.split(',').includes(categoryId);
       })
-    : codes;
+    : liveCodes;
 
   if (userId) {
     const { usedOfferIds, usedPromoCodes } = await getUsedOffersAndPromoCodesForUser(userId);
@@ -837,6 +838,9 @@ export const validatePromoCode = async (userId: string, code: string, categoryId
   const now = new Date();
   if (promo.validFrom > now || promo.validUntil < now) {
     throw new BadRequestError('Promo code is outside its validity window.');
+  }
+  if (!isPromoRedeemable(promo, now)) {
+    throw new BadRequestError('This promo code is not linked to an active offer.');
   }
 
   if (categoryId && promo.categoryScope) {

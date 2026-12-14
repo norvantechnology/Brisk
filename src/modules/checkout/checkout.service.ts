@@ -55,8 +55,13 @@ import {
 } from '../jobs/jobs.service';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
-import { generateInvoiceNumber, resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
+import {
+  generateInvoiceNumber,
+  resolveDisplayedTraderVatPercent,
+  resolveIsTraderVatRegistered,
+} from '../jobs/job-payment-state';
 import { getUsedOffersAndPromoCodesForUser } from '../offers/public-offers.service';
+import { isPromoRedeemable, livePromoWhere } from '../offers/promo-eligibility';
 import {
   emitPaymentRequestPaidEvent,
   markPaymentRequestPaid,
@@ -406,17 +411,14 @@ const buildPromoTitle = (input: {
 const loadBriskOffersSheet = async (jobCategoryId?: string | null, userId?: string | null) => {
   const now = new Date();
   let codes = await prisma.promoCode.findMany({
-    where: {
-      active: true,
-      validFrom: { lte: now },
-      validUntil: { gte: now },
-    },
+    where: livePromoWhere(now),
     orderBy: { createdAt: 'desc' },
     include: {
-      offer: { select: { id: true, title: true } },
+      offer: { select: { id: true, title: true, status: true, validFrom: true, validUntil: true } },
     },
     take: 50,
   });
+  codes = codes.filter((code) => isPromoRedeemable(code, now));
 
   if (userId) {
     const { usedOfferIds, usedPromoCodes } = await getUsedOffersAndPromoCodesForUser(userId);
@@ -559,12 +561,23 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
   const feeVatPct = isGbp
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
-  const serviceVatPct =
-    invoice.traderVatRate != null
-      ? round2(money(invoice.traderVatRate) * 100)
-      : request?.vatRate != null
-        ? money(request.vatRate)
-        : defaultServiceVatPct;
+  const effectiveMaterials = request ? money(request.materialsTotal) : breakdown.materialsTotal;
+  const effectiveSiteVisit = request ? money(request.siteVisitFee) : breakdown.siteVisitFee;
+  const serviceVatPct = resolveDisplayedTraderVatPercent({
+    storedRate:
+      invoice.traderVatRate != null
+        ? money(invoice.traderVatRate)
+        : request?.vatRate != null
+          ? money(request.vatRate)
+          : defaultServiceVatPct / 100,
+    vatAmount: breakdown.traderVatAmount,
+    taxableBase: round2(
+      Math.max(0, breakdown.serviceCharge - breakdown.traderOfferDiscount - breakdown.promoDiscount) +
+        effectiveMaterials +
+        (purpose === 'SITE_VISIT_FEE' ? breakdown.siteVisitFee : effectiveSiteVisit)
+    ),
+    standardPercent: defaultServiceVatPct,
+  });
 
   const formatCur = (amt: number) => {
     const isNegative = amt < 0;
@@ -573,9 +586,6 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
   };
 
   const feeMeta = resolvePlatformFeeDisplayMeta(job);
-
-  const effectiveMaterials = request ? money(request.materialsTotal) : breakdown.materialsTotal;
-  const effectiveSiteVisit = request ? money(request.siteVisitFee) : breakdown.siteVisitFee;
   const paymentSummaryList = buildCustomerPaymentSummaryList({
     serviceFee: purpose === 'SITE_VISIT_FEE' ? breakdown.siteVisitFee : breakdown.serviceCharge,
     serviceLabel: purpose === 'SITE_VISIT_FEE' ? 'Site Visit Fee' : 'Service Fee',
@@ -993,6 +1003,9 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
     where: {
       code: { equals: code, mode: 'insensitive' },
     },
+    include: {
+      offer: { select: { status: true, validFrom: true, validUntil: true } },
+    },
   });
   if (!promo || !promo.active) {
     throw new BadRequestError('Invalid or inactive promo code.');
@@ -1001,6 +1014,9 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
   const now = new Date();
   if (promo.validFrom.getTime() > now.getTime() || promo.validUntil.getTime() < now.getTime()) {
     throw new BadRequestError('This promo code is not currently valid.');
+  }
+  if (!isPromoRedeemable(promo, now)) {
+    throw new BadRequestError('This promo code is not linked to an active offer.');
   }
 
   if (promo.categoryScope) {

@@ -1120,6 +1120,8 @@ router.post('/mine/:id/materials', validate(myJobMaterialBodySchema), controller
  *     responses:
  *       200:
  *         description: Material removed
+ *       400:
+ *         description: Material payment is already done, so this material cannot be deleted.
  *       404:
  *         description: Material not found
  */

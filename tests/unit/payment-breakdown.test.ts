@@ -1,5 +1,6 @@
 import assert from 'assert';
-import { computeInvoiceBreakdown } from '../../src/modules/jobs/jobs.service';
+import { buildCustomerPaymentSummaryList, computeInvoiceBreakdown } from '../../src/modules/jobs/jobs.service';
+import { buildExtraMaterialsCharge, resolveDisplayedTraderVatPercent } from '../../src/modules/jobs/job-payment-state';
 
 /**
  * BRISK Payment Calculation Test Suite
@@ -376,5 +377,42 @@ export const runPaymentBreakdownTests = () => {
     assert.strictEqual(res.traderVatAmount, 27, 'Trader VAT 13.5% of €200 must be €27');
     assert.strictEqual(res.totalAmount, 241.76, 'Painting total must be €241.76, not the 10% total €239.30');
     console.log('  ✔ Test 18: Painting 12% platform fee matches Job Details total €241.76');
+  })();
+
+  // Test 19: Materials VAT rate must stay 13.5%, not round to 14%
+  (() => {
+    const charge = buildExtraMaterialsCharge({
+      unpaidMaterialsNet: 100,
+      traderVatRate: 0.135,
+    });
+    assert.strictEqual(charge.traderVat, 13.5, 'Materials VAT on €100 must stay €13.50');
+    assert.strictEqual(charge.totalAmount, 113.5, 'Materials total must stay €113.50');
+    assert.strictEqual(charge.vatRate, 0.135, 'Materials VAT rate must stay 0.135, not round to 0.14');
+    console.log('  ✔ Test 19: Materials charge keeps 13.5% VAT rate and €13.50 VAT');
+  })();
+
+  // Test 20: Old materials invoices stored as 0.14 must still label 13.5%
+  (() => {
+    const percent = resolveDisplayedTraderVatPercent({
+      storedRate: 0.14,
+      vatAmount: 13.5,
+      taxableBase: 100,
+      standardPercent: 13.5,
+    });
+    assert.strictEqual(percent, 13.5, 'Rounded stored rate 0.14 must display as 13.5%');
+
+    const rows = buildCustomerPaymentSummaryList({
+      serviceFee: 0,
+      materialsTotal: 100,
+      platformFee: 0,
+      traderVatAmount: 13.5,
+      traderVatPercent: percent,
+      platformFeeVat: 0,
+      totalVat: 13.5,
+      formatCur: (amt: number) => `€ ${Math.abs(amt).toFixed(2)}`,
+    });
+    assert.ok(rows.some((row) => row.label === 'Trader VAT (13.5%)' && row.amount === '€ 13.50'));
+    assert.ok(!rows.some((row) => row.label.includes('14%')));
+    console.log('  ✔ Test 20: Materials Payment Details and Checkout label stays Trader VAT (13.5%)');
   })();
 };

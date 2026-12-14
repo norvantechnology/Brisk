@@ -3,7 +3,13 @@ import { prisma } from '../../../config/database';
 import { ForbiddenError, NotFoundError } from '../../../utils/errors';
 import { offerInclude, serializeOffer } from '../../offers/offers.serializers';
 import { buildOfferWhere, normalizeOfferListFilters } from '../../offers/offers.query';
-import { createOfferRecord, loadOffer, updateOfferRecord, type OfferWriteInput } from '../../offers/offers.mutations';
+import {
+  createOfferRecord,
+  loadOffer,
+  syncPromoCodesForOfferStatus,
+  updateOfferRecord,
+  type OfferWriteInput,
+} from '../../offers/offers.mutations';
 import { findOfferPage } from '../../admin/admin-offers/admin-offers.service';
 
 const requireTrader = async (userId: string) => {
@@ -87,6 +93,7 @@ export const updateMyOfferStatus = async (userId: string, id: string, status: Of
     throw new NotFoundError('Offer not found.');
   }
   await prisma.offer.update({ where: { id }, data: { status } });
+  await syncPromoCodesForOfferStatus(id, status);
   return loadOffer(id);
 };
 

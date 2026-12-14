@@ -321,6 +321,7 @@ router.patch('/:id', validate(updateOfferSchema), controller.updateMyOffer);
  * /traders/offers/{id}/status:
  *   patch:
  *     summary: Enable, disable, or expire the trader's offer
+ *     description: Linked promo codes follow the offer status. DISABLED or EXPIRED turns the code off. ACTIVE turns it on again.
  *     tags: ['Trader / Offers']
  *     security:
  *       - bearerAuth: []

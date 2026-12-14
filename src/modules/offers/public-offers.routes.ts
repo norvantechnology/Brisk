@@ -405,6 +405,7 @@ router.post(
  *       - bearerAuth: []
  *     description: |
  *       BRISK-issued codes (e.g. `PEST10BRISK`). Filterable by category.
+ *       A code is listed only when its linked offer is still ACTIVE and inside its valid dates.
  *       Codes are applied at **invoice/checkout**, not when posting a job.
  *     parameters:
  *       - in: query
@@ -435,7 +436,7 @@ router.get(
  *     security:
  *       - bearerAuth: []
  *     description: |
- *       Checks code, active flag, validity window, and optional category scope.
+ *       Checks code, active flag, validity window, linked offer status, and optional category scope.
  *       Does **not** consume the code. Apply later with `POST /invoices/:id/apply-promo` (invoices module).
  *     requestBody:
  *       required: true

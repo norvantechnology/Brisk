@@ -48,6 +48,7 @@ import type { JobFormEntryPoint } from './jobs.form-config';
 import {
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
+  resolveDisplayedTraderVatPercent,
   resolveIsTraderVatRegistered,
 } from './job-payment-state';
 import { resolveJobPaymentDetails } from './job-payment-details';
@@ -2564,12 +2565,17 @@ const buildCustomerJobView = async (
     nonDuplicateSiteVisitVat +
     nonDuplicatePartialVat
   );
-  const invTraderVatPct =
-    invoice?.traderVatRate != null
-      ? round2(money(invoice.traderVatRate) * 100)
-      : invoiceData?.traderVatRate != null
-        ? round2(invoiceData.traderVatRate * 100)
-        : defaultServiceVatPct;
+  const invTraderVatPct = resolveDisplayedTraderVatPercent({
+    storedRate:
+      invoice?.traderVatRate != null
+        ? money(invoice.traderVatRate)
+        : invoiceData?.traderVatRate != null
+          ? invoiceData.traderVatRate
+          : defaultServiceVatPct / 100,
+    vatAmount: invTraderVat,
+    taxableBase: round2(Math.max(0, serviceFee - discount) + materialsTotal + shownSiteVisitFee),
+    standardPercent: defaultServiceVatPct,
+  });
   const resolvedFeeMeta = resolvePlatformFeeDisplayMeta(job);
   const feeTypeForLabel =
     invoiceData?.platformFeeType ?? resolvedFeeMeta.platformFeeType;

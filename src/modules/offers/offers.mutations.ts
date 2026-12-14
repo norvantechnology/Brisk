@@ -181,7 +181,7 @@ export const createOfferRecord = async (input: {
         categoryScope: (input.body.categoryIds ?? []).join(',') || null,
         validFrom,
         validUntil,
-        active: true,
+        active: offer.status === OfferStatus.ACTIVE,
       },
     });
   }
@@ -248,6 +248,10 @@ export const updateOfferRecord = async (id: string, body: Partial<OfferWriteInpu
     );
   }
 
+  if (body.status !== undefined) {
+    await syncPromoCodesForOfferStatus(id, body.status as OfferStatus);
+  }
+
   if (body.couponCode !== undefined || body.discountType || body.discountValue !== undefined || body.validFrom || body.validUntil) {
     const updated = await prisma.offer.findUnique({ where: { id } });
     if (updated) {
@@ -276,6 +280,14 @@ export const updateOfferRecord = async (id: string, body: Partial<OfferWriteInpu
   }
 
   return loadOffer(id);
+};
+
+/** Keep checkout promo codes aligned with the offer's ACTIVE / DISABLED / EXPIRED status. */
+export const syncPromoCodesForOfferStatus = async (offerId: string, status: OfferStatus) => {
+  await prisma.promoCode.updateMany({
+    where: { offerId },
+    data: { active: status === OfferStatus.ACTIVE },
+  });
 };
 
 export const writeOfferAudit = async (

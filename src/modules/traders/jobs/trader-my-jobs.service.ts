@@ -36,6 +36,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../../utils/er
 import { buildPaginationMeta } from '../../../utils/pagination';
 import { dateRangeWhere } from '../../../utils/list-filters';
 import { SITE_VISIT_SLOT_DEFS, upsertSiteVisit } from './trader-jobs.service';
+import { isPaidMaterialLocked, latestPaidMaterialsAt } from './material-delete-lock';
 import {
   toCalendarDateKey,
   toCalendarDateTime,
@@ -1843,8 +1844,14 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
 
   const formatPriceLabel = (amount: number) =>
     `${currency.currencySymbol}${amount.toFixed(2)}`;
+  const paidMaterialsAt = latestPaidMaterialsAt({
+    paymentRequests: job.paymentRequests,
+    bookingInvoice: job.booking?.invoice,
+    bookingPaidAt: job.booking?.invoice?.payments?.[0]?.paidAt ?? null,
+  });
   const materialItems = job.materials.map((m) => {
     const price = money(m.price);
+    const locked = isPaidMaterialLocked(m.createdAt, paidMaterialsAt);
     return {
       id: m.id,
       name: m.name,
@@ -1854,6 +1861,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
       currencyCode: currency.currencyCode,
       currencySymbol: currency.currencySymbol,
       photoUrl: m.photoUrl,
+      canDelete: !locked,
     };
   });
 
@@ -2933,7 +2941,7 @@ const ensureRemainingMaterialPaymentSettled = async (
       platformFee: 0,
       platformFeeVat: 0,
       twoThirdsRuleTriggered: false,
-      vatRate: materialsNet > 0 && traderVat > 0 ? round2(traderVat / materialsNet) : 0,
+      vatRate: charge.vatRate,
       vatAmount: traderVat,
       totalAmount,
       currencyCode: currency.currencyCode,
@@ -4862,8 +4870,14 @@ export const listMaterials = async (userId: string, jobId: string) => {
   const formatPriceLabel = (amount: number) =>
     `${currency.currencySymbol}${amount.toFixed(2)}`;
 
+  const paidMaterialsAt = latestPaidMaterialsAt({
+    paymentRequests: job.paymentRequests,
+    bookingInvoice: job.booking?.invoice,
+    bookingPaidAt: job.booking?.invoice?.payments?.[0]?.paidAt ?? null,
+  });
   const items = job.materials.map((m) => {
     const price = money(m.price);
+    const locked = isPaidMaterialLocked(m.createdAt, paidMaterialsAt);
     return {
     id: m.id,
     name: m.name,
@@ -4873,6 +4887,7 @@ export const listMaterials = async (userId: string, jobId: string) => {
       currencyCode: currency.currencyCode,
       currencySymbol: currency.currencySymbol,
     photoUrl: m.photoUrl,
+      canDelete: !locked,
     };
   });
   const total = round2(items.reduce((s, i) => s + i.price, 0));
@@ -4923,13 +4938,25 @@ export const addMaterial = async (
 
 export const deleteMaterial = async (userId: string, jobId: string, materialId: string) => {
   const trader = await getTraderContext(userId);
-  await assertMyJob(trader.id, jobId);
+  const job = await assertMyJob(trader.id, jobId);
 
   const material = await prisma.jobMaterial.findFirst({
     where: { id: materialId, jobId, traderId: trader.id },
   });
   if (!material) {
     throw new NotFoundError('Material not found.');
+  }
+
+  const paidMaterialsAt = latestPaidMaterialsAt({
+    paymentRequests: job.paymentRequests,
+    bookingInvoice: job.booking?.invoice,
+    bookingPaidAt: job.booking?.invoice?.payments?.[0]?.paidAt ?? null,
+  });
+  if (isPaidMaterialLocked(material.createdAt, paidMaterialsAt)) {
+    throw new BadRequestError('This material is already paid and cannot be deleted.', {
+      code: 'MATERIAL_ALREADY_PAID',
+      data: { materialId: material.id },
+    });
   }
 
   await prisma.jobMaterial.delete({ where: { id: materialId } });

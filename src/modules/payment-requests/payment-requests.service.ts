@@ -19,7 +19,7 @@ import { emitPaymentRequestPaid } from '../../sockets/realtime';
 import { formatDisplayDay } from '../jobs/jobs.service';
 import { NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta, parsePageLimit, type PaginationQuery } from '../../utils/pagination';
-import { resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
+import { resolveDisplayedTraderVatPercent, resolveIsTraderVatRegistered } from '../jobs/job-payment-state';
 import { resolveMilestoneInstallmentTotals } from '../jobs/quote-milestones';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 
@@ -199,9 +199,13 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
   const summaryTraderVat = pendingCurrentPayment
     ? round2(Math.max(0, money(pendingCurrentPayment.vatAmount) - summaryPlatformFeeVat))
     : calc.traderVatAmount;
-  const summaryTraderVatPct = pendingCurrentPayment
-    ? money(pendingCurrentPayment.vatRate)
-    : Math.round(calc.traderVatRate * 10000) / 100;
+  const standardTraderVatPercent = currencyCode.toUpperCase() === 'GBP' ? 20 : 13.5;
+  const summaryTraderVatPct = resolveDisplayedTraderVatPercent({
+    storedRate: pendingCurrentPayment ? money(pendingCurrentPayment.vatRate) : calc.traderVatRate,
+    vatAmount: summaryTraderVat,
+    taxableBase: round2(summaryServiceFee + summaryMaterialsTotal + summarySiteVisitFee),
+    standardPercent: standardTraderVatPercent,
+  });
   const summaryTax = pendingCurrentPayment
     ? money(pendingCurrentPayment.vatAmount)
     : calc.tax;

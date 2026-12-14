@@ -193,8 +193,42 @@ export const buildExtraMaterialsCharge = (input: {
     traderVat,
     platformFee: 0,
     platformFeeVat: 0,
-    vatRate: materialsNet > 0 && traderVat > 0 ? round2(traderVat / materialsNet) : 0,
+    vatRate: materialsNet > 0 && traderVat > 0 ? Math.round(traderVatRate * 10000) / 10000 : 0,
     vatAmount: traderVat,
     totalAmount,
   };
+};
+
+const vatPercentFromStoredRate = (storedRate: number) => {
+  if (!Number.isFinite(storedRate) || storedRate <= 0) return 0;
+  const percent = storedRate <= 1 ? storedRate * 100 : storedRate;
+  return Math.round(percent * 100) / 100;
+};
+
+/**
+ * Payment labels must keep 13.5%.
+ * Older materials requests stored round2(0.135) = 0.14, which displays as 14%
+ * even though the VAT amount is still 13.5% of the charge.
+ */
+export const resolveDisplayedTraderVatPercent = (input: {
+  storedRate?: number | null;
+  vatAmount: number;
+  taxableBase: number;
+  standardPercent: number;
+}) => {
+  const storedRate = Number(input.storedRate ?? 0);
+  const percent = vatPercentFromStoredRate(storedRate);
+  const standard = input.standardPercent;
+  const storedFraction = storedRate > 1 ? storedRate / 100 : storedRate;
+  const looksRoundedFromStandard =
+    standard === 13.5 && (percent === 14 || Math.abs(storedFraction - 0.14) < 0.0001);
+  const expectedStandardVat = round2(input.taxableBase * (standard / 100));
+  if (
+    looksRoundedFromStandard &&
+    input.taxableBase > 0 &&
+    Math.abs(input.vatAmount - expectedStandardVat) <= 0.011
+  ) {
+    return standard;
+  }
+  return percent > 0 ? percent : standard;
 };
