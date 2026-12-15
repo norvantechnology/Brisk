@@ -891,7 +891,7 @@ const buildActions = async (job: MyJobRow, traderId: string) => {
 };
 
 const resolvePrimaryAction = (
-  actions: ReturnType<typeof buildActions>,
+  actions: Awaited<ReturnType<typeof buildActions>>,
   job: MyJobRow
 ): { primaryAction: string } => {
   if (isJobCancelled(job.status, job.booking?.status ?? null)) {
