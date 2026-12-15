@@ -111,8 +111,10 @@ type FlowStatus =
   | 'SITE_VISIT_PAYMENT_PENDING'
   | 'PARTIAL_PAYMENT_PENDING'
   | 'PARTIALLY_PAID'
-  /** Work finished; trader must open Payment Request screen (not Completed yet). */
+  /** @deprecated Prefer PAYOUT_PENDING after work proof / finish. */
   | 'PAYMENT_REQUEST_PENDING'
+  /** Work finished; FULL_JOB payout request sent to Brisk (trader awaits payout). */
+  | 'PAYOUT_PENDING'
   | 'AWAITING_PAYMENT'
   | 'COMPLETED'
   | 'OPEN';
@@ -364,9 +366,10 @@ const statusBadgeFor = (
       case 'PARTIALLY_PAID':
         return 'Partially Paid';
       case 'PAYMENT_REQUEST_PENDING':
-        return 'Payment Request Pending';
+      case 'PAYOUT_PENDING':
+        return 'Payout Pending';
       case 'AWAITING_PAYMENT':
-        return 'Awaiting Brisk Payment';
+        return 'Payout Pending';
       case 'COMPLETED':
         return 'Completed';
       case 'CANCELLED':
@@ -448,17 +451,14 @@ const resolveFlowStatus = (input: {
     if (milestonePlanPaid) {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
-    if (!hasFinalPaymentRequest && finishedAt) {
-      // Work proof submitted / finished — trader must still Request Payment (stays ACTIVE).
-      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
-    }
     if (status === JobStatus.COMPLETED || (jobAmount > 0 && alreadyPaidAmount >= jobAmount)) {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
-    if (hasFinalPaymentRequest) {
-      return { flowStatus: 'AWAITING_PAYMENT', statusLabel: 'Awaiting Customer Payment' };
+    // Normal job: after work proof, payout request goes to Brisk — trader sees Payout Pending.
+    if (hasFinalPaymentRequest || finishedAt) {
+      return { flowStatus: 'PAYOUT_PENDING', statusLabel: 'Payout Pending' };
     }
-    return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
+    return { flowStatus: 'PAYOUT_PENDING', statusLabel: 'Payout Pending' };
   }
   // Before finish: unpaid upfront invoice (trader offer / Direct Trader).
   if (status === JobStatus.PAYMENT_PENDING) {
@@ -1657,13 +1657,20 @@ const myJobCardMapper =
       const hasProof = job.photos.length > 0;
       primaryAction = hasProof ? 'FINISH' : 'UPLOAD_PROOF';
     } else if (
-      (flowStatus === 'PAYMENT_REQUEST_PENDING' || (job.booking?.finishedAt && !finalRequested)) &&
+      flowStatus === 'PAYOUT_PENDING' ||
+      flowStatus === 'PAYMENT_REQUEST_PENDING' ||
+      flowStatus === 'AWAITING_PAYMENT' ||
+      (job.booking?.finishedAt && finalRequested)
+    ) {
+      primaryAction = 'AWAITING_PAYOUT';
+    } else if (
+      job.booking?.finishedAt &&
+      !finalRequested &&
       !allQuoteMilestonesPaid(job.quotes[0])
     ) {
-      // Current Request Payment screen calls request-payment. Milestone jobs
-      // reuse that button after finish; FULL jobs stay on the same action.
+      // Milestone jobs may still send the next stage via request-payment.
       primaryAction = 'REQUEST_PAYMENT';
-    } else if (job.status === JobStatus.PAYMENT_PENDING || flowStatus === 'AWAITING_PAYMENT') {
+    } else if (job.status === JobStatus.PAYMENT_PENDING) {
       primaryAction = 'AWAITING_PAYOUT';
     } else if (job.status === JobStatus.COMPLETED || flowStatus === 'COMPLETED') {
       primaryAction = 'VIEW_DETAILS';
@@ -3034,8 +3041,6 @@ export const finishJob = async (userId: string, jobId: string) => {
   await ensureRemainingMaterialPaymentSettled(trader, job, userId, []);
 
   const now = new Date();
-  // Finish only marks work done — trader must still open Payment Request and send it.
-  // Job stays IN_PROGRESS until trader sends payment request via POST /request-payment.
   await prisma.$transaction(async (tx) => {
     await tx.booking.update({
       where: { id: job.booking!.id },
@@ -3048,13 +3053,21 @@ export const finishJob = async (userId: string, jobId: string) => {
   });
   emitTraderJobProgress(job, userId, JobStatus.IN_PROGRESS, false);
 
+  let fresh = await assertMyJob(trader.id, jobId);
+  await ensureFullJobPayoutRequestForFinishedJob(trader, fresh);
+  notifyCustomerWorkCompleted(
+    job,
+    trader.businessName || trader.user.fullName || 'Your trader'
+  );
+
   return getMyJobDetail(userId, jobId);
 };
 
 /**
  * Job Progress screen — Submit & Next.
  *
- * isPartPayment: false → save proof + finish job (PAYMENT_REQUEST_PENDING until trader Request Payment).
+ * isPartPayment: false → save proof + finish job; normal FULL jobs auto-create Brisk payout
+ *   request (admin notified) and customer gets Work Completed; trader status = PAYOUT_PENDING.
  * isPartPayment: true  → save proof only; job stays ACTIVE/IN_PROGRESS.
  *   Then app calls POST .../request-partial-payment with amount + description
  *   (Partial Payment screen has no image upload — images already saved here).
@@ -3185,24 +3198,40 @@ export const submitJobCompletion = async (
       data: { status: targetJobStatus },
     });
   });
-  emitTraderJobProgress(job, userId, targetJobStatus, isFullyPaidAlready);
+  emitTraderJobProgress(job, userId, targetJobStatus, false);
 
-  const fresh = await assertMyJob(trader.id, jobId);
+  let fresh = await assertMyJob(trader.id, jobId);
+  const traderName =
+    trader.businessName || trader.user.fullName || 'Your trader';
+
+  // Normal FULL job: send payout request to Brisk admin immediately (no extra trader tap).
+  const payout = !isFullyPaidAlready
+    ? await ensureFullJobPayoutRequestForFinishedJob(trader, fresh)
+    : null;
+  if (payout?.created) {
+    fresh = await assertMyJob(trader.id, jobId);
+  }
+
+  notifyCustomerWorkCompleted(job, traderName);
+
   const payload = await buildPaymentRequestScreenPayload(fresh, {
     preferredCurrency: trader.user.preferredCurrency,
     country: trader.country,
   });
   const milestonePartialDue =
     !isFullyPaidAlready && shouldUseMilestonePartialPayment(fresh.quotes[0]);
+  const awaitingPayout = !isFullyPaidAlready;
   return {
     ...payload,
-    flowStatus: (isFullyPaidAlready ? 'COMPLETED' : 'PAYMENT_REQUEST_PENDING') as FlowStatus,
-    statusLabel: isFullyPaidAlready ? 'Completed' : 'Payment Request Pending',
+    flowStatus: (isFullyPaidAlready ? 'COMPLETED' : 'PAYOUT_PENDING') as FlowStatus,
+    statusLabel: isFullyPaidAlready ? 'Completed' : 'Payout Pending',
     proofPhotosAdded: photoUrls.length,
-    nextStep: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
-    canRequestPayment: !isFullyPaidAlready,
+    nextStep: isFullyPaidAlready ? 'COMPLETED' : null,
+    canRequestPayment: false,
     canRequestPartialPayment: milestonePartialDue,
-    primaryAction: isFullyPaidAlready ? 'COMPLETED' : 'REQUEST_PAYMENT',
+    primaryAction: isFullyPaidAlready ? 'COMPLETED' : 'AWAITING_PAYOUT',
+    paymentRequestId: payout?.paymentRequest?.id ?? null,
+    awaitingPayout,
   };
 };
 
@@ -5697,6 +5726,99 @@ export const cancelPaymentRequest = async (
     type: targetRequest.type,
     status: 'CANCELLED',
   };
+};
+
+/**
+ * Normal (FULL) jobs: after work proof / finish, create FULL_JOB payout request for Brisk admin.
+ * Idempotent. Skips milestone jobs (those still use partial / request-payment).
+ */
+const ensureFullJobPayoutRequestForFinishedJob = async (
+  trader: TraderContext,
+  job: MyJobRow
+): Promise<{
+  paymentRequest: Awaited<ReturnType<typeof createPaymentRequest>> | { id: string; totalAmount: Prisma.Decimal | number; status: TraderPaymentRequestStatus };
+  created: boolean;
+  hasRemainingCustomerBalance: boolean;
+} | null> => {
+  if (isMilestonePaymentType(job.quotes[0]?.paymentType)) return null;
+  if (!job.booking?.finishedAt && job.status !== JobStatus.COMPLETED) return null;
+
+  const existing = (job.paymentRequests ?? []).find(
+    (p) =>
+      p.type === TraderPaymentRequestType.FULL_JOB &&
+      p.status !== TraderPaymentRequestStatus.CANCELLED
+  );
+  const requests = await loadJobPaymentRequests(job.id, trader.id);
+  const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
+  const fullBreakdown = await computePaymentBreakdownForJob(job);
+  const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
+
+  if (existing?.status === TraderPaymentRequestStatus.PAID) {
+    return { paymentRequest: existing, created: false, hasRemainingCustomerBalance: false };
+  }
+  if (existing) {
+    return {
+      paymentRequest: existing,
+      created: false,
+      hasRemainingCustomerBalance: remainingBalance > 0.001,
+    };
+  }
+
+  const openPartial = requests.find(
+    (p) =>
+      p.type === TraderPaymentRequestType.PARTIAL &&
+      p.status === TraderPaymentRequestStatus.SENT
+  );
+  if (openPartial) return null;
+
+  const { breakdown, data, alreadyPaid: paidSoFar } = await buildFullJobPaymentRequestData(job, trader);
+  const hasRemainingCustomerBalance = round2(breakdown.totalAmount - paidSoFar) > 0.001;
+  // Customer already paid in full → link paid booking invoice; Brisk still tracks trader payout.
+  const upfrontPaidInvoiceId =
+    !hasRemainingCustomerBalance && isPaidUpfrontInFull(job) && job.booking?.invoice?.id
+      ? job.booking.invoice.id
+      : null;
+
+  const paymentRequest = await prisma.$transaction(async (tx) => {
+    const pr = await createPaymentRequest(tx, data, upfrontPaidInvoiceId);
+    if (hasRemainingCustomerBalance) {
+      await tx.job.update({
+        where: { id: job.id },
+        data: { status: JobStatus.PAYMENT_PENDING },
+      });
+    } else {
+      await tx.job.update({
+        where: { id: job.id },
+        data: { status: JobStatus.COMPLETED },
+      });
+      if (job.booking?.id) {
+        await tx.booking.update({
+          where: { id: job.booking.id },
+          data: { status: BookingStatus.COMPLETED },
+        });
+      }
+    }
+    return pr;
+  });
+
+  await notifyBriskPaymentRequest(trader.id, paymentRequest, job);
+  return { paymentRequest, created: true, hasRemainingCustomerBalance };
+};
+
+const notifyCustomerWorkCompleted = (
+  job: { id: string; customerId: string; title: string },
+  traderName: string
+) => {
+  pushUserNotification([job.customerId], {
+    type: 'WORK_COMPLETED',
+    title: 'Work Completed',
+    message: `${traderName} has completed the work on "${job.title}".`,
+    data: {
+      type: 'WORK_COMPLETED',
+      jobId: job.id,
+      jobTitle: job.title,
+    },
+  });
 };
 
 export const requestPayment = async (userId: string, jobId: string) => {
