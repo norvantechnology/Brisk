@@ -11,6 +11,7 @@ import { userNotificationMeta } from '../modules/notifications/notification-type
 import { resolveUserNotificationActionUrl } from '../modules/notifications/notification-action-urls';
 import { getCurrencyMeta } from '../services/currency.service';
 import { sendPushToUsers } from '../services/push.service';
+import { resolveTraderOriginOptional } from '../utils/trader-origin';
 import {
   RealtimeEvents,
   type InvoiceRealtimePayload,
@@ -23,8 +24,6 @@ import {
 } from './events';
 
 let io: SocketServer | null = null;
-
-const DUBLIN_ORIGIN = { lat: 53.3498, lng: -6.2603 };
 
 export const setRealtimeServer = (server: SocketServer) => {
   io = server;
@@ -228,6 +227,9 @@ const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Pro
       serviceRadiusKm: true,
       serviceCenterLat: true,
       serviceCenterLng: true,
+      lastDeviceLat: true,
+      lastDeviceLng: true,
+      lastDeviceAt: true,
     },
     take: 500,
   });
@@ -245,10 +247,13 @@ const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Pro
   const jobPoint = { lat: jobLat, lng: jobLng };
   return traders
     .filter((t) => {
-      const origin =
-        t.serviceCenterLat != null && t.serviceCenterLng != null
-          ? { lat: Number(t.serviceCenterLat), lng: Number(t.serviceCenterLng) }
-          : DUBLIN_ORIGIN;
+      // Same origin rules as Discover (device GPS → service centre). Never invent Dublin:
+      // a Cork trader with no pin was treated as Dublin and missed nearby Cork jobs.
+      const origin = resolveTraderOriginOptional(t);
+      if (!origin) {
+        // No usable location yet → still alert by category so new-job push is not silent.
+        return true;
+      }
       const radiusKm =
         t.serviceRadiusKm && t.serviceRadiusKm > 0
           ? t.serviceRadiusKm
@@ -808,16 +813,47 @@ export const emitRefundUpdated = (payload: RefundRealtimePayload) => {
   })();
 };
 
-/** Trader sent a chat message on a job → the other party's Incoming Chats. */
+/** Chat message → live `chat:message` on the job room + inbox push for the counterpart. */
 export const emitChatMessage = (input: {
   recipientUserId: string;
   jobId: string;
   bookingId?: string | null;
   messageId: string;
+  senderId?: string;
+  senderRole?: string;
   senderName: string;
   senderPhotoUrl?: string | null;
   message: string;
+  imageUrl?: string | null;
+  sentAt?: string | Date | null;
+  readAt?: string | Date | null;
 }) => {
+  const sentAt =
+    input.sentAt instanceof Date
+      ? input.sentAt.toISOString()
+      : input.sentAt ?? new Date().toISOString();
+  const readAt =
+    input.readAt instanceof Date
+      ? input.readAt.toISOString()
+      : input.readAt ?? null;
+
+  // Live thread: anyone subscribed to job:{jobId} (customer + quoting/assigned traders).
+  emit(RealtimeEvents.CHAT_MESSAGE, [roomJob(input.jobId), roomUser(input.recipientUserId)], {
+    id: input.messageId,
+    messageId: input.messageId,
+    jobId: input.jobId,
+    bookingId: input.bookingId ?? null,
+    senderId: input.senderId ?? null,
+    senderRole: input.senderRole ?? null,
+    senderName: input.senderName,
+    senderPhotoUrl: input.senderPhotoUrl ?? null,
+    message: input.message,
+    imageUrl: input.imageUrl ?? null,
+    sentAt,
+    readAt,
+    at: sentAt,
+  });
+
   void (async () => {
     const jobTitle = await jobTitleOf(input.jobId);
     const text = input.message.length > 140 ? `${input.message.slice(0, 137)}...` : input.message;

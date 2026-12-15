@@ -18,6 +18,8 @@ export const RealtimeEvents = {
   REFUND_UPDATED: 'refund:updated',
   INVOICE_UPDATED: 'invoice:updated',
   NOTIFICATION_NEW: 'notification:new',
+  /** Live chat thread append (job room). Inbox still uses NEW_CHAT_MESSAGE → notification:new. */
+  CHAT_MESSAGE: 'chat:message',
   AUTH_FORCE_LOGOUT: 'auth:force_logout',
 } as const;
 

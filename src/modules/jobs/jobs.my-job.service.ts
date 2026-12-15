@@ -12,7 +12,11 @@ import {
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { toCalendarDateKey, calendarDateFromKey } from '../../utils/calendar-date';
+import {
+  assertScheduleNotInPast,
+  toCalendarDateKey,
+  calendarDateFromKey,
+} from '../../utils/calendar-date';
 import {
   getCurrencyMeta,
   asBriskCurrency,
@@ -1209,9 +1213,6 @@ export const rescheduleJob = async (
   } catch {
     throw new BadRequestError('Invalid date format. Expected YYYY-MM-DD or ISO date string.');
   }
-  const todayKey = toCalendarDateKey(new Date());
-  if (dateStr < todayKey) throw new BadRequestError('Please choose today or a future date.');
-
   const rawSlot =
     input.timeSlot ||
     (input as Record<string, unknown>).slot ||
@@ -1219,6 +1220,7 @@ export const rescheduleJob = async (
     job.timeSlot ||
     'ANYTIME';
   const finalTimeSlot = String(rawSlot).trim() || 'ANYTIME';
+  assertScheduleNotInPast(dateStr, finalTimeSlot);
 
   /** Prefer assigned trader's visit; else matching trader's visit if trader actor; else latest open visit on the job. */
   const siteVisit =

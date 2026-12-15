@@ -18,6 +18,7 @@ import { randomBytes } from 'crypto';
 import { prisma } from '../../config/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import {
+  assertScheduleNotInPast,
   toCalendarDateKey,
   toCalendarDateTime,
   formatScheduleDisplay,
@@ -1336,6 +1337,10 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
     /skip(\s+hire|\s+delivery|\s+removal|\s+bin)?/i.test(subcategoryFlags.name)
   );
   const resolvedTimeSlot = input.timeSlot || (isSkipDelivery ? 'ANYTIME' : undefined);
+
+  if (input.scheduledDate) {
+    assertScheduleNotInPast(input.scheduledDate, resolvedTimeSlot);
+  }
 
   const created = await prisma.$transaction(
     async (tx) => {
@@ -3064,6 +3069,13 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
       siteVisitIntentOnUpdate
       ? Boolean(siteVisitIntentOnUpdate || nextQuoteType === JobQuoteType.ONSITE)
       : undefined;
+
+  const nextScheduledDate =
+    input.scheduledDate === undefined ? existing.scheduledDate : input.scheduledDate;
+  const nextTimeSlot = input.timeSlot === undefined ? existing.timeSlot : input.timeSlot;
+  if (nextScheduledDate) {
+    assertScheduleNotInPast(nextScheduledDate, nextTimeSlot);
+  }
 
   const job = await prisma.$transaction(async (tx) => {
     if (input.photoUrls) {

@@ -79,6 +79,7 @@ import {
   buildJobPaymentBreakdown,
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
+  isBookingUpfrontInvoiceCleared,
   resolveIsTraderVatRegistered,
 } from '../../jobs/job-payment-state';
 import { resolvePricingRuleForJob } from '../../admin/admin-pricing/pricing-resolver.service';
@@ -4558,18 +4559,23 @@ export const confirmQuoteAssignment = async (params: {
         select: { userId: true },
       });
   if (traderUser) {
-    const sheet = await getIncomingForQuote(traderUser.userId, quote.id);
-    if (sheet) emitJobAccept(traderUser.userId, { ...sheet, at });
-    pushUserNotification([traderUser.userId], {
-      type: 'JOB_QUOTE_ACCEPTED',
-      title: 'Quotation Accepted!',
-      message: `A customer accepted your quotation for "${job.title}".`,
-      data: {
+    // Industry rule: View & Accept sheet only after booking invoice is paid (or €0 / no invoice).
+    // Unpaid → trader waits; finalizeInvoicePayment calls notifyTraderAcceptJobAfterPayment.
+    if (isBookingUpfrontInvoiceCleared(invoice)) {
+      await notifyTraderAcceptJobAfterPayment(job.id);
+    } else {
+      pushUserNotification([traderUser.userId], {
         type: 'JOB_QUOTE_ACCEPTED',
-        jobId: job.id,
-        quoteId: quote.id,
-      },
-    });
+        title: 'Quotation selected',
+        message: `A customer selected your quotation for "${job.title}". You'll get View & Accept once they complete payment.`,
+        data: {
+          type: 'JOB_QUOTE_ACCEPTED',
+          jobId: job.id,
+          quoteId: quote.id,
+          awaitingPayment: true,
+        },
+      });
+    }
   }
 
   const customer = await prisma.user.findUnique({
@@ -4934,11 +4940,27 @@ export const addMaterial = async (
   });
 
   const traderName = trader.businessName || trader.user.fullName || 'Your trader';
+  const currency = await resolveDiscoverCurrency({
+    customerPreferredCurrency: job.customer?.preferredCurrency,
+    traderPreferredCurrency: trader.user.preferredCurrency,
+    jobCountry: job.address?.country ?? job.customer?.country,
+    traderCountry: trader.user.country ?? trader.country,
+  });
+  const priceLabel = `${currency.currencySymbol}${Number(body.price).toFixed(2)}`;
   await pushUserNotification([job.customerId], {
     type: 'JOB_UPDATES',
     title: 'Extra material added',
-    message: `${traderName} added extra material "${body.name}" to "${job.title}".`,
-    data: { jobId, jobRef: job.jobRef, materialId: created.id, materialName: body.name, price: body.price },
+    message: `${traderName} added extra material "${body.name}" (${priceLabel}) to "${job.title}".`,
+    data: {
+      jobId,
+      jobRef: job.jobRef,
+      materialId: created.id,
+      materialName: body.name,
+      price: body.price,
+      priceLabel,
+      currencyCode: currency.currencyCode,
+      currencySymbol: currency.currencySymbol,
+    },
   }).catch(() => undefined);
 
   await syncOpenPartialPaymentRequest(trader.id, jobId);
@@ -4969,7 +4991,36 @@ export const deleteMaterial = async (userId: string, jobId: string, materialId: 
     });
   }
 
+  const removedName = material.name;
+  const removedPrice = money(material.price);
+  const removedId = material.id;
+
   await prisma.jobMaterial.delete({ where: { id: materialId } });
+
+  const traderName = trader.businessName || trader.user.fullName || 'Your trader';
+  const currency = await resolveDiscoverCurrency({
+    customerPreferredCurrency: job.customer?.preferredCurrency,
+    traderPreferredCurrency: trader.user.preferredCurrency,
+    jobCountry: job.address?.country ?? job.customer?.country,
+    traderCountry: trader.user.country ?? trader.country,
+  });
+  const priceLabel = `${currency.currencySymbol}${removedPrice.toFixed(2)}`;
+  await pushUserNotification([job.customerId], {
+    type: 'JOB_UPDATES',
+    title: 'Extra material removed',
+    message: `${traderName} removed extra material "${removedName}" (${priceLabel}) from "${job.title}".`,
+    data: {
+      jobId,
+      jobRef: job.jobRef,
+      materialId: removedId,
+      materialName: removedName,
+      price: removedPrice,
+      priceLabel,
+      currencyCode: currency.currencyCode,
+      currencySymbol: currency.currencySymbol,
+    },
+  }).catch(() => undefined);
+
   await syncOpenPartialPaymentRequest(trader.id, jobId);
 
   return listMaterials(userId, jobId);
@@ -5956,12 +6007,60 @@ const awaitingTraderConfirmationWhere = (traderId: string): Prisma.QuoteWhereInp
           },
         ],
       },
+      // Do not surface View & Accept while the booking invoice is still unpaid.
       {
-        OR: [{ booking: null }, { booking: { traderId } }],
+        booking: {
+          traderId,
+          OR: [
+            { invoice: null },
+            { invoice: { status: InvoiceStatus.PAID } },
+            { invoice: { totalAmount: { lte: 0 } } },
+          ],
+        },
       },
     ],
   },
 });
+
+/**
+ * After booking invoice is paid (or cleared), open the trader Accept Job sheet.
+ * Idempotent when job already assigned or quote no longer awaiting confirmation.
+ */
+export const notifyTraderAcceptJobAfterPayment = async (jobId: string): Promise<void> => {
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: {
+      id: true,
+      traderId: true,
+      booking: {
+        select: {
+          traderId: true,
+          invoice: { select: { status: true, totalAmount: true } },
+        },
+      },
+      quotes: {
+        where: { status: QuoteStatus.ACCEPTED },
+        select: {
+          id: true,
+          traderId: true,
+          trader: { select: { userId: true } },
+        },
+        take: 1,
+      },
+    },
+  });
+  if (!job || job.traderId) return;
+  if (!isBookingUpfrontInvoiceCleared(job.booking?.invoice)) return;
+
+  const quote = job.quotes[0];
+  const traderUserId = quote?.trader?.userId;
+  if (!quote || !traderUserId) return;
+
+  const sheet = await getIncomingForQuote(traderUserId, quote.id);
+  if (!sheet) return;
+
+  emitJobAccept(traderUserId, { ...sheet, at: new Date().toISOString() });
+};
 
 const incomingQuoteInclude = {
   trader: { select: { businessName: true, user: { select: { fullName: true } } } },

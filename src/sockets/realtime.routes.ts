@@ -22,11 +22,12 @@ const router = Router();
  *       **Auto-joined room:** `user:{userId}`
  *
  *       **Client → server:**
- *       - `job:subscribe` `{ "jobId": "..." }` (owner or assigned trader)
+ *       - `job:subscribe` `{ "jobId": "..." }` (owner, assigned trader, or trader with quote/site-visit — same as chat)
  *       - `job:unsubscribe` `{ "jobId": "..." }`
  *       - `booking:subscribe` `{ "bookingId": "..." }`
  *
  *       **Server → client events:** see `data.events` in this response.
+ *       Live chat: listen for `chat:message` after `job:subscribe` (inbox still uses `notification:new`).
  *     responses:
  *       200:
  *         description: Connection contract for mobile Socket.IO client.
@@ -59,6 +60,7 @@ router.get('/', (_req, res) => {
         'On those events, soft-refresh GET /traders/jobs/discover or upsert the card from payload.',
         'On event for own jobs, patch local state or soft-refresh GET /jobs/{id} / GET /invoices/{id}.',
         'After login, connect socket; on logout, disconnect. Reconnect after verification approval to join discover rooms.',
+        'Open a chat thread → job:subscribe → listen for chat:message to append live; keep notification:new for inbox badges.',
       ],
     },
   });

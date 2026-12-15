@@ -531,9 +531,14 @@ export const sendMessage = async (
     jobId: job.id,
     bookingId: created.bookingId,
     messageId: created.id,
+    senderId: created.sender.id,
+    senderRole: created.sender.role,
     senderName: created.sender.fullName,
     senderPhotoUrl: created.sender.profilePhotoUrl,
     message: pushText,
+    imageUrl: created.imageUrl,
+    sentAt: created.sentAt,
+    readAt: created.readAt,
   });
 
   return {

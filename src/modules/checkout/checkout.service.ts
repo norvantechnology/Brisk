@@ -1680,6 +1680,16 @@ export const finalizeInvoicePayment = async (
     ...(payment.invoice.paymentRequestId ? { jobStatus: null, notifyTrader: false } : {}),
   });
   if (finalized.paidRequest) emitPaymentRequestPaidEvent(finalized.paidRequest, paidAt);
+
+  // Booking invoice paid (quote Accept & Pay) → open trader View & Accept sheet.
+  // Skip payment-request invoices (materials / installments / full job settle).
+  if (!payment.invoice.paymentRequestId && booking?.jobId) {
+    void import('../traders/jobs/trader-my-jobs.service')
+      .then(({ notifyTraderAcceptJobAfterPayment }) =>
+        notifyTraderAcceptJobAfterPayment(booking.jobId)
+      )
+      .catch(() => undefined);
+  }
   return true;
 };
 

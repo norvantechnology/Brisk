@@ -19,17 +19,20 @@ type OriginTrader = {
 };
 
 /**
- * Distance origin (same rules for Discover + incoming / `job:accept`):
+ * Real distance origin only (no city inventing):
  * 1) request `lat`/`lng` (device GPS)
  * 2) last device GPS saved from a recent Discover/incoming call
  * 3) trader service centre
- * 4) Dublin fallback
+ * Returns null when none of the above exist.
+ *
+ * Use this for new-job push / nearby alerts so we do not pretend every
+ * trader without a pin lives in Dublin (that filtered Cork/Galway jobs out).
  */
-export const resolveTraderOrigin = (
+export const resolveTraderOriginOptional = (
   trader: OriginTrader,
   lat?: string | number | null,
   lng?: string | number | null
-): Origin => {
+): Origin | null => {
   if (lat != null && lng != null && lat !== '' && lng !== '') {
     const parsedLat = Number(lat);
     const parsedLng = Number(lng);
@@ -58,8 +61,21 @@ export const resolveTraderOrigin = (
     };
   }
 
-  return DUBLIN_ORIGIN;
+  return null;
 };
+
+/**
+ * Distance origin (same rules for Discover + incoming / `job:accept`):
+ * 1) request `lat`/`lng` (device GPS)
+ * 2) last device GPS saved from a recent Discover/incoming call
+ * 3) trader service centre
+ * 4) Dublin fallback (list/UI only — not for push geo-filter)
+ */
+export const resolveTraderOrigin = (
+  trader: OriginTrader,
+  lat?: string | number | null,
+  lng?: string | number | null
+): Origin => resolveTraderOriginOptional(trader, lat, lng) ?? DUBLIN_ORIGIN;
 
 /** Persist device GPS so socket `job:accept` distance matches the Discover card. */
 export const rememberTraderDeviceOrigin = async (

@@ -112,22 +112,24 @@ export const initSocketServer = (httpServer: http.Server): SocketServer => {
           ack?.({ success: false, message: 'jobId required' });
           return;
         }
-        const job = await prisma.job.findUnique({
-          where: { id: jobId },
-          select: {
-            id: true,
-            customerId: true,
-            traderId: true,
-            trader: { select: { userId: true } },
-          },
+        // Same access rules as REST chat: owner, assigned trader, or trader with quote/site-visit.
+        const job = await prisma.job.findFirst({
+          where:
+            user.role === 'CUSTOMER'
+              ? { id: jobId, customerId: user.id }
+              : user.role === 'TRADER'
+                ? {
+                    id: jobId,
+                    OR: [
+                      { trader: { userId: user.id } },
+                      { quotes: { some: { trader: { userId: user.id } } } },
+                      { siteVisitRequests: { some: { trader: { userId: user.id } } } },
+                    ],
+                  }
+                : { id: jobId },
+          select: { id: true },
         });
         if (!job) {
-          ack?.({ success: false, message: 'Job not found' });
-          return;
-        }
-        const isOwner = job.customerId === user.id;
-        const isAssignedTrader = job.trader?.userId === user.id;
-        if (!isOwner && !isAssignedTrader) {
           ack?.({ success: false, message: 'Forbidden' });
           return;
         }

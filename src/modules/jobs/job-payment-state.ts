@@ -1,4 +1,4 @@
-import { JobStatus } from '@prisma/client';
+import { InvoiceStatus, JobStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 
@@ -17,6 +17,20 @@ export const isAwaitingUpfrontPayment = (job: {
   status: JobStatus;
   booking?: { finishedAt?: Date | null } | null;
 }): boolean => job.status === JobStatus.PAYMENT_PENDING && !job.booking?.finishedAt;
+
+/**
+ * Quote Accept → View & Accept sheet: only after the booking invoice is cleared.
+ * No invoice / zero total = nothing to pay (emit Accept immediately).
+ */
+export const isBookingUpfrontInvoiceCleared = (invoice?: {
+  status: InvoiceStatus;
+  totalAmount?: { toString(): string } | number | null;
+} | null): boolean => {
+  if (!invoice) return true;
+  const total = invoice.totalAmount == null ? 0 : Number(invoice.totalAmount);
+  if (!Number.isFinite(total) || total <= 0) return true;
+  return invoice.status === InvoiceStatus.PAID;
+};
 
 export const JOB_PLATFORM_FEE_RATE = 0.10; // 10% platform fee
 export const PLATFORM_FEE_VAT_RATE = 0.23; // 23% Irish Standard VAT
