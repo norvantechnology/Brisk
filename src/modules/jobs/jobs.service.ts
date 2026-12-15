@@ -633,6 +633,16 @@ const jobInclude = {
     },
   },
   claim: { select: { id: true, status: true, claimedAt: true } },
+  materials: {
+    orderBy: { createdAt: 'asc' as const },
+    select: {
+      id: true,
+      name: true,
+      detail: true,
+      price: true,
+      createdAt: true,
+    },
+  },
   siteVisitRequests: {
     where: { status: { not: TraderSiteVisitStatus.CANCELLED } },
     orderBy: { updatedAt: 'desc' as const },
@@ -2319,9 +2329,14 @@ const buildCustomerJobView = async (
     requests.filter((r) => r.type !== 'FULL_JOB'),
     (r) => r.materialsTotal
   );
-  const materialsTotal = fullJobRequest
+  const requestMaterialsNet = fullJobRequest
     ? round2(Math.max(money(fullJobRequest.materialsTotal), nonFullMaterials))
     : round2(sum(requests, (r) => r.materialsTotal));
+  // Trader Job Materials is source of truth (net). Do not use scaled payment-request nets (€147 vs €150).
+  const jobMaterialsNet = round2(
+    (job.materials ?? []).reduce((s, m) => s + money(m.price), 0)
+  );
+  const materialsTotal = jobMaterialsNet > 0 ? jobMaterialsNet : requestMaterialsNet;
 
   const jobSiteVisitFee = isSiteVisit ? money(job.siteVisitFee ?? 0) : 0;
   const siteVisitSettled = isSiteVisitFeeSettled({
@@ -2568,8 +2583,10 @@ const buildCustomerJobView = async (
     !isQuotedServiceInvoice &&
     siteVisitFeePart === 0 &&
     processingFee === 0;
-  // Always show the visit line when it is still due. Do not hide it while VAT still includes it.
-  let shownSiteVisitFee = siteVisitFeePart > 0 ? siteVisitFeePart : 0;
+  // Full job Payment Summary (same idea as Installment): show live materials + site visit nets.
+  // Do not hide the visit line on Job Details while total still includes it.
+  let shownSiteVisitFee =
+    jobSiteVisitFee > 0 ? jobSiteVisitFee : siteVisitFeePart > 0 ? siteVisitFeePart : 0;
 
   const isGbpJob = currencyCode.toUpperCase() === 'GBP';
   const defaultServiceVatPct = isGbpJob
@@ -2579,72 +2596,31 @@ const buildCustomerJobView = async (
     ? Number(getPlatformSetting('pricing.vat.uk_standard_rate') ?? 20)
     : Number(getPlatformSetting('pricing.vat.platform_fee_rate') ?? 23);
 
-  const nonDuplicateSiteVisitVat = sum(
-    nonDuplicateRequests.filter((r) => r.type === 'SITE_VISIT_FEE'),
-    (r) => r.vatAmount
-  );
-  const nonDuplicatePartialVat = sum(
-    nonDuplicateRequests.filter((r) => r.type === 'PARTIAL'),
-    (r) => r.vatAmount
-  );
   const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
-  let invTraderVat = round2(
-    (fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
-      ? Math.max(0, money(fullJobRequest.vatAmount) - invFeeVat)
-      : invoice
-        ? money(invoice.traderVatAmount)
-        : (invoiceData ? invoiceData.traderVatAmount ?? 0 : 0)) +
-    nonDuplicateSiteVisitVat +
-    nonDuplicatePartialVat
-  );
+  const invTraderDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
+  const invPromoDiscount = invoice ? money(invoice.promoDiscount) : 0;
 
-  // Keep Trader VAT aligned with the Site Visit Fee line (Dipen: fee hidden but VAT still includes visit).
-  const traderVatRateFraction =
-    invoice?.traderVatRate != null
-      ? money(invoice.traderVatRate) > 1
-        ? money(invoice.traderVatRate) / 100
-        : money(invoice.traderVatRate)
-      : invoiceData?.traderVatRate != null
-        ? invoiceData.traderVatRate > 1
-          ? invoiceData.traderVatRate / 100
-          : invoiceData.traderVatRate
-        : defaultServiceVatPct / 100;
-  const serviceVatBase = round2(Math.max(0, serviceFee - discount) + materialsTotal);
-  const expectedServiceVat = round2(serviceVatBase * traderVatRateFraction);
-  const expectedWithVisitVat = round2(
-    (serviceVatBase + Math.max(shownSiteVisitFee, jobSiteVisitFee)) * traderVatRateFraction
-  );
-  if (siteVisitSettled && shownSiteVisitFee === 0 && jobSiteVisitFee > 0) {
-    if (Math.abs(invTraderVat - expectedWithVisitVat) <= 0.06) {
-      invTraderVat = expectedServiceVat;
-    } else if (nonDuplicateSiteVisitVat > 0) {
-      invTraderVat = round2(Math.max(0, invTraderVat - nonDuplicateSiteVisitVat));
-    }
-  } else if (
-    !siteVisitSettled &&
-    shownSiteVisitFee === 0 &&
-    jobSiteVisitFee > 0 &&
-    Math.abs(invTraderVat - expectedWithVisitVat) <= 0.06
-  ) {
-    shownSiteVisitFee = jobSiteVisitFee;
-  } else if (
-    !siteVisitSettled &&
-    shownSiteVisitFee > 0 &&
-    Math.abs(invTraderVat - expectedServiceVat) <= 0.06 &&
-    Math.abs(expectedWithVisitVat - expectedServiceVat) > 0.06
-  ) {
-    invTraderVat = expectedWithVisitVat;
-  }
+  // Canonical trader VAT on Base + Materials + Site Visit (matches Installment Payments).
+  const summaryPricingRule = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId,
+    categoryId: job.categoryId,
+  });
+  const summaryBd = computeInvoiceBreakdown({
+    serviceCharge: serviceFee,
+    traderOfferDiscount: invTraderDiscount,
+    promoDiscount: invPromoDiscount,
+    materialsTotal,
+    siteVisitFee: shownSiteVisitFee,
+    isTraderVatRegistered: resolveIsTraderVatRegistered(job.trader),
+    currencyCode,
+    pricingRule: summaryPricingRule,
+  });
+  let invTraderVat = summaryBd.traderVatAmount;
 
   const invTraderVatPct = resolveDisplayedTraderVatPercent({
-    storedRate:
-      invoice?.traderVatRate != null
-        ? money(invoice.traderVatRate)
-        : invoiceData?.traderVatRate != null
-          ? invoiceData.traderVatRate
-          : defaultServiceVatPct / 100,
+    storedRate: summaryBd.traderVatRate,
     vatAmount: invTraderVat,
-    taxableBase: round2(Math.max(0, serviceFee - discount) + materialsTotal + shownSiteVisitFee),
+    taxableBase: round2(Math.max(0, serviceFee - invTraderDiscount) + materialsTotal + shownSiteVisitFee),
     standardPercent: defaultServiceVatPct,
   });
   const resolvedFeeMeta = resolvePlatformFeeDisplayMeta(job);
@@ -2661,8 +2637,18 @@ const buildCustomerJobView = async (
             ? round2((processingFee / (serviceFee - discount)) * 100)
             : null;
 
-  const invTraderDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
-  const invPromoDiscount = invoice ? money(invoice.promoDiscount) : 0;
+  // Prefer invoice platform fee when present; otherwise use category breakdown (Installment-style).
+  const summaryPlatformFee = processingFee > 0 ? processingFee : summaryBd.platformFee;
+  const summaryPlatformFeeVat = processingFee > 0 ? invFeeVat : summaryBd.platformFeeVat;
+  const summaryLineTotal = round2(
+    Math.max(0, serviceFee - invTraderDiscount) +
+      materialsTotal +
+      shownSiteVisitFee +
+      invTraderVat +
+      summaryPlatformFee +
+      summaryPlatformFeeVat -
+      invPromoDiscount
+  );
 
   const paymentSummaryList = isAwaitingQuoteAcceptance
     ? []
@@ -2671,23 +2657,23 @@ const buildCustomerJobView = async (
       serviceLabel: showSiteVisitAsService ? 'Site Visit Fee' : 'Service Fee',
       traderDiscount: invTraderDiscount,
       materialsTotal,
-      materials: ((job as { materials?: Array<{ name: string; detail?: string | null; price: unknown }> }).materials ?? []).map((m) => ({
+      materials: (job.materials ?? []).map((m) => ({
         name: m.name,
         description: m.detail ?? '',
-        price: formatCur(Number(m.price)),
+        price: formatCur(money(m.price)),
       })),
       siteVisitFee: shownSiteVisitFee,
       promoDiscount: invPromoDiscount,
       discount,
-      platformFee: processingFee,
+      platformFee: summaryPlatformFee,
       platformFeeType: feeTypeForLabel,
       platformFeePercentage: feePct,
       currencySymbol,
       traderVatAmount: invTraderVat,
       traderVatPercent: invTraderVatPct,
-      platformFeeVat: invFeeVat,
+      platformFeeVat: summaryPlatformFeeVat,
       platformFeeVatPercent: defaultFeeVatPct,
-      totalVat: round2(invTraderVat + invFeeVat),
+      totalVat: round2(invTraderVat + summaryPlatformFeeVat),
       formatCur,
     });
 
@@ -2718,15 +2704,17 @@ const buildCustomerJobView = async (
   let displayServiceFee = serviceFee;
   let displayMaterialsTotal = materialsTotal;
   let displaySiteVisitFee = shownSiteVisitFee;
-  let displayPlatformFee = processingFee;
+  let displayPlatformFee = summaryPlatformFee;
   let displayTraderVat = invTraderVat;
-  let displayFeeVat = invFeeVat;
+  let displayFeeVat = summaryPlatformFeeVat;
   let displayDiscount = discount;
   let displayTraderDiscount = invTraderDiscount;
   let displayPromoDiscount = invPromoDiscount;
-  let displayVatAmount = vatAmount;
+  let displayVatAmount = round2(invTraderVat + summaryPlatformFeeVat);
   let displayVatPercentage = vatPercentage;
-  let displayTotalAmount = totalAmount;
+  // Keep Total Amount equal to visible Payment Summary rows (not a hidden visit/materials remnant).
+  let displayTotalAmount =
+    !isAwaitingQuoteAcceptance && summaryLineTotal > 0 ? summaryLineTotal : totalAmount;
   if (pendingMilestoneStage) {
     displayServiceFee = money(pendingMilestoneStage.serviceCharge);
     displayMaterialsTotal = money(pendingMilestoneStage.materialsTotal);
