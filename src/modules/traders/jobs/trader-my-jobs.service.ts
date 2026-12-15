@@ -37,7 +37,7 @@ import { buildPaginationMeta } from '../../../utils/pagination';
 import { dateRangeWhere } from '../../../utils/list-filters';
 import { SITE_VISIT_SLOT_DEFS, upsertSiteVisit } from './trader-jobs.service';
 import { isPaidMaterialLocked, latestPaidMaterialsAt } from './material-delete-lock';
-import { normalizeDurationLabel } from '../../jobs/jobs.form-config';
+import { resolveStoredDurationLabel } from '../../jobs/jobs.form-config';
 import {
   toCalendarDateKey,
   toCalendarDateTime,
@@ -2064,7 +2064,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     isPartPayment: isPartialJob,
     estimatedEarnings,
     ...(() => {
-      const durationLabel = normalizeDurationLabel(job.durationLabel);
+      const durationLabel = resolveStoredDurationLabel(job);
       return {
         durationLabel,
         /** Alias for older trader UI / swagger (`duration`). */

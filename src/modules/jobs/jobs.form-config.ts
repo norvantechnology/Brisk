@@ -32,26 +32,110 @@ export const JOB_DURATION_OPTIONS = [
   { key: '2_3_HOURS', label: '2-3 hours' },
 ] as const;
 
-/** Normalize stored/display duration text. Empty → null. */
-export const normalizeDurationLabel = (value?: string | null) => {
+/** Map duration option key (e.g. 2_HOURS) → display label. Pass-through for labels. */
+export const coerceDurationLabel = (value?: string | null): string | null => {
   const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
+  if (!trimmed) return null;
+  const upper = trimmed.toUpperCase().replace(/\s+/g, '_');
+  const fromKey = JOB_DURATION_OPTIONS.find((o) => o.key === upper);
+  if (fromKey) return fromKey.label;
+  const fromLabel = JOB_DURATION_OPTIONS.find(
+    (o) => o.label.toLowerCase() === trimmed.toLowerCase()
+  );
+  return fromLabel?.label ?? trimmed;
+};
+
+/** Normalize stored/display duration text. Empty → null. Maps option keys to labels. */
+export const normalizeDurationLabel = (value?: string | null) => coerceDurationLabel(value);
+
+const durationCandidatesFromInput = (input: {
+  durationLabel?: string | null;
+  duration?: string | null;
+  estimatedDuration?: string | null;
+  durationKey?: string | null;
+  jobDuration?: string | null;
+  jobSize?: string | null;
+}): Array<string | null | undefined> => [
+  input.durationLabel,
+  input.duration,
+  input.estimatedDuration,
+  input.durationKey,
+  input.jobDuration,
+  input.jobSize,
+];
+
+/** Pull duration from qaFormAnswers when top-level fields are empty. */
+export const durationLabelFromQaAnswers = (qaFormAnswers?: unknown): string | null => {
+  if (!qaFormAnswers || typeof qaFormAnswers !== 'object' || Array.isArray(qaFormAnswers)) {
+    return null;
+  }
+  const answers = qaFormAnswers as Record<string, unknown>;
+  const keys = [
+    'durationLabel',
+    'duration',
+    'estimatedDuration',
+    'durationKey',
+    'jobDuration',
+    'jobSize',
+    'job_duration',
+    'estimated_duration',
+  ];
+  for (const key of keys) {
+    const raw = answers[key];
+    if (typeof raw === 'string') {
+      const label = coerceDurationLabel(raw);
+      if (label) return label;
+    }
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      for (const nested of [obj.label, obj.value, obj.key, obj.durationLabel]) {
+        if (typeof nested === 'string') {
+          const label = coerceDurationLabel(nested);
+          if (label) return label;
+        }
+      }
+    }
+  }
+  return null;
 };
 
 /**
- * Accept common mobile keys for job duration:
- * durationLabel | duration | estimatedDuration
+ * Accept common mobile keys for job duration.
+ * Skips empty strings so prefill `durationLabel: ""` does not hide a real alias value.
+ * Returns undefined when no duration fields were sent (update: leave DB unchanged).
  */
 export const resolveIncomingDurationLabel = (input: {
   durationLabel?: string | null;
   duration?: string | null;
   estimatedDuration?: string | null;
+  durationKey?: string | null;
+  jobDuration?: string | null;
+  jobSize?: string | null;
+  qaFormAnswers?: unknown;
 }) => {
-  if (input.durationLabel !== undefined) return normalizeDurationLabel(input.durationLabel);
-  if (input.duration !== undefined) return normalizeDurationLabel(input.duration);
-  if (input.estimatedDuration !== undefined) return normalizeDurationLabel(input.estimatedDuration);
-  return undefined;
+  const candidates = durationCandidatesFromInput(input);
+  const anyProvided = candidates.some((v) => v !== undefined);
+  for (const value of candidates) {
+    if (value === undefined) continue;
+    const label = coerceDurationLabel(value);
+    if (label) return label;
+  }
+  if (!anyProvided) {
+    const fromQa = durationLabelFromQaAnswers(input.qaFormAnswers);
+    if (fromQa) return fromQa;
+    return undefined;
+  }
+  const fromQa = durationLabelFromQaAnswers(input.qaFormAnswers);
+  return fromQa ?? null;
 };
+
+/** Trader/customer display: column first, then QA answers. */
+export const resolveStoredDurationLabel = (job: {
+  durationLabel?: string | null;
+  qaFormAnswers?: unknown;
+}): string | null =>
+  normalizeDurationLabel(job.durationLabel) ??
+  durationLabelFromQaAnswers(job.qaFormAnswers);
 
 /**
  * Site visit fee from subcategory.siteVisitFee (admin/DB).

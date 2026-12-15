@@ -13,7 +13,7 @@ import { dateRangeWhere } from '../../../utils/list-filters';
 import { compareValues, resolveSortDir } from '../../../utils/list-sort';
 import { resolveCategoryIconUrl } from '../../categories/categories.serializers';
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
-import { normalizeDurationLabel } from '../../jobs/jobs.form-config';
+import { resolveStoredDurationLabel } from '../../jobs/jobs.form-config';
 import {
   buildMilestonePaymentFields,
   canEditAcceptedMilestoneQuote,
@@ -1753,7 +1753,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
         ? null
         : displayTimeSlot ?? null,
     ...(() => {
-      const durationLabel = normalizeDurationLabel(job.durationLabel);
+      const durationLabel = resolveStoredDurationLabel(job);
       return {
         durationLabel,
         /** Alias for older trader UI / swagger (`duration`). */

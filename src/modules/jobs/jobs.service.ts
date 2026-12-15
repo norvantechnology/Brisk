@@ -29,8 +29,8 @@ import {
   buildJobFormConfig,
   buildNextJobPrefill,
   buildOfferAppliedBanner,
-  normalizeDurationLabel,
   resolveIncomingDurationLabel,
+  resolveStoredDurationLabel,
   resolveQuoteTypeForCreate,
   resolveSiteVisitFee,
   resolveSiteVisitIntent,
@@ -896,9 +896,14 @@ const serializeJob = (
     latitude: job.latitude ?? 0,
     longitude: job.longitude ?? 0,
     timeSlot: str(job.timeSlot),
-    durationLabel: normalizeDurationLabel(job.durationLabel) ?? '',
-    duration: normalizeDurationLabel(job.durationLabel) ?? '',
-    estimatedDuration: normalizeDurationLabel(job.durationLabel) ?? '',
+    ...(() => {
+      const durationLabel = resolveStoredDurationLabel(job) ?? '';
+      return {
+        durationLabel,
+        duration: durationLabel,
+        estimatedDuration: durationLabel,
+      };
+    })(),
     phoneNumber: str(job.phoneNumber),
     additionalName: str(job.additionalName),
     serviceCharge: job.serviceCharge != null ? money(job.serviceCharge) : 0,
@@ -1360,7 +1365,11 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
           description: input.description?.trim() || title || category.name || 'Job request',
           scheduledDate: input.scheduledDate,
           timeSlot: resolvedTimeSlot,
-          durationLabel: resolveIncomingDurationLabel(input) ?? null,
+          durationLabel:
+            resolveIncomingDurationLabel({
+              ...input,
+              qaFormAnswers: qaFormAnswers ?? input.qaFormAnswers,
+            }) ?? null,
           phoneNumber: input.phoneNumber || input.additionalPhone || input.additionalPhoneNumber || input.additionalNumber || null,
           additionalName: input.additionalName,
           serviceCharge: input.serviceCharge,
@@ -2817,9 +2826,14 @@ const buildCustomerJobView = async (
     startedAt,
     durationMinutes,
     /** Customer-entered estimate from Post Job (e.g. "2-3 hours"). */
-    estimatedDuration: normalizeDurationLabel(job.durationLabel),
-    durationLabel: normalizeDurationLabel(job.durationLabel),
-    duration: normalizeDurationLabel(job.durationLabel),
+    ...(() => {
+      const durationLabel = resolveStoredDurationLabel(job);
+      return {
+        estimatedDuration: durationLabel,
+        durationLabel,
+        duration: durationLabel,
+      };
+    })(),
     /** Appointment the job was booked for (header date/time). */
     scheduledDate: job.booking?.scheduledDate ?? job.scheduledDate,
     timeSlot: job.timeSlot,
@@ -3100,7 +3114,13 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
         scheduledDate: input.scheduledDate === undefined ? undefined : input.scheduledDate,
         timeSlot: input.timeSlot === undefined ? undefined : input.timeSlot,
         durationLabel: (() => {
-          const next = resolveIncomingDurationLabel(input);
+          const next = resolveIncomingDurationLabel({
+            ...input,
+            qaFormAnswers:
+              nextQaFormAnswers !== undefined
+                ? nextQaFormAnswers
+                : input.qaFormAnswers,
+          });
           return next === undefined ? undefined : next;
         })(),
         phoneNumber:
