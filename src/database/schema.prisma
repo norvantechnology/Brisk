@@ -770,6 +770,8 @@ model Job {
   cancelledAt   DateTime? @map("cancelled_at")
   /// Admin closed / archived the job (hidden from the default admin list).
   archivedAt    DateTime? @map("archived_at")
+  /// When the customer first published (left DRAFT). Use on trader UI for “job posted”.
+  publishedAt   DateTime? @map("published_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

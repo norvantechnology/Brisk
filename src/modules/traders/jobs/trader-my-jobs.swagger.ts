@@ -446,7 +446,9 @@
  *         areaName: { type: string, nullable: true, example: Dublin }
  *         latitude: { type: number }
  *         longitude: { type: number }
- *         createdAt: { type: string, format: date-time, description: Job posted at }
+ *         createdAt: { type: string, format: date-time, description: Draft created time — prefer jobPostedAt }
+ *         publishedAt: { type: string, format: date-time, description: When customer published the job }
+ *         jobPostedAt: { type: string, format: date-time, description: Alias of publishedAt — use for trader UI }
  *         acceptedAt: { type: string, format: date-time, description: Customer accepted the quote at }
  *         at: { type: string, format: date-time, description: Socket job:accept only — event time }
  */

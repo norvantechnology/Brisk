@@ -876,6 +876,7 @@ const listCardSelect = {
   serviceCharge: true,
   quoteType: true,
   scheduledDate: true,
+  publishedAt: true,
   createdAt: true,
   updatedAt: true,
   categoryId: true,
@@ -959,7 +960,12 @@ const toListItem = (
         currencySymbol: currency?.currencySymbol ?? '€',
       };
     })(),
+    /** Draft created time (may be before publish). Prefer publishedAt / jobPostedAt for UI. */
     createdAt: job.createdAt,
+    /** When the customer published the job (ISO). Falls back to createdAt for older rows. */
+    publishedAt: job.publishedAt ?? job.createdAt,
+    /** Alias of publishedAt — use this for “job posted” date/time on trader UI. */
+    jobPostedAt: job.publishedAt ?? job.createdAt,
     updatedAt: job.updatedAt,
     isBookmarked: bookmarkedIds.has(job.id),
     isSiteVisit,
@@ -1457,6 +1463,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     serviceCharge: job.serviceCharge,
     quoteType: job.quoteType,
     scheduledDate: job.scheduledDate,
+    publishedAt: job.publishedAt,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     categoryId: job.categoryId,

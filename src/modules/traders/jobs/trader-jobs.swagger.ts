@@ -68,7 +68,15 @@
  *         createdAt:
  *           type: string
  *           format: date-time
- *           description: Job created/published time
+ *           description: Draft created time (may be before publish). Prefer jobPostedAt.
+ *         publishedAt:
+ *           type: string
+ *           format: date-time
+ *           description: When the customer published the job (ISO). Falls back to createdAt for older jobs.
+ *         jobPostedAt:
+ *           type: string
+ *           format: date-time
+ *           description: Alias of publishedAt — use this for trader “job posted” date/time UI.
  *         isBookmarked:
  *           type: boolean
  *           description: true if bookmarked by this trader

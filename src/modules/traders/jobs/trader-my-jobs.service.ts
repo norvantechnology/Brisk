@@ -1268,6 +1268,7 @@ const myJobCardSelect = (traderId: string) =>
         serviceCharge: true,
         scheduledDate: true,
         timeSlot: true,
+        publishedAt: true,
         createdAt: true,
         updatedAt: true,
         customer: {
@@ -1778,6 +1779,8 @@ const myJobCardMapper =
       endTime: slotEndTime,
       timeSlotLabel,
       createdAt: job.createdAt,
+      publishedAt: job.publishedAt ?? job.createdAt,
+      jobPostedAt: job.publishedAt ?? job.createdAt,
       primaryAction,
     };
   };
@@ -1956,7 +1959,12 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
   return {
     id: job.id,
     title: job.title,
+    /** Draft created time. Prefer publishedAt / jobPostedAt for “when customer posted”. */
     createdAt: job.createdAt,
+    /** When the customer published the job (ISO datetime). Falls back to createdAt for older jobs. */
+    publishedAt: job.publishedAt ?? job.createdAt,
+    /** Alias of publishedAt — use this on trader Job Details for publish date + time. */
+    jobPostedAt: job.publishedAt ?? job.createdAt,
     jobRef: job.jobRef,
     description: job.description,
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),

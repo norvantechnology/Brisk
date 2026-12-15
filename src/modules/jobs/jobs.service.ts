@@ -944,6 +944,8 @@ const serializeJob = (
     qaFormAnswers: job.qaFormAnswers ?? {},
     qaFormAnswerList: buildQaFormAnswerList(job.subcategory?.qaFormSchema, job.qaFormAnswers),
     createdAt: job.createdAt,
+    publishedAt: job.publishedAt ?? job.createdAt,
+    jobPostedAt: job.publishedAt ?? job.createdAt,
     updatedAt: job.updatedAt,
     photos: job.photos.map((p) => ({ id: p.id, photoUrl: p.photoUrl, createdAt: p.createdAt })),
     coverPhotoUrl: str(job.photos[0]?.photoUrl),
@@ -3441,6 +3443,7 @@ export const publishJob = async (
           postcode: address.eircode,
           latitude: address.latitude,
           longitude: address.longitude,
+          ...(firstPublish ? { publishedAt: new Date() } : {}),
           ...(isSiteVisit
             ? {
               siteVisitFee: siteVisitFeeRaw,
