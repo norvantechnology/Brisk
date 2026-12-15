@@ -42,6 +42,7 @@ import {
   buildCustomerPaymentSummaryList,
   customerJobAmountSelect,
   customerHasFinalPaymentRequest,
+  customerSlotIsSelected,
   customerStatusBadgeFor,
   computeInvoiceBreakdown,
   computeTraderOfferDiscount,
@@ -311,7 +312,7 @@ export const getJobQuoteDetail = async (
       timeSlot: s.timeSlot,
       startTime: s.startTime,
       endTime: s.endTime,
-      isSelected: s.isSelected,
+      isSelected: customerSlotIsSelected(visitReq.status, s.isSelected),
     }));
     const vInv = vJob.booking?.invoice;
     const vIsPaid =
@@ -324,7 +325,7 @@ export const getJobQuoteDetail = async (
     const vSlotsFormatted = (visitReq.slots ?? []).map((s) => ({
       id: s.id,
       date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
-      isSelected: visitReq.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
+      isSelected: customerSlotIsSelected(visitReq.status, s.isSelected),
     }));
     const vSelectionStatus =
       visitReq.status === 'RESCHEDULE_REQUIRED'
@@ -650,14 +651,14 @@ export const getJobQuoteDetail = async (
         timeSlot: s.timeSlot,
         startTime: s.startTime,
         endTime: s.endTime,
-        isSelected: s.isSelected,
+        isSelected: customerSlotIsSelected(traderVisit?.status ?? 'PENDING', s.isSelected),
       }));
   const slots = visitAlreadySettled
     ? []
     : (traderVisit?.slots ?? []).slice(0, 3).map((s) => ({
         id: s.id,
         date: formatSlotDateLabel(s.visitDate, s.startTime, s.endTime),
-        isSelected: traderVisit?.status === 'RESCHEDULE_REQUIRED' ? false : s.isSelected,
+        isSelected: customerSlotIsSelected(traderVisit?.status ?? 'PENDING', s.isSelected),
       }));
   const isSiteVisitRequired =
     (Boolean(traderVisit) || isSiteVisit) && !visitAlreadySettled;

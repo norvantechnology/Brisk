@@ -728,9 +728,10 @@ type SiteVisitRequestRow = Prisma.JobGetPayload<{
 /**
  * Customer `isSelected` = customer locked this slot (confirm), not trader’s primary proposal.
  * PENDING / RESCHEDULE_REQUIRED → all false so the app can let the customer pick.
+ * (Trader upsert still stores first slot as DB isSelected for their own UI.)
  */
-const customerSlotIsSelected = (
-  status: TraderSiteVisitStatus,
+export const customerSlotIsSelected = (
+  status: TraderSiteVisitStatus | string,
   dbSelected: boolean
 ): boolean =>
   (status === TraderSiteVisitStatus.CONFIRMED ||
@@ -2040,7 +2041,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           ? traderVisit.slots.map((s) => ({
             id: s.id,
             date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
-            isSelected: s.isSelected,
+            isSelected: customerSlotIsSelected(traderVisit.status, s.isSelected),
           }))
           : [],
         requestedAt: q.requestedAt,
@@ -2112,7 +2113,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
         availableSlots: visit.slots.map((s) => ({
           id: s.id,
           date: formatSiteVisitSlotLabel(s.visitDate, s.startTime, s.endTime),
-          isSelected: s.isSelected,
+          isSelected: customerSlotIsSelected(visit.status, s.isSelected),
         })),
         requestedAt: visit.createdAt,
         createdAt: visit.createdAt,
