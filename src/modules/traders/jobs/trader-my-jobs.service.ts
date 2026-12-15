@@ -2317,7 +2317,7 @@ const buildSubmitPaymentSummary = async (job: PaymentSummarySource) => {
   };
 };
 
-type PaymentSummaryNumbers = ReturnType<typeof buildSubmitPaymentSummary>;
+type PaymentSummaryNumbers = Awaited<ReturnType<typeof buildSubmitPaymentSummary>>;
 
 type PaymentDetailLine = {
   label: string;
