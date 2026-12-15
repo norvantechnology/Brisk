@@ -57,14 +57,13 @@
  *             - PARTIAL_PAYMENT_PENDING
  *             - PARTIALLY_PAID
  *             - PAYMENT_REQUEST_PENDING
- *             - PAYOUT_PENDING
  *             - AWAITING_PAYMENT
  *             - COMPLETED
  *             - CANCELLED
  *             - OPEN
  *           description: |
  *             Machine-readable progress for Flutter tabs.
- *             ACTIVE includes PAYOUT_PENDING / PAYMENT_REQUEST_PENDING and AWAITING_PAYMENT (unpaid).
+ *             ACTIVE includes PAYMENT_REQUEST_PENDING and AWAITING_PAYMENT (unpaid).
  *             COMPLETED tab = flowStatus COMPLETED only (customer has paid).
  *         arrivalStatus:
  *           type: string
@@ -195,7 +194,7 @@
  *         statusLabel: { type: string, example: Completed, description: Human-readable progress label }
  *         flowStatus:
  *           type: string
- *           enum: [OPEN, READY_TO_ARRIVE, ARRIVED, WORK_PROOF_PENDING, READY_TO_FINISH, SITE_VISIT_IN_PROGRESS, SITE_VISIT_PAYMENT_PENDING, PARTIAL_PAYMENT_PENDING, PARTIALLY_PAID, PAYMENT_REQUEST_PENDING, PAYOUT_PENDING, AWAITING_PAYMENT, COMPLETED, CANCELLED]
+ *           enum: [OPEN, READY_TO_ARRIVE, ARRIVED, WORK_PROOF_PENDING, READY_TO_FINISH, SITE_VISIT_IN_PROGRESS, SITE_VISIT_PAYMENT_PENDING, PARTIAL_PAYMENT_PENDING, PARTIALLY_PAID, PAYMENT_REQUEST_PENDING, AWAITING_PAYMENT, COMPLETED, CANCELLED]
  *           description: |
  *             After visit COMPLETED, quotation is next (not SITE_VISIT_PAYMENT_PENDING).
  *             Assigned + not started → READY_TO_ARRIVE (including after customer reschedule).

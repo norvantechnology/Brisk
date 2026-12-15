@@ -804,7 +804,7 @@ router.post('/mine/:id/arrive', validate(myJobIdParamSchema), controller.arriveA
  *   post:
  *     summary: Finish job
  *     description: |
- *       Marks the work finished. Normal FULL jobs auto-create a Brisk payout request (`flowStatus=PAYOUT_PENDING`)
+ *       Marks the work finished. Job becomes `PAYMENT_PENDING` with `flowStatus=PAYMENT_REQUEST_PENDING`
  *       until the trader calls `POST .../request-payment` (does **not** auto-create FULL_JOB).
  *       `COMPLETED` only if already fully paid (e.g. Direct Trader upfront).
  *     tags: ['Trader / My Jobs']
@@ -845,17 +845,17 @@ router.post('/mine/:id/finish', validate(myJobIdParamSchema), controller.finishJ
  *       Body accepts either `photoUrl` (single) or `photoUrls` (array). At least one is required.
  *
  *       **`isPartPayment`:**
- *       - `false` → Mark as Finished: save proof + finish job. Normal FULL jobs auto-create a
- *         Brisk `FULL_JOB` payout request (admin notified) and customer gets **Work Completed**.
- *         Trader `flowStatus=PAYOUT_PENDING` / `primaryAction=AWAITING_PAYOUT`.
+ *       - `false` → Mark as Finished: save proof + finish job. Job stays trader ACTIVE as
+ *         `PAYMENT_REQUEST_PENDING` until `POST .../request-payment` (does **not** auto-create FULL_JOB).
+ *         Customer sees timeline **Work Completed** and cannot cancel; **Payment Pending** only after request.
  *       - `true` → Partial path: save proof only; job stays ACTIVE → then call
  *         `POST .../request-partial-payment` with `amount` + `description`
  *         (images already on Submit screen; Partial Payment screen needs no upload)
  *
  *       Response includes `paymentStatus`, `flowStatus`, `isPartPayment`, `nextStep` for screen routing.
  *
- *       **Response** is shaped for the Payment Request / payout screen (no extra GET needed):
- *       `id`, `jobRef`, `title`, `completedAt`, `location.fullAddress`, `paymentSummary`, `paymentStatus`, `flowStatus=PAYOUT_PENDING`, `primaryAction=AWAITING_PAYOUT`.
+ *       **Response** is shaped for the Payment Request screen (no extra GET needed):
+ *       `id`, `jobRef`, `title`, `completedAt`, `location.fullAddress`, `paymentSummary`, `paymentStatus`, `flowStatus=PAYMENT_REQUEST_PENDING`, `primaryAction=REQUEST_PAYMENT`.
  *
  *       `paymentStatus` is a **string** (not boolean) for future part-payment support, e.g.
  *       `UNPAID` | `PENDING` | `PARTIALLY_PAID` | `PAID` | `FAILED` | `REFUNDED` | `CANCELLED`.
