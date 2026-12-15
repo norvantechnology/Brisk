@@ -754,7 +754,7 @@ const resolveQuoteAcceptServiceCharge = (quote: {
   return due ? money(due.amount) : money(quote.quotedAmount);
 };
 
-const buildActions = (job: MyJobRow, traderId: string) => {
+const buildActions = async (job: MyJobRow, traderId: string) => {
   const visit = job.siteVisitRequests[0] ?? null;
   const booking = job.booking;
   const assignedToThis = job.traderId === traderId;
@@ -797,7 +797,7 @@ const buildActions = (job: MyJobRow, traderId: string) => {
       p.type === TraderPaymentRequestType.PARTIAL &&
       p.status !== TraderPaymentRequestStatus.CANCELLED
   );
-  const breakdown = computePaymentBreakdown(job);
+  const breakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = breakdown.totalAmount;
   const remainingBalance = round2(Math.max(0, jobAmount - alreadyPaidAmount));
   const isPartialJob = hasAnyPartial || alreadyPaidAmount > 0;
@@ -1024,6 +1024,8 @@ const arrivalStatus = (job: {
 
 /** Minimal job fields needed to compute the Payment Summary block (list + payment-request). */
 type PaymentSummarySource = {
+  categoryId?: string | null;
+  subcategoryId?: string | null;
   quotes: {
     quotedAmount: Prisma.Decimal;
     paymentType?: string | null;
@@ -1052,9 +1054,17 @@ type PaymentSummarySource = {
   } | null;
 };
 
+type JobPricingRule = Awaited<ReturnType<typeof resolvePricingRuleForJob>>;
+
+/** Same category/subcategory platform fee as Job Details + Installment Payments (e.g. Painting 12%). */
 const computePaymentBreakdown = (
   job: PaymentSummarySource,
-  opts?: { siteVisitOnly?: boolean; isTraderVatRegistered?: boolean }
+  opts?: {
+    siteVisitOnly?: boolean;
+    isTraderVatRegistered?: boolean;
+    pricingRule?: JobPricingRule | null;
+    currencyCode?: string;
+  }
 ) =>
   buildJobPaymentBreakdown({
     quotePrice: resolveQuotePrice(job) ?? 0,
@@ -1065,7 +1075,20 @@ const computePaymentBreakdown = (
       opts?.isTraderVatRegistered !== undefined
         ? opts.isTraderVatRegistered
         : resolveIsTraderVatRegistered(job.trader ?? job.booking?.trader),
+    pricingRule: opts?.pricingRule ?? undefined,
+    currencyCode: opts?.currencyCode,
   });
+
+const computePaymentBreakdownForJob = async (
+  job: PaymentSummarySource,
+  opts?: { siteVisitOnly?: boolean; isTraderVatRegistered?: boolean; currencyCode?: string }
+) => {
+  const pricingRule = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId ?? null,
+    categoryId: job.categoryId ?? null,
+  });
+  return computePaymentBreakdown(job, { ...opts, pricingRule });
+};
 
 /** Finished job: PAYMENT_PENDING may exist before the trader sends the FULL_JOB request. */
 const hasFinalPaymentRequest = (job: {
@@ -1566,7 +1589,7 @@ const myJobCardMapper =
         p.status !== TraderPaymentRequestStatus.CANCELLED
     );
     const alreadyPaidAmount = getJobPaidAmount(job);
-    const breakdown = computePaymentBreakdown(job as any);
+    const breakdown = await computePaymentBreakdownForJob(job as any);
     const jobAmount = breakdown.totalAmount;
     const isPartialJob = hasAnyPartial || alreadyPaidAmount > 0;
 
@@ -1665,7 +1688,7 @@ const myJobCardMapper =
     })();
 
     // Same totals + labeled rows as GET .../payment-request (dynamic Payment Summary UI).
-    const paymentSummary = buildSubmitPaymentSummary(job as any);
+    const paymentSummary = await buildSubmitPaymentSummary(job as any);
     const currency = await resolveDiscoverCurrency({
       customerPreferredCurrency: job.customer.preferredCurrency,
       traderPreferredCurrency: traderCurrency.preferredCurrency,
@@ -1775,7 +1798,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
   const distanceKm = Math.round(haversineKm(origin, coords) * 10) / 10;
   const quotePrice = resolveQuotePrice(job);
   const materials = materialsSummary(job.materials);
-  const actions = buildActions(job, trader.id);
+  const actions = await buildActions(job, trader.id);
   const primary = resolvePrimaryAction(actions, job);
   const customerVerified = Boolean(job.customer.mobileVerified || job.customer.emailVerified);
 
@@ -1883,7 +1906,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
       p.status !== TraderPaymentRequestStatus.CANCELLED
   );
   const alreadyPaidAmount = getJobPaidAmount(job);
-  const detailBreakdown = computePaymentBreakdown(job);
+  const detailBreakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = detailBreakdown.totalAmount;
   const paymentStatus = resolvePartialPaymentStatus(
     jobAmount,
@@ -1929,7 +1952,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
 
   const resolvedDetailPayments = resolveJobPaymentDetails(job);
   // Same summary object reused — avoid recomputing breakdown 5× per detail response.
-  const submitPaymentSummary = buildSubmitPaymentSummary(job);
+  const submitPaymentSummary = await buildSubmitPaymentSummary(job);
   return {
     id: job.id,
     title: job.title,
@@ -2179,11 +2202,11 @@ const buildCancelledTimeline = (job: MyJobRow, cancelledAt: Date) => {
   return steps;
 };
 
-const resolvePaymentStatusLabel = (job: MyJobRow): string => {
+const resolvePaymentStatusLabel = async (job: MyJobRow): Promise<string> => {
   const invoice = job.booking?.invoice;
   if (invoice?.status === 'REFUNDED') return 'REFUNDED';
   const alreadyPaid = getJobPaidAmount(job);
-  const breakdown = computePaymentBreakdown(job);
+  const breakdown = await computePaymentBreakdownForJob(job);
   if (alreadyPaid >= breakdown.totalAmount && breakdown.totalAmount > 0) return 'PAID';
   const finalRequest = job.paymentRequests.find(
     (p) =>
@@ -2219,9 +2242,9 @@ const resolvePaymentStatusLabel = (job: MyJobRow): string => {
 };
 
 /** Same shape as GET .../payment-request `paymentSummary` (numeric totals). */
-const buildSubmitPaymentSummary = (job: PaymentSummarySource) => {
+const buildSubmitPaymentSummary = async (job: PaymentSummarySource) => {
   const invoice = job.booking?.invoice ?? null;
-  const breakdown = computePaymentBreakdown(job);
+  const breakdown = await computePaymentBreakdownForJob(job);
   // Only trader-funded offer discount reduces trader payout; BRISK promo vouchers do not reduce trader payout.
   const traderOfferDiscount = invoice ? money(invoice.traderOfferDiscount) : 0;
   // Milestone Accept & Pay invoice only covers the first stage. Completed trader
@@ -2409,11 +2432,11 @@ const buildOutcomePaymentSummaryList = (
   return list;
 };
 
-const buildOutcomePaymentSummary = (
+const buildOutcomePaymentSummary = async (
   job: MyJobRow,
   currency: { currencyCode: string; currencySymbol: string }
 ) => {
-  const summary = buildSubmitPaymentSummary(job);
+  const summary = await buildSubmitPaymentSummary(job);
   const moneyLabel = (amount: number) =>
     formatMoneyWithSymbol(currency.currencySymbol, amount);
 
@@ -2431,7 +2454,7 @@ const buildOutcomePaymentSummary = (
     totalAmount: moneyLabel(summary.netPayout),
     currencyCode: currency.currencyCode,
     currencySymbol: currency.currencySymbol,
-    paymentStatus: resolvePaymentStatusLabel(job),
+    paymentStatus: await resolvePaymentStatusLabel(job),
   };
 };
 
@@ -2575,8 +2598,8 @@ export const getJobOutcomeDetail = async (
     jobCountry: job.address?.country ?? job.customer.country,
     traderCountry: trader.user.country ?? trader.country,
   });
-  const summaryNumbers = buildSubmitPaymentSummary(job);
-  const outcomePaymentSummary = buildOutcomePaymentSummary(job, currency);
+  const summaryNumbers = await buildSubmitPaymentSummary(job);
+  const outcomePaymentSummary = await buildOutcomePaymentSummary(job, currency);
   const paymentSummaryList = buildOutcomePaymentSummaryList(summaryNumbers, currency);
   const netPayout = formatMoneyFixed2(currency.currencySymbol, summaryNumbers.netPayout);
   const totalAmount = netPayout;
@@ -3073,7 +3096,7 @@ export const submitJobCompletion = async (
     });
 
     const fresh = await assertMyJob(trader.id, jobId);
-    const breakdown = computePaymentBreakdown(fresh);
+    const breakdown = await computePaymentBreakdownForJob(fresh);
     const jobAmount = breakdown.totalAmount;
     const requests = await loadJobPaymentRequests(jobId, trader.id);
     const alreadyPaid = sumPaidAmount(requests);
@@ -3186,7 +3209,7 @@ const buildPaymentRequestScreenPayload = async (
     traderCountry: traderCurrency?.country,
   });
   const milestoneRequestAmount = resolveTraderMilestoneRequestAmount(job.quotes[0]);
-  const fullJobPaymentSummary = buildSubmitPaymentSummary(job);
+  const fullJobPaymentSummary = await buildSubmitPaymentSummary(job);
   // Later milestone requests charge the current stage amount only.
   // Keep rows, VAT, site visit, and total on that same stage so they add up.
   const paymentSummary =
@@ -3222,7 +3245,7 @@ const buildPaymentRequestScreenPayload = async (
           };
         })
   );
-  const paymentStatus = resolvePaymentStatusLabel(job);
+  const paymentStatus = await resolvePaymentStatusLabel(job);
   const completedAt = job.booking?.finishedAt ?? job.updatedAt;
   const bookingInvoice = job.booking?.invoice;
   // Booking invoice number when issued; otherwise null until request-payment creates one.
@@ -3252,7 +3275,7 @@ const buildPaymentRequestScreenPayload = async (
       p.status === TraderPaymentRequestStatus.SENT
   );
   const alreadyPaid = getJobPaidAmount(job);
-  const breakdown = computePaymentBreakdown(job);
+  const breakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = breakdown.totalAmount;
   const remainingBalance = round2(Math.max(0, jobAmount - alreadyPaid));
   const hasAnyPartial = requests.some(
@@ -3290,9 +3313,9 @@ const buildPaymentRequestScreenPayload = async (
           totalAmount: moneyLabel(paymentSummary.netPayout),
           currencyCode: currency.currencyCode,
           currencySymbol: currency.currencySymbol,
-          paymentStatus: resolvePaymentStatusLabel(job),
+          paymentStatus: await resolvePaymentStatusLabel(job),
         }
-      : buildOutcomePaymentSummary(job, currency);
+      : await buildOutcomePaymentSummary(job, currency);
 
   return {
     id: job.id,
@@ -4834,7 +4857,7 @@ const syncOpenPartialPaymentRequest = async (traderId: string, jobId: string) =>
   if (!openPartial) return;
 
   const fresh = await assertMyJob(traderId, jobId);
-  const fullBreakdown = computePaymentBreakdown(fresh);
+  const fullBreakdown = await computePaymentBreakdownForJob(fresh);
   const requests = await loadJobPaymentRequests(jobId, traderId);
   const alreadyPaid = getJobPaidAmount({ ...fresh, paymentRequests: requests });
   const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
@@ -5142,7 +5165,7 @@ export const getPartialPaymentScreen = async (userId: string, jobId: string) => 
     throw new BadRequestError('Mark arrival before requesting partial payment.');
   }
 
-  const breakdown = computePaymentBreakdown(job);
+  const breakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = breakdown.totalAmount;
   const requests = await loadJobPaymentRequests(jobId, trader.id);
   const alreadyPaid = sumPaidAmount(requests);
@@ -5723,7 +5746,7 @@ export const requestPayment = async (userId: string, jobId: string) => {
 
   const requests = await loadJobPaymentRequests(job.id, trader.id);
   const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
-  const fullBreakdown = computePaymentBreakdown(job);
+  const fullBreakdown = await computePaymentBreakdownForJob(job);
   const remainingBalance = round2(Math.max(0, fullBreakdown.totalAmount - alreadyPaid));
 
   if (existing?.status === TraderPaymentRequestStatus.PAID || remainingBalance <= 0) {
@@ -5931,7 +5954,7 @@ export const requestSiteVisitPayment = async (userId: string, jobId: string) => 
     throw new ConflictError('Site visit payment already requested.');
   }
 
-  const breakdown = computePaymentBreakdown(job, { siteVisitOnly: true });
+  const breakdown = await computePaymentBreakdownForJob(job, { siteVisitOnly: true });
   if (breakdown.siteVisitFee <= 0) {
     throw new BadRequestError('This job has no site visit fee.');
   }
@@ -6424,9 +6447,9 @@ const buildJobInvoicePdf = async (
     throw new BadRequestError('Invoice is available after the job is finished.');
   }
 
-  const summary = buildSubmitPaymentSummary(job);
+  const summary = await buildSubmitPaymentSummary(job);
   const invoice = job.booking?.invoice;
-  const paymentStatus = resolvePaymentStatusLabel(job);
+  const paymentStatus = await resolvePaymentStatusLabel(job);
   const invoiceNumber =
     invoice?.invoiceNumber ||
     `INV-${(job.jobRef || job.id.slice(0, 8)).replace(/^#/, '')}`;

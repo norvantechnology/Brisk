@@ -525,12 +525,11 @@ export const getJobQuoteDetail = async (
     payableOriginal <= 0 ||
     Math.abs(money(quoteInv.serviceCharge) - payableOriginal) <= 0.009;
   const useQuoteInvoice = Boolean(quoteInv && invoiceMatchesCurrentMilestone);
-  const pricingRule = !useQuoteInvoice
-    ? await resolvePricingRuleForJob({
-      subcategoryId: job.subcategoryId,
-      categoryId: job.categoryId,
-    })
-    : null;
+  // Always resolve category fee (Painting 12% etc.) so labels match Installment + Job Details.
+  const pricingRule = await resolvePricingRuleForJob({
+    subcategoryId: job.subcategoryId,
+    categoryId: job.categoryId,
+  });
 
   const isGbpCust = customerCurrency.toUpperCase() === 'GBP';
   const defaultFeeVatPct = isGbpCust
@@ -629,8 +628,8 @@ export const getJobQuoteDetail = async (
     platformFeePercentage:
       feeTypeForLabel === 'FIXED'
         ? null
-        : bd.platformFeePercentage ??
-        activePricingRule?.percentage ??
+        : activePricingRule?.percentage ??
+        bd.platformFeePercentage ??
         Number(getPlatformSetting('pricing.platform_fee.percentage') ?? 10),
     currencySymbol: customerMeta.symbol,
     traderVatAmount: bd.traderVatAmount,

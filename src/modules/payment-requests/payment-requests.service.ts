@@ -181,49 +181,33 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     amountPaid,
   });
 
-  const summaryServiceFee = pendingCurrentPayment
-    ? money(pendingCurrentPayment.serviceCharge)
-    : calc.serviceCharge;
-  const summaryMaterialsTotal = pendingCurrentPayment
-    ? money(pendingCurrentPayment.materialsTotal)
-    : calc.materialsTotal;
-  const summarySiteVisitFee = pendingCurrentPayment
-    ? money(pendingCurrentPayment.siteVisitFee)
-    : calc.siteVisitFee;
-  const summaryPlatformFee = pendingCurrentPayment
-    ? money(pendingCurrentPayment.platformFee)
-    : calc.platformFee;
-  const summaryPlatformFeeVat = pendingCurrentPayment
-    ? money(pendingCurrentPayment.platformFeeVat)
-    : calc.platformFeeVat;
-  const summaryTraderVat = pendingCurrentPayment
-    ? round2(Math.max(0, money(pendingCurrentPayment.vatAmount) - summaryPlatformFeeVat))
-    : calc.traderVatAmount;
+  // Full Payment Summary always uses category pricing (same as Job Details / normal pay).
+  // Pending milestone/materials rows stay in paymentProgress + due cards only.
+  const summaryServiceFee = calc.serviceCharge;
+  const summaryMaterialsTotal = calc.materialsTotal;
+  const summarySiteVisitFee = calc.siteVisitFee;
+  const summaryPlatformFee = calc.platformFee;
+  const summaryPlatformFeeVat = calc.platformFeeVat;
+  const summaryTraderVat = calc.traderVatAmount;
   const standardTraderVatPercent = currencyCode.toUpperCase() === 'GBP' ? 20 : 13.5;
   const summaryTraderVatPct = resolveDisplayedTraderVatPercent({
-    storedRate: pendingCurrentPayment ? money(pendingCurrentPayment.vatRate) : calc.traderVatRate,
+    storedRate: calc.traderVatRate,
     vatAmount: summaryTraderVat,
     taxableBase: round2(summaryServiceFee + summaryMaterialsTotal + summarySiteVisitFee),
     standardPercent: standardTraderVatPercent,
   });
-  const summaryTax = pendingCurrentPayment
-    ? money(pendingCurrentPayment.vatAmount)
-    : calc.tax;
-  const paymentSummaryList = isMilestoneJob && !pendingCurrentPayment
-    ? []
-    : buildPaymentSummary({
+  const summaryTax = calc.tax;
+  const paymentSummaryList = buildPaymentSummary({
     serviceFee: summaryServiceFee,
-    traderDiscount: pendingCurrentPayment ? 0 : calc.traderOfferDiscount,
+    traderDiscount: calc.traderOfferDiscount,
     materialsTotal: summaryMaterialsTotal,
-    materials: pendingMilestoneStage
-      ? []
-      : (job.materials ?? []).map((m) => ({
-          name: m.name,
-          description: m.detail ?? '',
-          price: `${currencySymbol} ${money(m.price).toFixed(2)}`,
-        })),
+    materials: (job.materials ?? []).map((m) => ({
+      name: m.name,
+      description: m.detail ?? '',
+      price: `${currencySymbol} ${money(m.price).toFixed(2)}`,
+    })),
     siteVisitFee: summarySiteVisitFee,
-    promoDiscount: pendingCurrentPayment ? 0 : calc.promoDiscount,
+    promoDiscount: calc.promoDiscount,
     platformFee: summaryPlatformFee,
     platformFeeType: calc.platformFeeType,
     platformFeePercentage: calc.platformFeePercentage,
@@ -241,30 +225,48 @@ export const listJobPaymentRequests = async (customerId: string, jobId: string) 
     return `${symbol} ${val}`;
   };
 
+  const dueServiceFee = pendingCurrentPayment
+    ? money(pendingCurrentPayment.serviceCharge)
+    : calc.serviceCharge;
+  const dueMaterialsTotal = pendingCurrentPayment
+    ? money(pendingCurrentPayment.materialsTotal)
+    : calc.materialsTotal;
+  const duePlatformFee = pendingMilestoneStage ? 0 : summaryPlatformFee;
+  const duePlatformFeeVat = pendingMilestoneStage ? 0 : summaryPlatformFeeVat;
+  const dueTraderVat = pendingCurrentPayment
+    ? round2(Math.max(0, money(pendingCurrentPayment.vatAmount) - money(pendingCurrentPayment.platformFeeVat)))
+    : summaryTraderVat;
+  const dueTraderVatPct = resolveDisplayedTraderVatPercent({
+    storedRate: pendingCurrentPayment ? money(pendingCurrentPayment.vatRate) : calc.traderVatRate,
+    vatAmount: dueTraderVat,
+    taxableBase: round2(dueServiceFee + dueMaterialsTotal),
+    standardPercent: standardTraderVatPercent,
+  });
+
   const breakdownList: Array<{ title: string; amount: string; label?: string }> = pendingMilestoneStage
     ? [
         {
           title: pendingMilestoneStage.title?.trim() || 'Current Milestone',
-          amount: `${currencySymbol} ${summaryServiceFee}`,
+          amount: `${currencySymbol} ${dueServiceFee}`,
         },
-        ...(summaryTraderVat > 0
-          ? [{ title: `Trader VAT (${summaryTraderVatPct}%)`, amount: `${currencySymbol} ${summaryTraderVat}` }]
+        ...(dueTraderVat > 0
+          ? [{ title: `Trader VAT (${dueTraderVatPct}%)`, amount: `${currencySymbol} ${dueTraderVat}` }]
           : []),
-        ...(summaryPlatformFee > 0
-          ? [{ title: 'Platform Fee', amount: `${currencySymbol} ${summaryPlatformFee}` }]
+        ...(duePlatformFee > 0
+          ? [{ title: 'Platform Fee', amount: `${currencySymbol} ${duePlatformFee}` }]
           : []),
-        ...(summaryPlatformFeeVat > 0
-          ? [{ title: 'VAT on Platform Fee', amount: `${currencySymbol} ${summaryPlatformFeeVat}` }]
+        ...(duePlatformFeeVat > 0
+          ? [{ title: 'VAT on Platform Fee', amount: `${currencySymbol} ${duePlatformFeeVat}` }]
           : []),
       ]
     : pendingMaterialsPayment
       ? [
           {
             title: 'Materials & Consumables',
-            amount: `${currencySymbol} ${summaryMaterialsTotal}`,
+            amount: `${currencySymbol} ${dueMaterialsTotal}`,
           },
-          ...(summaryTraderVat > 0
-            ? [{ title: `Trader VAT (${summaryTraderVatPct}%)`, amount: `${currencySymbol} ${summaryTraderVat}` }]
+          ...(dueTraderVat > 0
+            ? [{ title: `Trader VAT (${dueTraderVatPct}%)`, amount: `${currencySymbol} ${dueTraderVat}` }]
             : []),
         ]
       : isMilestoneJob
