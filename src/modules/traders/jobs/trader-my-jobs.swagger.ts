@@ -359,7 +359,9 @@
  *           description: Main CTA code (app owns button text)
  *         isPartPayment: { type: boolean, example: false, description: Same as isPartialJob }
  *         estimatedEarnings: { type: number, nullable: true, example: 1500 }
- *         durationLabel: { type: string, nullable: true, example: 2-3 hours }
+ *         durationLabel: { type: string, nullable: true, example: 2-3 hours, description: Customer job duration from Post Job }
+ *         duration: { type: string, nullable: true, example: 2-3 hours, description: Alias of durationLabel }
+ *         estimatedDuration: { type: string, nullable: true, example: 2-3 hours, description: Alias of durationLabel }
  *         arrivalStatus: { type: string, nullable: true, enum: ['ARRIVING SOON', ARRIVED], example: ARRIVED, description: Display text without underscores }
  *         scheduledDate: { type: string, format: date-time, nullable: true, example: '2026-07-29T00:00:00.000Z' }
  *     TraderMaterialsList:

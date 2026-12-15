@@ -3,6 +3,7 @@ import { runPaymentDetailsTests } from './unit/payment-details.test';
 import { runQuoteMilestoneTests } from './unit/quote-milestones.test';
 import { runPromoEligibilityTests } from './unit/promo-eligibility.test';
 import { runMaterialDeleteLockTests } from './unit/material-delete-lock.test';
+import { runDurationLabelTests } from './unit/duration-label.test';
 
 async function main() {
   const startTime = Date.now();
@@ -51,6 +52,14 @@ async function main() {
     passed += materialLockCount;
   } catch (err: any) {
     console.error('❌ Material Delete Lock Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const durationCount = runDurationLabelTests();
+    passed += durationCount;
+  } catch (err: any) {
+    console.error('❌ Duration Label Test Failed:', err.message);
     failed += 1;
   }
 

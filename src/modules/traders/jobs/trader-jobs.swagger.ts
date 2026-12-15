@@ -379,10 +379,19 @@
  *                   iconName: { type: string, nullable: true }
  *             scheduledDate: { type: string, format: date-time, nullable: true }
  *             timeSlot: { type: string, nullable: true, description: Customer preferred slot text }
+ *             durationLabel:
+ *               type: string
+ *               nullable: true
+ *               example: 2-3 hours
+ *               description: Customer job duration from Post Job (`jobs.duration_label`).
  *             duration:
  *               type: string
  *               nullable: true
- *               description: Optional duration text from job (DB duration_label)
+ *               description: Alias of durationLabel
+ *             estimatedDuration:
+ *               type: string
+ *               nullable: true
+ *               description: Alias of durationLabel
  *             location:
  *               type: object
  *               properties:

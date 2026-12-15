@@ -22,6 +22,37 @@ export type JobFormEntryPoint =
 export const str = (value: string | null | undefined): string =>
   value == null ? '' : String(value);
 
+/** Default Job Duration / Size options for Post Job (formConfig.durationOptions). */
+export const JOB_DURATION_OPTIONS = [
+  { key: '1_HOUR', label: '1 Hours' },
+  { key: '2_HOURS', label: '2 Hours' },
+  { key: '3_HOURS', label: '3 Hours' },
+  { key: 'HALF_DAY', label: 'Half Day' },
+  { key: 'FULL_DAY', label: 'Full Day' },
+  { key: '2_3_HOURS', label: '2-3 hours' },
+] as const;
+
+/** Normalize stored/display duration text. Empty → null. */
+export const normalizeDurationLabel = (value?: string | null) => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+};
+
+/**
+ * Accept common mobile keys for job duration:
+ * durationLabel | duration | estimatedDuration
+ */
+export const resolveIncomingDurationLabel = (input: {
+  durationLabel?: string | null;
+  duration?: string | null;
+  estimatedDuration?: string | null;
+}) => {
+  if (input.durationLabel !== undefined) return normalizeDurationLabel(input.durationLabel);
+  if (input.duration !== undefined) return normalizeDurationLabel(input.duration);
+  if (input.estimatedDuration !== undefined) return normalizeDurationLabel(input.estimatedDuration);
+  return undefined;
+};
+
 /**
  * Site visit fee from subcategory.siteVisitFee (admin/DB).
  * If unset while site visit is enabled, falls back to admin setting `site_visit.default_fee`.
@@ -266,7 +297,10 @@ export const buildJobFormConfig = (input: {
     fixedTimeSlotLabel,
     timeSlotConfig,
     timeSlotOptions: timeSlotConfig.options,
-    durationOptions: [] as Array<{ key: string; label: string }>,
+    durationOptions: JOB_DURATION_OPTIONS.map((option) => ({
+      key: option.key,
+      label: option.label,
+    })),
     priceEnabled,
     priceEnteredBy,
     /**

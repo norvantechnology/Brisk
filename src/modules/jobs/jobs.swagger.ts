@@ -388,7 +388,7 @@
  *           example: "1 Hours"
  *           description: |
  *             Job Duration / Size dropdown. Prefer values from `formConfig.durationOptions`
- *             (e.g. "1 Hours", "2 Hours", "Half Day").
+ *             (e.g. "1 Hours", "2 Hours", "Half Day"). Aliases `duration` and `estimatedDuration` are also accepted.
  *         phoneNumber:
  *           type: string
  *           example: "+353871234567"

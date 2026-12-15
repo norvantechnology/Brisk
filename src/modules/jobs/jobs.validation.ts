@@ -79,7 +79,11 @@ export const createJobSchema = z.object({
       contactName: z.string().trim().optional(),
       scheduledDate: z.coerce.date().optional(),
       timeSlot: z.string().trim().optional(),
-      durationLabel: z.string().trim().optional(),
+      durationLabel: z.string().trim().nullable().optional(),
+      /** Alias of durationLabel (Discover / trader UI naming). */
+      duration: z.string().trim().nullable().optional(),
+      /** Alias of durationLabel (customer Job Details naming). */
+      estimatedDuration: z.string().trim().nullable().optional(),
       phoneNumber: z.string().trim().nullable().optional(),
       additionalPhone: z.string().trim().nullable().optional(),
       additionalPhoneNumber: z.string().trim().nullable().optional(),
@@ -132,6 +136,8 @@ export const updateJobSchema = z.object({
       scheduledDate: z.coerce.date().nullable().optional(),
       timeSlot: z.string().trim().nullable().optional(),
       durationLabel: z.string().trim().nullable().optional(),
+      duration: z.string().trim().nullable().optional(),
+      estimatedDuration: z.string().trim().nullable().optional(),
       phoneNumber: z.string().trim().nullable().optional(),
       additionalPhone: z.string().trim().nullable().optional(),
       additionalPhoneNumber: z.string().trim().nullable().optional(),

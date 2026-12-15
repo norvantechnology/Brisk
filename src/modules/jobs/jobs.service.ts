@@ -28,6 +28,8 @@ import {
   buildJobFormConfig,
   buildNextJobPrefill,
   buildOfferAppliedBanner,
+  normalizeDurationLabel,
+  resolveIncomingDurationLabel,
   resolveQuoteTypeForCreate,
   resolveSiteVisitFee,
   resolveSiteVisitIntent,
@@ -892,7 +894,9 @@ const serializeJob = (
     latitude: job.latitude ?? 0,
     longitude: job.longitude ?? 0,
     timeSlot: str(job.timeSlot),
-    durationLabel: str(job.durationLabel),
+    durationLabel: normalizeDurationLabel(job.durationLabel) ?? '',
+    duration: normalizeDurationLabel(job.durationLabel) ?? '',
+    estimatedDuration: normalizeDurationLabel(job.durationLabel) ?? '',
     phoneNumber: str(job.phoneNumber),
     additionalName: str(job.additionalName),
     serviceCharge: job.serviceCharge != null ? money(job.serviceCharge) : 0,
@@ -1348,7 +1352,7 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
           description: input.description?.trim() || title || category.name || 'Job request',
           scheduledDate: input.scheduledDate,
           timeSlot: resolvedTimeSlot,
-          durationLabel: input.durationLabel,
+          durationLabel: resolveIncomingDurationLabel(input) ?? null,
           phoneNumber: input.phoneNumber || input.additionalPhone || input.additionalPhoneNumber || input.additionalNumber || null,
           additionalName: input.additionalName,
           serviceCharge: input.serviceCharge,
@@ -2805,7 +2809,9 @@ const buildCustomerJobView = async (
     startedAt,
     durationMinutes,
     /** Customer-entered estimate from Post Job (e.g. "2-3 hours"). */
-    estimatedDuration: job.durationLabel || null,
+    estimatedDuration: normalizeDurationLabel(job.durationLabel),
+    durationLabel: normalizeDurationLabel(job.durationLabel),
+    duration: normalizeDurationLabel(job.durationLabel),
     /** Appointment the job was booked for (header date/time). */
     scheduledDate: job.booking?.scheduledDate ?? job.scheduledDate,
     timeSlot: job.timeSlot,
@@ -3078,7 +3084,10 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
         description: input.description,
         scheduledDate: input.scheduledDate === undefined ? undefined : input.scheduledDate,
         timeSlot: input.timeSlot === undefined ? undefined : input.timeSlot,
-        durationLabel: input.durationLabel === undefined ? undefined : input.durationLabel,
+        durationLabel: (() => {
+          const next = resolveIncomingDurationLabel(input);
+          return next === undefined ? undefined : next;
+        })(),
         phoneNumber:
           input.phoneNumber !== undefined
             ? input.phoneNumber
