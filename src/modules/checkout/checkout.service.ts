@@ -1113,7 +1113,7 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
                 type: TraderPaymentRequestType.SITE_VISIT_FEE,
                 status: TraderPaymentRequestStatus.PAID,
               },
-              select: { id: true },
+              select: { id: true, type: true, status: true },
               take: 1,
             },
           },

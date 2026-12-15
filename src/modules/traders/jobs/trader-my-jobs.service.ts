@@ -4191,7 +4191,7 @@ export const confirmQuoteAssignment = async (params: {
           type: TraderPaymentRequestType.SITE_VISIT_FEE,
           status: TraderPaymentRequestStatus.PAID,
         },
-        select: { id: true },
+        select: { id: true, type: true, status: true },
       },
       quotes: {
         where: { id: params.quoteId },

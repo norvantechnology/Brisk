@@ -230,6 +230,7 @@ export const isSiteVisitFeeSettled = (input: {
   siteVisitRequested?: boolean | null;
   siteVisitFee?: { toString(): string } | number | null;
   paymentRequests?: Array<{
+    id?: string | null;
     type?: string | null;
     status?: string | null;
   }> | null;
@@ -247,7 +248,10 @@ export const isSiteVisitFeeSettled = (input: {
   const paidVisitRequest = (input.paymentRequests ?? []).some((r) => {
     const type = String(r.type ?? '').toUpperCase();
     const status = String(r.status ?? '').toUpperCase();
-    return type === 'SITE_VISIT_FEE' && status === 'PAID';
+    if (type === 'SITE_VISIT_FEE' && status === 'PAID') return true;
+    // Call sites often pass already-filtered PAID SITE_VISIT_FEE rows (id only).
+    if (!type && !status && r.id) return true;
+    return false;
   });
   if (paidVisitRequest) return true;
 
