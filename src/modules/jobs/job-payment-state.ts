@@ -220,6 +220,58 @@ const vatPercentFromStoredRate = (storedRate: number) => {
 };
 
 /**
+ * Site visit fee already collected for this job (do not add again on quote accept /
+ * Payment Summary). True when:
+ * - there is a PAID SITE_VISIT_FEE payment request, or
+ * - the paid booking invoice already includes siteVisitFee, or
+ * - the paid booking invoice is visit-only (no platform fee; serviceCharge ≈ job site visit fee).
+ */
+export const isSiteVisitFeeSettled = (input: {
+  siteVisitRequested?: boolean | null;
+  siteVisitFee?: { toString(): string } | number | null;
+  paymentRequests?: Array<{
+    type?: string | null;
+    status?: string | null;
+  }> | null;
+  bookingInvoice?: {
+    status?: string | null;
+    platformFee?: { toString(): string } | number | null;
+    siteVisitFee?: { toString(): string } | number | null;
+    serviceCharge?: { toString(): string } | number | null;
+  } | null;
+}): boolean => {
+  if (!input.siteVisitRequested) return true;
+  const jobFee = Number(input.siteVisitFee ?? 0);
+  if (!Number.isFinite(jobFee) || jobFee <= 0) return true;
+
+  const paidVisitRequest = (input.paymentRequests ?? []).some((r) => {
+    const type = String(r.type ?? '').toUpperCase();
+    const status = String(r.status ?? '').toUpperCase();
+    return type === 'SITE_VISIT_FEE' && status === 'PAID';
+  });
+  if (paidVisitRequest) return true;
+
+  const inv = input.bookingInvoice;
+  if (!inv || String(inv.status ?? '').toUpperCase() !== 'PAID') return false;
+
+  const invSiteVisit = Number(inv.siteVisitFee ?? 0);
+  if (Number.isFinite(invSiteVisit) && invSiteVisit > 0) return true;
+
+  const platformFee = Number(inv.platformFee ?? 0);
+  const serviceCharge = Number(inv.serviceCharge ?? 0);
+  // Visit-only upfront invoice: platform fee 0, charge matches the job site visit fee.
+  if (
+    (!Number.isFinite(platformFee) || platformFee <= 0) &&
+    Number.isFinite(serviceCharge) &&
+    serviceCharge > 0 &&
+    Math.abs(serviceCharge - jobFee) <= 0.02
+  ) {
+    return true;
+  }
+  return false;
+};
+
+/**
  * Payment labels must keep 13.5%.
  * Older materials requests stored round2(0.135) = 0.14, which displays as 14%
  * even though the VAT amount is still 13.5% of the charge.

@@ -1,6 +1,10 @@
 import assert from 'assert';
 import { buildCustomerPaymentSummaryList, computeInvoiceBreakdown } from '../../src/modules/jobs/jobs.service';
-import { buildExtraMaterialsCharge, resolveDisplayedTraderVatPercent } from '../../src/modules/jobs/job-payment-state';
+import {
+  buildExtraMaterialsCharge,
+  isSiteVisitFeeSettled,
+  resolveDisplayedTraderVatPercent,
+} from '../../src/modules/jobs/job-payment-state';
 
 /**
  * BRISK Payment Calculation Test Suite
@@ -414,5 +418,47 @@ export const runPaymentBreakdownTests = () => {
     assert.ok(rows.some((row) => row.label === 'Trader VAT (13.5%)' && row.amount === '€ 13.50'));
     assert.ok(!rows.some((row) => row.label.includes('14%')));
     console.log('  ✔ Test 20: Materials Payment Details and Checkout label stays Trader VAT (13.5%)');
+  })();
+
+  // Test 21: Site visit settled via PAID request or visit-only paid invoice
+  (() => {
+    assert.strictEqual(
+      isSiteVisitFeeSettled({
+        siteVisitRequested: true,
+        siteVisitFee: 51,
+        paymentRequests: [{ type: 'SITE_VISIT_FEE', status: 'PAID' }],
+        bookingInvoice: null,
+      }),
+      true
+    );
+    assert.strictEqual(
+      isSiteVisitFeeSettled({
+        siteVisitRequested: true,
+        siteVisitFee: 51,
+        paymentRequests: [],
+        bookingInvoice: {
+          status: 'PAID',
+          platformFee: 0,
+          siteVisitFee: 0,
+          serviceCharge: 51,
+        },
+      }),
+      true
+    );
+    assert.strictEqual(
+      isSiteVisitFeeSettled({
+        siteVisitRequested: true,
+        siteVisitFee: 51,
+        paymentRequests: [],
+        bookingInvoice: {
+          status: 'PAID',
+          platformFee: 50,
+          siteVisitFee: 0,
+          serviceCharge: 1000,
+        },
+      }),
+      false
+    );
+    console.log('  ✔ Test 21: isSiteVisitFeeSettled covers request + visit-only invoice');
   })();
 };

@@ -80,6 +80,7 @@ import {
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
   isBookingUpfrontInvoiceCleared,
+  isSiteVisitFeeSettled,
   resolveIsTraderVatRegistered,
 } from '../../jobs/job-payment-state';
 import { resolvePricingRuleForJob } from '../../admin/admin-pricing/pricing-resolver.service';
@@ -4249,7 +4250,12 @@ export const confirmQuoteAssignment = async (params: {
             subcategoryId: job.subcategoryId,
             categoryId: job.categoryId,
           });
-          const siteVisitPaid = job.paymentRequests.length > 0;
+          const siteVisitPaid = isSiteVisitFeeSettled({
+            siteVisitRequested: job.siteVisitRequested,
+            siteVisitFee: job.siteVisitFee,
+            paymentRequests: job.paymentRequests,
+            bookingInvoice: existingBooking.invoice,
+          });
           const siteVisitFee =
             job.siteVisitRequested && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
           const traderOfferDiscount = job.offer
@@ -4485,7 +4491,12 @@ export const confirmQuoteAssignment = async (params: {
     // FULL = full quote. MILESTONE = current due milestone (M1 / dueNowAmount).
     const quoteAmt = resolveQuoteAcceptServiceCharge(quote);
     const quoteCurrency = quote.currencyCode || 'EUR';
-    const siteVisitPaid = job.paymentRequests.length > 0;
+    const siteVisitPaid = isSiteVisitFeeSettled({
+      siteVisitRequested: job.siteVisitRequested,
+      siteVisitFee: job.siteVisitFee,
+      paymentRequests: job.paymentRequests,
+      bookingInvoice: b.invoice,
+    });
     const siteVisitFee =
       job.siteVisitRequested && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
     const traderOfferDiscount = job.offer

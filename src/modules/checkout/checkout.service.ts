@@ -57,6 +57,7 @@ import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import {
   generateInvoiceNumber,
+  isSiteVisitFeeSettled,
   resolveDisplayedTraderVatPercent,
   resolveIsTraderVatRegistered,
 } from '../jobs/job-payment-state';
@@ -1141,7 +1142,12 @@ export const createPaymentIntent = async (userId: string, input: CreatePaymentIn
       const serviceCharge = firstMilestone
         ? money(firstMilestone.amount)
         : money(quote.quotedAmount);
-      const siteVisitAlreadyPaid = (quote.job.paymentRequests?.length ?? 0) > 0;
+      const siteVisitAlreadyPaid = isSiteVisitFeeSettled({
+        siteVisitRequested: quote.job.siteVisitRequested,
+        siteVisitFee: quote.job.siteVisitFee,
+        paymentRequests: quote.job.paymentRequests,
+        bookingInvoice: quote.job.booking?.invoice ?? null,
+      });
       const uncollectedSiteVisitFee =
         Boolean(quote.job.siteVisitRequested) && !siteVisitAlreadyPaid
           ? money(quote.job.siteVisitFee ?? 0)

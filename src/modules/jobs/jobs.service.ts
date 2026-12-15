@@ -51,6 +51,7 @@ import type { JobFormEntryPoint } from './jobs.form-config';
 import {
   generateInvoiceNumber,
   isAwaitingUpfrontPayment,
+  isSiteVisitFeeSettled,
   resolveDisplayedTraderVatPercent,
   resolveIsTraderVatRegistered,
 } from './job-payment-state';
@@ -2252,7 +2253,7 @@ const buildCustomerJobView = async (
   const invoiceData = invoice
     ? {
       serviceCharge: money(invoice.serviceCharge),
-      siteVisitFee: 0,
+      siteVisitFee: money(invoice.siteVisitFee),
       platformFee: money(invoice.platformFee),
       platformFeeType: null as string | null,
       platformFeePercentage: null as number | null,
@@ -2322,21 +2323,32 @@ const buildCustomerJobView = async (
     ? round2(Math.max(money(fullJobRequest.materialsTotal), nonFullMaterials))
     : round2(sum(requests, (r) => r.materialsTotal));
 
+  const jobSiteVisitFee = isSiteVisit ? money(job.siteVisitFee ?? 0) : 0;
+  const siteVisitSettled = isSiteVisitFeeSettled({
+    siteVisitRequested: isSiteVisit,
+    siteVisitFee: job.siteVisitFee,
+    paymentRequests: requests,
+    bookingInvoice: invoice,
+  });
+
   // Site Visit Fee is charged at most ONCE per job — never sum across booking invoice + payment requests.
   const maxRequestSiteVisit = requests.reduce(
     (max, r) => Math.max(max, money(r.siteVisitFee)),
     0
   );
-  const siteVisitFeePart = round2(
-    Math.max(
-      invoice ? money(invoice.siteVisitFee) : 0,
-      maxRequestSiteVisit,
-      upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
-        ? money(upfrontInvoice.serviceCharge)
-        : 0,
-      !invoice && isSiteVisit && invoiceData ? invoiceData.siteVisitFee : 0
-    )
-  );
+  const siteVisitFeePart = siteVisitSettled
+    ? 0
+    : round2(
+        Math.max(
+          invoice ? money(invoice.siteVisitFee) : 0,
+          maxRequestSiteVisit,
+          jobSiteVisitFee,
+          upfrontInvoice && isSiteVisit && !isQuotedServiceInvoice
+            ? money(upfrontInvoice.serviceCharge)
+            : 0,
+          !invoice && isSiteVisit && invoiceData ? invoiceData.siteVisitFee : 0
+        )
+      );
 
   const nonFullServiceFee = sum(
     requests.filter((r) => r.type !== 'FULL_JOB'),
@@ -2368,13 +2380,15 @@ const buildCustomerJobView = async (
     ? round2(money(invoice.traderOfferDiscount) + money(invoice.promoDiscount))
     : (invoiceData ? invoiceData.discount : 0);
 
+  // Paid / settled visit rows must not stack VAT or totals again on the service invoice.
   const isDuplicateSiteVisitReq = (r: (typeof requests)[number]) =>
     r.type === 'SITE_VISIT_FEE' &&
-    Boolean(
-      invoice &&
-      invoice.status === InvoiceStatus.PAID &&
-      (money(invoice.siteVisitFee) > 0 || !isQuotedServiceInvoice)
-    );
+    (siteVisitSettled ||
+      Boolean(
+        invoice &&
+          invoice.status === InvoiceStatus.PAID &&
+          (money(invoice.siteVisitFee) > 0 || !isQuotedServiceInvoice)
+      ));
   const nonDuplicateRequests = requests.filter((r) => !isDuplicateSiteVisitReq(r));
 
   const vatAmount = hasPaymentRequests
@@ -2554,11 +2568,8 @@ const buildCustomerJobView = async (
     !isQuotedServiceInvoice &&
     siteVisitFeePart === 0 &&
     processingFee === 0;
-  const shownSiteVisitFee =
-    siteVisitFeePart > 0 &&
-      (!isSiteVisit || serviceFee === 0 || isQuotedServiceInvoice || processingFee > 0 || hasPaymentRequests)
-      ? siteVisitFeePart
-      : 0;
+  // Always show the visit line when it is still due. Do not hide it while VAT still includes it.
+  let shownSiteVisitFee = siteVisitFeePart > 0 ? siteVisitFeePart : 0;
 
   const isGbpJob = currencyCode.toUpperCase() === 'GBP';
   const defaultServiceVatPct = isGbpJob
@@ -2577,7 +2588,7 @@ const buildCustomerJobView = async (
     (r) => r.vatAmount
   );
   const invFeeVat = invoice ? money(invoice.platformFeeVat) : (invoiceData ? invoiceData.platformFeeVat ?? 0 : 0);
-  const invTraderVat = round2(
+  let invTraderVat = round2(
     (fullJobRequest && money(fullJobRequest.vatAmount) > money(invoice?.tax)
       ? Math.max(0, money(fullJobRequest.vatAmount) - invFeeVat)
       : invoice
@@ -2586,6 +2597,45 @@ const buildCustomerJobView = async (
     nonDuplicateSiteVisitVat +
     nonDuplicatePartialVat
   );
+
+  // Keep Trader VAT aligned with the Site Visit Fee line (Dipen: fee hidden but VAT still includes visit).
+  const traderVatRateFraction =
+    invoice?.traderVatRate != null
+      ? money(invoice.traderVatRate) > 1
+        ? money(invoice.traderVatRate) / 100
+        : money(invoice.traderVatRate)
+      : invoiceData?.traderVatRate != null
+        ? invoiceData.traderVatRate > 1
+          ? invoiceData.traderVatRate / 100
+          : invoiceData.traderVatRate
+        : defaultServiceVatPct / 100;
+  const serviceVatBase = round2(Math.max(0, serviceFee - discount) + materialsTotal);
+  const expectedServiceVat = round2(serviceVatBase * traderVatRateFraction);
+  const expectedWithVisitVat = round2(
+    (serviceVatBase + Math.max(shownSiteVisitFee, jobSiteVisitFee)) * traderVatRateFraction
+  );
+  if (siteVisitSettled && shownSiteVisitFee === 0 && jobSiteVisitFee > 0) {
+    if (Math.abs(invTraderVat - expectedWithVisitVat) <= 0.06) {
+      invTraderVat = expectedServiceVat;
+    } else if (nonDuplicateSiteVisitVat > 0) {
+      invTraderVat = round2(Math.max(0, invTraderVat - nonDuplicateSiteVisitVat));
+    }
+  } else if (
+    !siteVisitSettled &&
+    shownSiteVisitFee === 0 &&
+    jobSiteVisitFee > 0 &&
+    Math.abs(invTraderVat - expectedWithVisitVat) <= 0.06
+  ) {
+    shownSiteVisitFee = jobSiteVisitFee;
+  } else if (
+    !siteVisitSettled &&
+    shownSiteVisitFee > 0 &&
+    Math.abs(invTraderVat - expectedServiceVat) <= 0.06 &&
+    Math.abs(expectedWithVisitVat - expectedServiceVat) > 0.06
+  ) {
+    invTraderVat = expectedWithVisitVat;
+  }
+
   const invTraderVatPct = resolveDisplayedTraderVatPercent({
     storedRate:
       invoice?.traderVatRate != null
@@ -2637,7 +2687,7 @@ const buildCustomerJobView = async (
       traderVatPercent: invTraderVatPct,
       platformFeeVat: invFeeVat,
       platformFeeVatPercent: defaultFeeVatPct,
-      totalVat: vatAmount,
+      totalVat: round2(invTraderVat + invFeeVat),
       formatCur,
     });
 
@@ -2870,18 +2920,22 @@ const buildCustomerJobView = async (
     totalAmount: displayTotalAmount,
     formattedTotalAmount: formatCur(displayTotalAmount),
     paymentSummary: {
-      serviceFee: isAwaitingQuoteAcceptance ? 0 : pendingMilestoneStage ? displayServiceFee : isSiteVisit ? 0 : serviceFee,
+      serviceFee: isAwaitingQuoteAcceptance
+        ? 0
+        : pendingMilestoneStage
+          ? displayServiceFee
+          : showSiteVisitAsService
+            ? 0
+            : displayServiceFee,
       traderDiscount: isAwaitingQuoteAcceptance ? 0 : displayTraderDiscount,
       materialsTotal: isAwaitingQuoteAcceptance ? 0 : displayMaterialsTotal,
       siteVisitFee: isAwaitingQuoteAcceptance
         ? 0
         : pendingMilestoneStage
           ? displaySiteVisitFee
-          : isSiteVisit
-            ? siteVisitFeePart > 0
-              ? siteVisitFeePart
-              : serviceFee
-            : siteVisitFeePart,
+          : showSiteVisitAsService && displaySiteVisitFee <= 0
+            ? displayServiceFee
+            : displaySiteVisitFee,
       traderVat: isAwaitingQuoteAcceptance ? 0 : displayTraderVat,
       traderSubtotal: isAwaitingQuoteAcceptance
         ? 0
@@ -2908,7 +2962,13 @@ const buildCustomerJobView = async (
       cardBrand: card?.brand ?? null,
       cardLast4: card?.last4 ?? null,
       /** Legacy keys — same values as serviceFee / processingFee / -discount / billed total. */
-      baseRate: isAwaitingQuoteAcceptance ? 0 : pendingMilestoneStage ? displayServiceFee : isSiteVisit ? 0 : serviceFee,
+      baseRate: isAwaitingQuoteAcceptance
+        ? 0
+        : pendingMilestoneStage
+          ? displayServiceFee
+          : showSiteVisitAsService
+            ? 0
+            : displayServiceFee,
       platformFee: isAwaitingQuoteAcceptance ? 0 : displayPlatformFee,
       offerApplied: !isAwaitingQuoteAcceptance && displayDiscount > 0 ? -displayDiscount : 0,
       netPayout: displayTotalAmount,

@@ -30,7 +30,7 @@ import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import { logger } from '../../utils/logger';
 import { resolveTimeSlotConfig } from './jobs.form-config';
-import { resolveIsTraderVatRegistered } from './job-payment-state';
+import { isSiteVisitFeeSettled, resolveIsTraderVatRegistered } from './job-payment-state';
 import {
   buildMilestonePaymentFields,
   customerMilestoneSummary,
@@ -487,7 +487,12 @@ export const getJobQuoteDetail = async (
       : `${customerMeta.symbol}${displayAmount}`;
 
   const isSiteVisit = Boolean(job.siteVisitRequested);
-  const siteVisitPaid = (job.paymentRequests?.length ?? 0) > 0;
+  const siteVisitPaid = isSiteVisitFeeSettled({
+    siteVisitRequested: isSiteVisit,
+    siteVisitFee: job.siteVisitFee,
+    paymentRequests: job.paymentRequests,
+    bookingInvoice: job.booking?.invoice ?? null,
+  });
   const uncollectedSiteVisitFee = isSiteVisit && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
   const isMilestoneQuote = isMilestonePaymentType(quote.paymentType);
   const milestoneSummary = customerMilestoneSummary(quote.paymentType, quote.milestones);
