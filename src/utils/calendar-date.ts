@@ -10,10 +10,10 @@ import { BadRequestError } from './errors';
 
 const IST_OFFSET_MS = 19_800_000; // +05:30
 
-/** Business “today” / slot end checks for customer job posts (Ireland). */
-export const APP_SCHEDULE_TIMEZONE = process.env.APP_TIMEZONE || 'Europe/Dublin';
+/** Business “today” / slot end checks for customer job posts (UTC). Override with APP_TIMEZONE. */
+export const APP_SCHEDULE_TIMEZONE = process.env.APP_TIMEZONE || 'UTC';
 
-/** Slot end (HH:mm) in local schedule timezone — mirrors site-visit defs + labels. */
+/** Slot end (HH:mm) in schedule timezone (UTC) — mirrors site-visit defs + labels. */
 const SCHEDULE_SLOT_END_HHMM: Record<string, string> = {
   MORNING: '12:00',
   AFTERNOON: '17:00',
@@ -31,7 +31,7 @@ export const toCalendarDateKey = (d: Date): string => {
   return `${y}-${m}-${day}`;
 };
 
-/** YYYY-MM-DD for “today” in an IANA zone (default Europe/Dublin). */
+/** YYYY-MM-DD for “today” in an IANA zone (default UTC). */
 export const toZonedCalendarDateKey = (
   d: Date = new Date(),
   timeZone: string = APP_SCHEDULE_TIMEZONE
@@ -86,7 +86,7 @@ const normalizeScheduleSlotKey = (timeSlot?: string | null): string | null => {
 
 /**
  * Reject past calendar days / expired slots when the customer sets a job schedule.
- * Uses Europe/Dublin (or APP_TIMEZONE). Does not invent a clock time when slot is missing —
+ * Uses UTC (or APP_TIMEZONE). Does not invent a clock time when slot is missing —
  * date-only allows “today”.
  */
 export const assertScheduleNotInPast = (
