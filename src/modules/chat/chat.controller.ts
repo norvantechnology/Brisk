@@ -78,3 +78,26 @@ export const sendMessage = async (
     next(error);
   }
 };
+
+export const markChatRead = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const data = await chatService.markChatRead(
+      req.user!.id,
+      req.user!.role as UserRole,
+      req.params.jobId,
+      req.body?.traderId ?? (req.query as { traderId?: string })?.traderId ?? null
+    );
+    sendResponse({
+      res,
+      statusCode: 200,
+      message: 'Messages marked as read.',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

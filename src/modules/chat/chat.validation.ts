@@ -45,5 +45,19 @@ export const chatSendBodySchema = z.object({
     }),
 });
 
+/** Mark counterpart messages as read (blue double ticks for sender). */
+export const chatReadBodySchema = z.object({
+  params: z.object({ jobId: uuid }),
+  query: z.object({
+    traderId: z.string().uuid().optional(),
+  }).optional(),
+  body: z
+    .object({
+      traderId: z.string().uuid().optional(),
+    })
+    .optional()
+    .default({}),
+});
+
 export type ChatListQuery = z.infer<typeof chatListQuerySchema>['query'];
 export type ChatMessagesQuery = z.infer<typeof chatMessagesQuerySchema>['query'];

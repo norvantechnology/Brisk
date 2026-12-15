@@ -28,6 +28,7 @@ const router = Router();
  *
  *       **Server → client events:** see `data.events` in this response.
  *       Live chat: listen for `chat:message` after `job:subscribe` (inbox still uses `notification:new`).
+ *       Read receipts: listen for `chat:read` — set `readAt` on your `isMine` messages (blue double tick).
  *     responses:
  *       200:
  *         description: Connection contract for mobile Socket.IO client.
@@ -61,6 +62,7 @@ router.get('/', (_req, res) => {
         'On event for own jobs, patch local state or soft-refresh GET /jobs/{id} / GET /invoices/{id}.',
         'After login, connect socket; on logout, disconnect. Reconnect after verification approval to join discover rooms.',
         'Open a chat thread → job:subscribe → listen for chat:message to append live; keep notification:new for inbox badges.',
+        'Listen for chat:read to update blue double ticks on isMine messages (readAt). Optional: POST /chats/{jobId}/read when a chat:message arrives while the screen is already open.',
       ],
     },
   });

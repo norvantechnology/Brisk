@@ -6,6 +6,7 @@ import * as controller from './chat.controller';
 import {
   chatListQuerySchema,
   chatMessagesQuerySchema,
+  chatReadBodySchema,
   chatSendBodySchema,
 } from './chat.validation';
 
@@ -82,7 +83,9 @@ router.get('/', ...chatUsers, validate(chatListQuerySchema), controller.listConv
  *       Oldest → newest. `isMine` marks the current user's messages.
  *       Each item includes `imageUrl` (URL or `null`) and `readAt` (ISO or `null`).
  *       **Read receipts:** calling this GET marks all unread messages from the counterpart
- *       as read (`readAt` = now). FE: `isMine` + `readAt=null` → single tick; `readAt` set → blue double tick.
+ *       as read (`readAt` = now) and emits socket `chat:read` to the sender (live blue double ticks).
+ *       FE: `isMine` + `readAt=null` → single tick; `readAt` set → blue double tick.
+ *       Also listen for `chat:read` while on the chat screen (do not wait for a reply).
  *     parameters:
  *       - in: path
  *         name: jobId
@@ -143,6 +146,33 @@ router.post(
   ...chatUsers,
   validate(chatSendBodySchema),
   controller.sendMessage
+);
+
+/**
+ * @swagger
+ * /chats/{jobId}/read:
+ *   post:
+ *     summary: Mark counterpart messages as read (read receipts)
+ *     tags: ['Chat / Messages']
+ *     security: [{ bearerAuth: [] }]
+ *     description: |
+ *       Same mark-read as opening `GET /chats/{jobId}/messages`.
+ *       Emits socket **`chat:read`** so the sender sees blue double ticks immediately.
+ *       Call when the chat screen is open and a live `chat:message` arrives (screen already focused).
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Marked count + readAt + messageIds
+ */
+router.post(
+  '/:jobId/read',
+  ...chatUsers,
+  validate(chatReadBodySchema),
+  controller.markChatRead
 );
 
 export default router;

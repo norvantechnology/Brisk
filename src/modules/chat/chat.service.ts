@@ -2,7 +2,7 @@ import { JobStatus, Prisma, QuoteStatus, TraderSiteVisitStatus, UserRole } from 
 import { prisma } from '../../config/database';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../utils/pagination';
-import { emitChatMessage } from '../../sockets/realtime';
+import { emitChatMessage, emitChatRead } from '../../sockets/realtime';
 import type { ChatListQuery, ChatMessagesQuery } from './chat.validation';
 
 /** conversationId === jobId (same as customer/trader job payloads). */
@@ -292,17 +292,41 @@ const serializeMessage = (
   isMine: m.senderId === userId,
 });
 
-/** When viewer opens the thread, mark counterpart's unread messages as read. */
+/**
+ * When viewer opens/reads the thread, mark counterpart's unread messages as read
+ * and notify senders live (`chat:read`) so blue double ticks update without a reply.
+ */
 const markCounterpartMessagesRead = async (jobId: string, viewerUserId: string) => {
   const now = new Date();
-  await prisma.chatMessage.updateMany({
+  const unread = await prisma.chatMessage.findMany({
     where: {
       jobId,
       senderId: { not: viewerUserId },
       readAt: null,
     },
+    select: { id: true, senderId: true },
+  });
+  if (!unread.length) {
+    return { count: 0, readAt: now, messageIds: [] as string[], senderUserIds: [] as string[] };
+  }
+
+  const messageIds = unread.map((m) => m.id);
+  const senderUserIds = [...new Set(unread.map((m) => m.senderId))];
+
+  await prisma.chatMessage.updateMany({
+    where: { id: { in: messageIds } },
     data: { readAt: now },
   });
+
+  emitChatRead({
+    jobId,
+    readerUserId: viewerUserId,
+    readAt: now,
+    messageIds,
+    senderUserIds,
+  });
+
+  return { count: messageIds.length, readAt: now, messageIds, senderUserIds };
 };
 
 /** Messages inbox — one row per job that has chat (or assigned counterpart). */
@@ -457,7 +481,7 @@ export const listMessages = async (
   const page = query.page;
   const limit = query.limit;
 
-  // Opening the thread = mark counterpart's unread messages as read (read receipts).
+  // Opening the thread = mark counterpart's unread messages as read + live chat:read.
   await markCounterpartMessagesRead(job.id, userId);
 
   const where: Prisma.ChatMessageWhereInput = { jobId: job.id };
@@ -482,6 +506,27 @@ export const listMessages = async (
     counterpart: counterpartFor(job, userId, role),
     items: rows.map((m) => serializeMessage(m, userId)),
     meta: buildPaginationMeta(total, page, limit),
+  };
+};
+
+/**
+ * Explicit read receipt (same as opening the thread).
+ * App should call when chat screen is open and a live `chat:message` arrives,
+ * so ticks update without waiting for a full messages refetch/reply.
+ */
+export const markChatRead = async (
+  userId: string,
+  role: UserRole,
+  jobId: string,
+  traderId?: string | null
+) => {
+  const job = await assertChatAccess(userId, role, jobId, traderId);
+  const result = await markCounterpartMessagesRead(job.id, userId);
+  return {
+    jobId: job.id,
+    readAt: result.readAt.toISOString(),
+    markedCount: result.count,
+    messageIds: result.messageIds,
   };
 };
 

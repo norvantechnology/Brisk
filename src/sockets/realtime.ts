@@ -873,6 +873,33 @@ export const emitChatMessage = (input: {
   })();
 };
 
+/**
+ * Read receipts → live `chat:read` so the sender can show blue double ticks without waiting for a reply.
+ * FE: on `chat:read`, set `readAt` on local `isMine` messages (by messageIds, or all mine with sentAt <= readAt).
+ */
+export const emitChatRead = (input: {
+  jobId: string;
+  readerUserId: string;
+  readAt: string | Date;
+  messageIds: string[];
+  senderUserIds: string[];
+}) => {
+  if (!input.messageIds.length) return;
+  const readAt =
+    input.readAt instanceof Date ? input.readAt.toISOString() : input.readAt;
+  const rooms = [
+    roomJob(input.jobId),
+    ...input.senderUserIds.map((id) => roomUser(id)),
+  ];
+  emit(RealtimeEvents.CHAT_READ, [...new Set(rooms)], {
+    jobId: input.jobId,
+    readerUserId: input.readerUserId,
+    readAt,
+    messageIds: input.messageIds,
+    at: readAt,
+  });
+};
+
 const SITE_VISIT_COPY = {
   SITE_VISIT_REQUESTED: (who: string, job: string, day: string) => ({
     title: 'Site visit requested',

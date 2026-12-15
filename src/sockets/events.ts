@@ -20,6 +20,8 @@ export const RealtimeEvents = {
   NOTIFICATION_NEW: 'notification:new',
   /** Live chat thread append (job room). Inbox still uses NEW_CHAT_MESSAGE → notification:new. */
   CHAT_MESSAGE: 'chat:message',
+  /** Counterpart opened/read the thread — update blue double ticks on isMine messages. */
+  CHAT_READ: 'chat:read',
   AUTH_FORCE_LOGOUT: 'auth:force_logout',
 } as const;
 
