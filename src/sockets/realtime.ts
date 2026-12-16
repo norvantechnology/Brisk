@@ -924,6 +924,7 @@ export const emitSiteVisitUpdate = (input: {
   recipientUserId: string;
   jobId: string;
   requestId: string;
+  quoteId?: string | null;
   traderName?: string | null;
   visitDate?: Date | null;
   timeSlot?: string | null;
@@ -942,6 +943,7 @@ export const emitSiteVisitUpdate = (input: {
         jobTitle,
         siteVisitRequestId: input.requestId,
         requestId: input.requestId,
+        quoteId: input.quoteId ?? input.requestId,
         traderName: input.traderName ?? null,
         visitDate: input.visitDate ?? null,
         timeSlot: input.timeSlot ?? null,
