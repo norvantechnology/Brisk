@@ -448,12 +448,12 @@ const resolveFlowStatus = (input: {
     if (milestonePlanPaid) {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
+    if (status === JobStatus.COMPLETED || (jobAmount > 0 && alreadyPaidAmount >= jobAmount)) {
+      return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
+    }
     if (!hasFinalPaymentRequest && finishedAt) {
       // Work proof submitted / finished — trader must still Request Payment (stays ACTIVE).
       return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
-    }
-    if (status === JobStatus.COMPLETED || (jobAmount > 0 && alreadyPaidAmount >= jobAmount)) {
-      return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
     if (hasFinalPaymentRequest) {
       return { flowStatus: 'AWAITING_PAYMENT', statusLabel: 'Awaiting Customer Payment' };
