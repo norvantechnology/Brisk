@@ -5444,7 +5444,9 @@ const buildInstallmentPaymentList = async (userId: string, jobId: string) => {
 
   const inv = job.booking?.invoice;
   if (inv && inv.status === InvoiceStatus.PAID && money(inv.totalAmount) > 0) {
-    const invAmount = money(inv.totalAmount);
+    const invAmount = round2(
+      Math.max(0, money(inv.totalAmount) - money(inv.platformFee) - money(inv.platformFeeVat))
+    );
     const invDate = inv.payments?.[0]?.paidAt ?? inv.updatedAt ?? inv.createdAt;
     const invTxn = `TXN-${inv.id.replace(/-/g, '').slice(-6).toUpperCase()}`;
     const invAmountDisplay =
