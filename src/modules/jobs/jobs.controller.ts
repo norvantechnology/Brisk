@@ -156,6 +156,19 @@ export const getJobDetailsSummary = async (
   }
 };
 
+export const getCustomerPaymentSummary = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const data = await jobsService.getCustomerPaymentSummary(req.user!.id, req.params.id);
+    sendResponse({ res, statusCode: 200, message: 'Payment summary fetched successfully.', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getCompletedJobDetail = async (
   req: AuthenticatedRequest,
   res: Response,

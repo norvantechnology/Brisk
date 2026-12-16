@@ -594,7 +594,7 @@ const assertMyJob = async (traderId: string, jobId: string) => {
           mobileNumber: true,
           preferredCurrency: true,
           country: true,
-          _count: { select: { jobs: true } },
+          _count: { select: { jobs: true, ratingsReceived: true } },
         },
       },
       category: { select: { id: true, name: true, iconName: true, urlSlug: true } },
@@ -2048,6 +2048,10 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
       additionalName: job.additionalName ?? null,
       /** Stars the customer gave on this job (null until rated). */
       rating: customerReview?.rating ?? null,
+      /** Customer's overall avg from trader→customer reviews (Job Progress / profile). */
+      avgRating:
+        job.customer._count.ratingsReceived > 0 ? money(job.customer.avgRating) : null,
+      reviewsCount: job.customer._count.ratingsReceived,
       jobsPosted: job.customer._count.jobs,
       conversationId: job.id,
     },
@@ -2654,7 +2658,9 @@ export const getJobOutcomeDetail = async (
       conversationId: job.id,
       /** Customer → trader stars on this job (not the customer's overall avg). */
       rating: review?.rating ?? null,
-      avgRating: money(job.customer.avgRating),
+      avgRating:
+        job.customer._count.ratingsReceived > 0 ? money(job.customer.avgRating) : null,
+      reviewsCount: job.customer._count.ratingsReceived,
     },
     /** Customer → trader review. */
     review,
@@ -3049,6 +3055,10 @@ export const finishJob = async (userId: string, jobId: string) => {
 
   const fresh = await assertMyJob(trader.id, jobId);
   await ensureFullJobPayoutRequestForFinishedJob(trader, fresh);
+  notifyCustomerWorkCompleted(
+    job,
+    trader.businessName || trader.user.fullName || 'Your trader'
+  );
 
   return getMyJobDetail(userId, jobId);
 };
@@ -3200,6 +3210,11 @@ export const submitJobCompletion = async (
   if (payout?.created) {
     fresh = await assertMyJob(trader.id, jobId);
   }
+
+  notifyCustomerWorkCompleted(
+    job,
+    trader.businessName || trader.user.fullName || 'Your trader'
+  );
 
   const payload = await buildPaymentRequestScreenPayload(fresh, {
     preferredCurrency: trader.user.preferredCurrency,
@@ -4925,7 +4940,7 @@ const syncOpenPartialPaymentRequest = async (traderId: string, jobId: string) =>
     Math.min(Math.max(0, materialsNet - materialsAlreadyAttributed), remainingBalance)
   );
 
-  if (remainingBalance > 0) {
+  if (remainingBalance > 0.001) {
     await prisma.$transaction(async (tx) => {
       await tx.traderPaymentRequest.update({
         where: { id: openPartial.id },
@@ -4946,7 +4961,33 @@ const syncOpenPartialPaymentRequest = async (traderId: string, jobId: string) =>
         });
       }
     });
+    return;
   }
+
+  // Nothing left to pay (e.g. all materials deleted) → cancel open PARTIAL so customer Pay CTA hides.
+  await prisma.$transaction(async (tx) => {
+    await tx.traderPaymentRequest.update({
+      where: { id: openPartial.id },
+      data: { status: TraderPaymentRequestStatus.CANCELLED },
+    });
+    await tx.payment.updateMany({
+      where: {
+        invoice: { paymentRequestId: openPartial.id },
+        status: PaymentStatus.PENDING,
+      },
+      data: { status: PaymentStatus.FAILED },
+    });
+    if (openPartial.invoice?.id) {
+      await tx.invoice.update({
+        where: { id: openPartial.invoice.id },
+        data: {
+          totalAmount: 0,
+          materialsTotal: 0,
+          serviceCharge: 0,
+        },
+      });
+    }
+  });
 };
 
 export const listMaterials = async (userId: string, jobId: string) => {
@@ -5004,6 +5045,16 @@ export const addMaterial = async (
 ) => {
   const trader = await getTraderContext(userId);
   const job = await assertMyJob(trader.id, jobId);
+
+  if (
+    job.booking?.finishedAt ||
+    job.status === JobStatus.COMPLETED ||
+    job.status === JobStatus.CANCELLED
+  ) {
+    throw new BadRequestError('Cannot add materials after the job is finished or cancelled.', {
+      code: 'JOB_ALREADY_FINISHED',
+    });
+  }
 
   const created = await prisma.jobMaterial.create({
     data: {
@@ -5732,6 +5783,25 @@ export const cancelPaymentRequest = async (
     type: targetRequest.type,
     status: 'CANCELLED',
   };
+};
+
+/** Customer inbox: trader finished work / uploaded work proof. */
+const notifyCustomerWorkCompleted = (
+  job: { id: string; customerId: string; title: string; jobRef?: string | null },
+  traderName: string
+) => {
+  pushUserNotification([job.customerId], {
+    type: 'WORK_COMPLETED',
+    title: 'Work Completed',
+    message: `${traderName} has completed the work on "${job.title}".`,
+    data: {
+      type: 'WORK_COMPLETED',
+      jobId: job.id,
+      jobRef: job.jobRef ?? null,
+      jobTitle: job.title,
+      status: 'WORK_COMPLETED',
+    },
+  });
 };
 
 /**

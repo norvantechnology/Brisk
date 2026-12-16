@@ -38,8 +38,10 @@ export const getUserProfile = async (userId: string) => {
       emailNotifications: true,
       smsAlerts: true,
       promoNotifications: true,
+      avgRating: true,
       createdAt: true,
       updatedAt: true,
+      _count: { select: { ratingsReceived: true } },
       accountDeletionRequest: {
         select: {
           id: true,
@@ -55,7 +57,8 @@ export const getUserProfile = async (userId: string) => {
     throw new NotFoundError('User not found.');
   }
 
-  const { accountDeletionRequest, ...profile } = user;
+  const { accountDeletionRequest, _count, avgRating, ...profile } = user;
+  const reviewsReceivedCount = _count.ratingsReceived;
   const isDeactivationInProgress = accountDeletionRequest
     ? IN_PROGRESS_DELETION_STATUSES.includes(accountDeletionRequest.status)
     : false;
@@ -63,6 +66,9 @@ export const getUserProfile = async (userId: string) => {
   return withSplitMobileFields({
     ...profile,
     emailLocked: true,
+    /** Trader→customer average; null until at least one review. */
+    avgRating: reviewsReceivedCount > 0 && avgRating != null ? Number(avgRating) : null,
+    reviewsReceivedCount,
     isDeactivationInProgress,
     deactivationMessage: isDeactivationInProgress ? DEACTIVATION_IN_PROGRESS_MESSAGE : null,
     deactivationRequestRef: isDeactivationInProgress ? accountDeletionRequest!.requestRef : null,

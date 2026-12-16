@@ -889,6 +889,34 @@ router.get('/:id/details', ...customerOnly, validate(jobIdParamSchema), controll
 
 /**
  * @swagger
+ * /jobs/{id}/payment-summary:
+ *   get:
+ *     summary: Customer Payment Summary (dedicated screen)
+ *     tags: ['Customer / My Job', 'Customer / Jobs']
+ *     security: [{ bearerAuth: [] }]
+ *     description: |
+ *       Same payment numbers as Job Details, exposed for a separate Payment Summary screen.
+ *       `canPay` is true only when an open PARTIAL request exists and amountDue &gt; 0.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Payment summary payload.
+ *       404:
+ *         description: Job not found.
+ */
+router.get(
+  '/:id/payment-summary',
+  ...customerOnly,
+  validate(jobIdParamSchema),
+  controller.getCustomerPaymentSummary
+);
+
+/**
+ * @swagger
  * /jobs/{id}/completed:
  *   get:
  *     summary: Completed Job Details — completion, work photos, address, payment breakdown

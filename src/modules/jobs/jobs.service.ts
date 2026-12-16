@@ -2997,6 +2997,32 @@ export const getJobOutcomeDetail = async (
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** Dedicated Payment Summary screen — same numbers as Job Details, separate endpoint. */
+export const getCustomerPaymentSummary = async (customerId: string, jobId: string) => {
+  const { job, view } = await buildCustomerJobView(customerId, jobId);
+  const invoiceId = view.invoiceId ?? job.booking?.invoice?.id ?? null;
+  return {
+    jobId: view.id,
+    jobRef: view.jobRef,
+    title: view.title,
+    status: view.status,
+    statusLabel: view.statusBadge,
+    invoiceId,
+    canPay: Boolean(
+      view.hasPendingPartial && invoiceId && Number(view.paymentSummary?.amountDue ?? 0) > 0.001
+    ),
+    hasPendingPartial: view.hasPendingPartial,
+    isPartPayment: view.isPartPayment,
+    flowType: view.flowType,
+    totalAmount: view.totalAmount,
+    formattedTotalAmount: view.formattedTotalAmount,
+    paymentSummary: view.paymentSummary,
+    paymentSummaryList: view.paymentSummaryList,
+    currencyCode: view.paymentSummary?.currencyCode ?? null,
+    currencySymbol: view.paymentSummary?.currencySymbol ?? null,
+  };
+};
+
 /** Compact Job Details screen (any status) — only the fields the screen renders. */
 export const getJobDetailsSummary = async (customerId: string, jobId: string) => {
   const { job, view } = await buildCustomerJobView(customerId, jobId);
@@ -3010,7 +3036,11 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     status: view.status,
     statusLabel: view.statusBadge,
     invoiceId: view.invoiceId ?? job.booking?.invoice?.id ?? null,
-    canPay: Boolean(view.hasPendingPartial && (view.invoiceId ?? job.booking?.invoice?.id)),
+    canPay: Boolean(
+      view.hasPendingPartial &&
+        (view.invoiceId ?? job.booking?.invoice?.id) &&
+        Number(view.paymentSummary?.amountDue ?? 0) > 0.001
+    ),
     jobType: view.jobType,
     jobTypeLabel: view.jobTypeLabel,
     isSiteVisit: view.isSiteVisit,
