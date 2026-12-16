@@ -3425,42 +3425,18 @@ const notifyNearbyTradersJobPosted = async (job: {
   try {
     const traders = await prisma.trader.findMany({
       where: {
-        verificationStatus: 'APPROVED',
-        user: { isActive: true },
+        deletedAt: null,
         categories: { some: { categoryId: job.categoryId } },
       },
       select: {
         userId: true,
-        latitude: true,
-        longitude: true,
-        serviceRadiusKm: true,
       },
       take: 200,
     });
     if (traders.length === 0) return;
 
-    const toRad = (deg: number) => (deg * Math.PI) / 180;
-    const distKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-      const dLat = toRad(lat2 - lat1);
-      const dLon = toRad(lon2 - lon1);
-      const a =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-      return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    };
-
-    const userIds = traders
-      .filter((t) => {
-        if (job.latitude == null || job.longitude == null || t.latitude == null || t.longitude == null) {
-          return true;
-        }
-        const radius = t.serviceRadiusKm ?? 50;
-        return distKm(job.latitude, job.longitude, t.latitude, t.longitude) <= radius;
-      })
-      .map((t) => t.userId);
-
-    if (userIds.length === 0) return;
-    const { pushUserNotification } = await import('../notifications/notifications.service');
+    const userIds = traders.map((t) => t.userId);
+    const { pushUserNotification } = await import('../../sockets/realtime');
     await pushUserNotification(userIds, {
       type: 'JOB_UPDATES',
       title: 'New job nearby',
