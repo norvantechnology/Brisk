@@ -452,8 +452,7 @@ const resolveFlowStatus = (input: {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
     if (!hasFinalPaymentRequest && finishedAt) {
-      // Work proof submitted / finished — trader must still Request Payment (stays ACTIVE).
-      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
+      return { flowStatus: 'IN_PROGRESS', statusLabel: 'In Progress' };
     }
     if (hasFinalPaymentRequest) {
       return { flowStatus: 'AWAITING_PAYMENT', statusLabel: 'Awaiting Customer Payment' };
