@@ -452,7 +452,7 @@ const resolveFlowStatus = (input: {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
     if (!hasFinalPaymentRequest && finishedAt) {
-      return { flowStatus: 'READY_TO_FINISH', statusLabel: 'In Progress' };
+      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'In Progress' };
     }
     if (hasFinalPaymentRequest) {
       return { flowStatus: 'AWAITING_PAYMENT', statusLabel: 'Awaiting Customer Payment' };
