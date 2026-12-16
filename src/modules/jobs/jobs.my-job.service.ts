@@ -880,7 +880,15 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
       done: Boolean(booking?.customerConfirmedAt),
       at: booking?.customerConfirmedAt ?? null,
     },
-    { key: 'PAYMENT COMPLETED', title: 'Payment Completed', done: paid, at: paid ? paidAt : null },
+    {
+      key: 'PAYMENT COMPLETED',
+      title: 'Payment Completed',
+      done: paid && !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT),
+      at:
+        paid && !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT)
+          ? paidAt
+          : null,
+    },
   ];
   let currentAssigned = false;
   const milestones = steps.map((s): {
