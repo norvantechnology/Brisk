@@ -136,6 +136,7 @@ jobs:
             npx prisma migrate deploy --schema=src/database/schema.prisma || true
 
             echo "=== Building TypeScript ==="
+            git checkout -- src/server.ts
             npx tsc
 
             echo "=== Restarting app ==="
