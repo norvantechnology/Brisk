@@ -386,12 +386,15 @@ export const findMatchingAddress = async (userId: string, input: AddressMatchInp
   if (!saved.length) return null;
 
   const eircode = normalizeEircode(input.eircode);
+  const line1 = normalizeAddr(input.addressLine1);
   if (eircode) {
-    const byEircode = saved.find((a) => normalizeEircode(a.eircode) === eircode);
+    const byEircode = saved.find((a) => {
+      if (normalizeEircode(a.eircode) !== eircode) return false;
+      if (line1 && normalizeAddr(a.addressLine1) !== line1) return false;
+      return true;
+    });
     if (byEircode) return byEircode;
   }
-
-  const line1 = normalizeAddr(input.addressLine1);
   const city = normalizeAddr(input.city);
   const house = normalizeAddr(input.houseNumber);
   if (line1 && city) {
