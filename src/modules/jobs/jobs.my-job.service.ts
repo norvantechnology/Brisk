@@ -883,9 +883,16 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     {
       key: 'PAYMENT COMPLETED',
       title: 'Payment Completed',
-      done: paid && !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT),
+      done:
+        paid &&
+        !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT) &&
+        (!(job.paymentRequests ?? []).some((r) => r.type === TraderPaymentRequestType.PARTIAL) ||
+          job.status === JobStatus.COMPLETED),
       at:
-        paid && !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT)
+        paid &&
+        !(job.paymentRequests ?? []).some((r) => r.status === TraderPaymentRequestStatus.SENT) &&
+        (!(job.paymentRequests ?? []).some((r) => r.type === TraderPaymentRequestType.PARTIAL) ||
+          job.status === JobStatus.COMPLETED)
           ? paidAt
           : null,
     },
