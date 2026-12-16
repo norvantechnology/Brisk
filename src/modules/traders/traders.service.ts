@@ -475,9 +475,10 @@ const listTrendingJobs = async (limit: number, categoryId?: string) => {
 /** Paid completed jobs still waiting for the customer rating (Home banner + Completed tab). */
 const pendingRatingJobWhere = (customerId: string): Prisma.JobWhereInput => ({
   customerId,
+  archivedAt: null,
   status: JobStatus.COMPLETED,
   traderId: { not: null },
-  booking: { is: { ratingReview: { is: null } } },
+  booking: { is: { status: 'COMPLETED', ratingReview: { is: null } } },
 });
 
 /** Customer Home — "Featured Trader" + "Trending Now" + pending-rating banner. */
