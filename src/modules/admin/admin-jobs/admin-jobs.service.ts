@@ -17,6 +17,7 @@ import {
   jobPayoutListInclude,
   serializeJobPayoutBalance,
 } from '../../jobs/job-payout-balance';
+import { resolveAdminSiteVisitAmounts } from '../admin-site-visit-amount';
 import {
   ADMIN_DISPUTE_STATUSES,
   type AdminDisputesListQuery,
@@ -299,6 +300,8 @@ const JOB_LIST_INCLUDE = {
           currencyCode: true,
           paymentRequestId: true,
           serviceCharge: true,
+          siteVisitFee: true,
+          platformFee: true,
           traderOfferDiscount: true,
           payments: {
             orderBy: { createdAt: 'desc' as const },
@@ -321,6 +324,20 @@ const JOB_LIST_INCLUDE = {
     },
   },
   ...jobPayoutListInclude,
+  // After payout include: need type + totalAmount for site-visit paid display (€36).
+  paymentRequests: {
+    select: {
+      type: true,
+      status: true,
+      totalAmount: true,
+      currencyCode: true,
+      serviceCharge: true,
+      materialsTotal: true,
+      siteVisitFee: true,
+      vatAmount: true,
+      platformFeeVat: true,
+    },
+  },
 } satisfies Prisma.JobInclude;
 
 const JOB_RANK_SELECT = {
@@ -390,9 +407,14 @@ const serializeListSiteVisits = (job: AdminJobListRow) => {
         : null,
     };
   });
+  const siteVisitAmounts = resolveAdminSiteVisitAmounts(job);
   return {
     siteVisitRequested: job.siteVisitRequested,
-    siteVisitFee: money(job.siteVisitFee),
+    /** Customer paid/due incl. VAT when known; else catalog net (fixes €30 vs €36). */
+    siteVisitFee: siteVisitAmounts.siteVisitFee,
+    siteVisitFeeNet: siteVisitAmounts.siteVisitFeeNet,
+    siteVisitFeePaid: siteVisitAmounts.siteVisitFeePaid,
+    siteVisitFeeVat: siteVisitAmounts.siteVisitFeeVat,
     /** true when the customer asked for a visit or any trader request exists. */
     hasSiteVisit: job.siteVisitRequested || siteVisits.length > 0,
     siteVisitsCount: siteVisits.length,

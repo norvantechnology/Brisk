@@ -35,6 +35,7 @@ import {
   buildJobPayoutBalance,
   jobPayoutSelect,
 } from '../../jobs/job-payout-balance';
+import { resolveAdminSiteVisitAmounts } from '../admin-site-visit-amount';
 
 const money = (value: Prisma.Decimal | number | null | undefined): number =>
   value == null ? 0 : Number(value);
@@ -614,6 +615,9 @@ export const listTraderJobs = async (
             totalAmount: true,
             currencyCode: true,
             status: true,
+            siteVisitFee: true,
+            serviceCharge: true,
+            platformFee: true,
             payments: {
               orderBy: { createdAt: 'desc' as const },
               select: {
@@ -633,6 +637,11 @@ export const listTraderJobs = async (
           },
         },
       },
+    },
+    paymentRequests: {
+      where: { type: 'SITE_VISIT_FEE' },
+      select: { type: true, status: true, totalAmount: true },
+      take: 5,
     },
   } satisfies Prisma.JobInclude;
 
@@ -668,14 +677,15 @@ export const listTraderJobs = async (
               : 0;
 
       const jobPayment = resolveJobPaymentDetails(job);
-        return {
-          id: job.id,
-          jobRef: job.jobRef,
-          paymentMethod: jobPayment.paymentMethod,
-          paymentMethodLabel: jobPayment.paymentMethodLabel,
-          isKlarna: jobPayment.isKlarna,
-          paymentStatus: jobPayment.paymentStatus,
-          paymentDetails: jobPayment,
+      const siteVisitAmounts = resolveAdminSiteVisitAmounts(job);
+      return {
+        id: job.id,
+        jobRef: job.jobRef,
+        paymentMethod: jobPayment.paymentMethod,
+        paymentMethodLabel: jobPayment.paymentMethodLabel,
+        isKlarna: jobPayment.isKlarna,
+        paymentStatus: jobPayment.paymentStatus,
+        paymentDetails: jobPayment,
         title: job.title,
         customer: job.customer
           ? {
@@ -694,7 +704,10 @@ export const listTraderJobs = async (
         currencyCode: job.booking?.invoice?.currencyCode ?? 'EUR',
         status: job.status,
         siteVisitRequested: job.siteVisitRequested,
-        siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
+        siteVisitFee: siteVisitAmounts.siteVisitFee,
+        siteVisitFeeNet: siteVisitAmounts.siteVisitFeeNet,
+        siteVisitFeePaid: siteVisitAmounts.siteVisitFeePaid,
+        siteVisitFeeVat: siteVisitAmounts.siteVisitFeeVat,
         siteVisitStatus: resolveSiteVisitStatus(job),
         bookingId: job.booking?.id ?? null,
         bookingRef: job.booking?.bookingRef ?? null,

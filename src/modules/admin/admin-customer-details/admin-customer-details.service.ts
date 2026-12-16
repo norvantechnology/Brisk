@@ -21,6 +21,7 @@ import {
   buildJobPayoutBalance,
   serializeJobPayoutBalance,
 } from '../../jobs/job-payout-balance';
+import { resolveAdminSiteVisitAmounts } from '../admin-site-visit-amount';
 import {
   maskAddressRecord,
   maskPropertyRecord,
@@ -1064,8 +1065,23 @@ export const listCustomerJobs = async (
             id: true,
             bookingRef: true,
             status: true,
-            invoice: { select: { id: true, totalAmount: true, status: true, currencyCode: true } },
+            invoice: {
+              select: {
+                id: true,
+                totalAmount: true,
+                status: true,
+                currencyCode: true,
+                siteVisitFee: true,
+                serviceCharge: true,
+                platformFee: true,
+              },
+            },
           },
+        },
+        paymentRequests: {
+          where: { type: 'SITE_VISIT_FEE' },
+          select: { type: true, status: true, totalAmount: true },
+          take: 5,
         },
       },
     }),
@@ -1075,6 +1091,7 @@ export const listCustomerJobs = async (
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 0 },
     jobs: rows.map((job) => {
       const paymentDetails = resolveJobPaymentDetails(job);
+      const siteVisitAmounts = resolveAdminSiteVisitAmounts(job);
       return {
         id: job.id,
         jobRef: job.jobRef,
@@ -1093,7 +1110,10 @@ export const listCustomerJobs = async (
       scheduledDate: job.scheduledDate,
       createdAt: job.createdAt,
       serviceCharge: job.serviceCharge != null ? money(job.serviceCharge) : null,
-      siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
+      siteVisitFee: siteVisitAmounts.siteVisitFee,
+      siteVisitFeeNet: siteVisitAmounts.siteVisitFeeNet,
+      siteVisitFeePaid: siteVisitAmounts.siteVisitFeePaid,
+      siteVisitFeeVat: siteVisitAmounts.siteVisitFeeVat,
       siteVisitRequested: job.siteVisitRequested,
       coverPhotoUrl: job.photos[0]?.photoUrl ?? null,
       photosCount: job._count.photos,
@@ -1314,7 +1334,16 @@ export const getAdminJobDetail = async (where: Prisma.JobWhereInput, notFoundMes
     status: job.status,
     quoteType: job.quoteType,
     siteVisitRequested: job.siteVisitRequested,
-    siteVisitFee: job.siteVisitFee != null ? money(job.siteVisitFee) : null,
+    ...(() => {
+      const siteVisitAmounts = resolveAdminSiteVisitAmounts(job);
+      return {
+        /** Customer paid/due incl. VAT when known; else catalog net. */
+        siteVisitFee: siteVisitAmounts.siteVisitFee,
+        siteVisitFeeNet: siteVisitAmounts.siteVisitFeeNet,
+        siteVisitFeePaid: siteVisitAmounts.siteVisitFeePaid,
+        siteVisitFeeVat: siteVisitAmounts.siteVisitFeeVat,
+      };
+    })(),
     serviceCharge: job.serviceCharge != null ? money(job.serviceCharge) : null,
     minBudget: job.minBudget != null ? money(job.minBudget) : null,
     maxBudget: job.maxBudget != null ? money(job.maxBudget) : null,
@@ -1386,9 +1415,11 @@ export const getAdminJobDetail = async (where: Prisma.JobWhereInput, notFoundMes
                 invoiceNumber: job.booking.invoice.invoiceNumber,
                 status: job.booking.invoice.status,
                 serviceCharge: money(job.booking.invoice.serviceCharge),
+                siteVisitFee: money(job.booking.invoice.siteVisitFee),
                 traderOfferDiscount: money(job.booking.invoice.traderOfferDiscount),
                 promoDiscount: money(job.booking.invoice.promoDiscount),
                 platformFee: money(job.booking.invoice.platformFee),
+                traderVatAmount: money(job.booking.invoice.traderVatAmount),
                 tax: money(job.booking.invoice.tax),
                 totalAmount: money(job.booking.invoice.totalAmount),
                 currencyCode: job.booking.invoice.currencyCode,
