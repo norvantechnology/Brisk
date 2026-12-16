@@ -904,8 +904,15 @@ const serializeJob = (
     addressLine: str(job.addressLine),
     city: str(job.city),
     postcode: str(job.postcode),
-    latitude: job.latitude ?? 0,
-    longitude: job.longitude ?? 0,
+    // Prefer job pin; fall back to saved address so nearby notify uses real coords.
+    latitude: (() => {
+      const lat = job.latitude ?? job.address?.latitude ?? null;
+      return lat != null && Number.isFinite(Number(lat)) ? Number(lat) : 0;
+    })(),
+    longitude: (() => {
+      const lng = job.longitude ?? job.address?.longitude ?? null;
+      return lng != null && Number.isFinite(Number(lng)) ? Number(lng) : 0;
+    })(),
     timeSlot: str(job.timeSlot),
     ...(() => {
       const durationLabel = resolveStoredDurationLabel(job) ?? '';

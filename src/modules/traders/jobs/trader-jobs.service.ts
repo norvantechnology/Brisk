@@ -1525,8 +1525,10 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     if (siteVisit.status === 'RESCHEDULE_REQUIRED' && job.scheduledDate) {
       return job.scheduledDate;
     }
+    // PENDING included so Discover Job Details matches Queue (proposed / selected slot).
     if (
-      (siteVisit.status === 'CONFIRMED' ||
+      (siteVisit.status === 'PENDING' ||
+        siteVisit.status === 'CONFIRMED' ||
         siteVisit.status === 'COMPLETED' ||
         siteVisit.status === 'RESCHEDULE_REQUIRED') &&
       siteVisit.visitDate
@@ -1535,12 +1537,11 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
     }
     return null;
   })();
+  // Do not null PENDING — Queue already shows selected/proposed slot; Details must match.
   const displayTimeSlot =
-    siteVisit.status === 'PENDING'
-      ? null
-      : siteVisit.status === 'RESCHEDULE_REQUIRED'
-        ? ((job.timeSlot as SiteVisitTimeSlot | null) ?? siteVisit.timeSlot)
-        : siteVisit.timeSlot;
+    siteVisit.status === 'RESCHEDULE_REQUIRED'
+      ? ((job.timeSlot as SiteVisitTimeSlot | null) ?? siteVisit.timeSlot)
+      : siteVisit.timeSlot;
   /** Slots waiting on customer confirm — PENDING, or RESCHEDULE_REQUIRED after trader re-proposed. */
   const hasUpdatableProposedSlots =
     siteVisit.status === 'PENDING' ||
