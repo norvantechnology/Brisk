@@ -5442,6 +5442,28 @@ const buildInstallmentPaymentList = async (userId: string, jobId: string) => {
     };
   });
 
+  const inv = job.booking?.invoice;
+  if (inv && inv.status === InvoiceStatus.PAID && money(inv.totalAmount) > 0) {
+    const invAmount = money(inv.totalAmount);
+    const invDate = inv.paidAt ?? inv.updatedAt ?? inv.createdAt;
+    const invTxn = `TXN-${inv.id.replace(/-/g, '').slice(-6).toUpperCase()}`;
+    const invAmountDisplay =
+      Number.isInteger(round2(invAmount)) ? String(round2(invAmount)) : round2(invAmount).toFixed(2);
+    items.unshift({
+      id: invTxn,
+      title: 'Initial Deposit',
+      amount: invAmount,
+      amountLabel: `${currency.currencySymbol} ${invAmountDisplay}`,
+      currencyCode: currency.currencyCode,
+      currencySymbol: currency.currencySymbol,
+      paymentDate: invDate,
+      formattedPaymentDate: formatInstallmentPaymentDateLabel(invDate),
+      status: TraderPaymentRequestStatus.PAID,
+      statusLabel: `Paid • ${formatPaidDateLabel(invDate)}`,
+      transactionId: invTxn,
+    });
+  }
+
   return { items, total: items.length };
 };
 
