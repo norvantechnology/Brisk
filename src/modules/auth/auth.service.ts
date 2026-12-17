@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { Prisma, User, UserRole, UserStatus } from '@prisma/client';
+import { DeletionRequestStatus, Prisma, User, UserRole, UserStatus } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { env } from '../../config/env';
 import {
@@ -342,7 +342,9 @@ const assertAccountCanAuthenticate = (user: Pick<User, 'status'>) => {
     throw new ForbiddenError('Your account has been restricted. Please contact support.');
   }
   if (user.status === UserStatus.INACTIVE) {
-    throw new ForbiddenError('Your account is inactive. Please contact support.');
+    throw new ForbiddenError(
+      'Your account is inactive. Register again with the same email to restore it, or contact support.'
+    );
   }
 };
 
@@ -389,7 +391,7 @@ export const registerUser = async (
     role: true,
     status: true,
     mobileVerified: true,
-    traderProfile: { select: { id: true } },
+    traderProfile: { select: { id: true, deletedAt: true } },
     _count: { select: { jobs: true } },
   } as const;
   const [existingEmail, existingMobile] = await Promise.all([
@@ -400,21 +402,31 @@ export const registerUser = async (
   // Signup left on the OTP screen (mobile never verified, no data yet) can register again —
   // same record, fresh OTPs. Includes older ACTIVE-but-unverified signups; admin-restricted accounts excluded.
   const RESTARTABLE_STATUSES: UserStatus[] = [UserStatus.PENDING, UserStatus.ACTIVE];
-  const isPendingSignup = (u: {
+  type ExistingSignupUser = {
+    id: string;
+    role: UserRole;
     status: UserStatus;
     mobileVerified: boolean;
-    traderProfile: { id: string } | null;
+    traderProfile: { id: string; deletedAt: Date | null } | null;
     _count: { jobs: number };
-  }) =>
+  };
+  const isPendingSignup = (u: ExistingSignupUser) =>
     RESTARTABLE_STATUSES.includes(u.status) &&
     !u.mobileVerified &&
     !u.traderProfile &&
     u._count.jobs === 0;
+  // Scenario 1 (Alex/Snehal): soft-deleted (INACTIVE) accounts can re-register with the same
+  // email — we restore and reactivate that row instead of blocking with "already registered".
+  const isRestorableDeletedAccount = (u: ExistingSignupUser) => u.status === UserStatus.INACTIVE;
 
-  if (existingEmail && !isPendingSignup(existingEmail)) {
+  if (existingEmail && !isPendingSignup(existingEmail) && !isRestorableDeletedAccount(existingEmail)) {
     throw new ConflictError('Email is already registered.');
   }
-  if (existingMobile && (!isPendingSignup(existingMobile) || (existingEmail && existingEmail.id !== existingMobile.id))) {
+  if (
+    existingMobile &&
+    ((!isPendingSignup(existingMobile) && !isRestorableDeletedAccount(existingMobile)) ||
+      (existingEmail && existingEmail.id !== existingMobile.id))
+  ) {
     throw new ConflictError('Mobile number is already registered.');
   }
   const pendingUser = existingEmail ?? existingMobile;
@@ -423,6 +435,9 @@ export const registerUser = async (
       existingEmail ? 'Email is already registered.' : 'Mobile number is already registered.'
     );
   }
+  const restoringDeletedAccount = Boolean(
+    pendingUser && isRestorableDeletedAccount(pendingUser)
+  );
 
   const passwordHash = await bcrypt.hash(password, 10);
 
@@ -449,6 +464,34 @@ export const registerUser = async (
         data: { ...signupData, ...(profilePhotoUrl !== undefined ? { profilePhotoUrl } : {}) },
       })
     : await prisma.user.create({ data: { ...signupData, profilePhotoUrl: profilePhotoUrl ?? null } });
+
+  if (restoringDeletedAccount) {
+    await prisma.$transaction(async (tx) => {
+      if (user.role === UserRole.TRADER) {
+        await tx.trader.updateMany({
+          where: { userId: user.id },
+          data: { deletedAt: null, status: 'active' },
+        });
+      }
+      await tx.accountDeletionRequest.updateMany({
+        where: {
+          userId: user.id,
+          status: {
+            in: [
+              DeletionRequestStatus.PENDING,
+              DeletionRequestStatus.UNDER_REVIEW,
+              DeletionRequestStatus.APPROVED,
+            ],
+          },
+        },
+        data: {
+          status: DeletionRequestStatus.REJECTED,
+          adminNote: 'Account restored automatically on re-registration.',
+          processedAt: new Date(),
+        },
+      });
+    });
+  }
 
   let savedProfilePhotoUrl = user.profilePhotoUrl;
 
@@ -489,7 +532,9 @@ export const registerUser = async (
   }
 
   return {
-    message: 'Registration successful. Verification codes have been sent to your mobile number and email.',
+    message: restoringDeletedAccount
+      ? 'Welcome back. Your previous account has been restored. Verification codes have been sent to your mobile number and email.'
+      : 'Registration successful. Verification codes have been sent to your mobile number and email.',
     data: {
       userId: user.id,
       mobileNumber: user.mobileNumber,
@@ -500,6 +545,7 @@ export const registerUser = async (
       emailVerified: user.emailVerified,
       requiresOtpVerification: true,
       requiresEmailVerification: true,
+      accountRestored: restoringDeletedAccount,
       nextStep: isTrader ? APP_NEXT_STEP.VERIFY_OTP : APP_NEXT_STEP.VERIFY_PHONE,
       profilePhotoUrl: savedProfilePhotoUrl,
       ...getOtpMeta(),
