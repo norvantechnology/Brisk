@@ -1754,9 +1754,7 @@ export const getDiscoverJob = async (userId: string, jobId: string, query?: { la
         ? null
         : displayTimeSlot ?? null,
     ...(() => {
-      const durationLabel =
-        resolveStoredDurationLabel(job) ??
-        (job.siteVisitRequested ? 'Site Visit' : 'Flexible');
+      const durationLabel = resolveStoredDurationLabel(job);
       return {
         durationLabel,
         /** Alias for older trader UI / swagger (`duration`). */
