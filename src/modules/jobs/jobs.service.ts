@@ -3063,6 +3063,8 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     /** Trader work-proof URLs from Submit & Next — full list, not just the first. */
     photoUrls: view.completionPhotos,
     completionPhotos: view.completionPhotos,
+    /** Alias for mobile: all trader-uploaded job media (PROOF). Never null — empty array if none. */
+    traderMediaUrls: view.completionPhotos ?? [],
     provider: view.trader
       ? {
         id: view.trader.id,
