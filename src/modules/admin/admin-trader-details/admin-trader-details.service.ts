@@ -183,18 +183,6 @@ export const getTraderDocumentsStats = async (traderId: string) => {
   };
 };
 
-const TRADER_DOCUMENT_SORT_MAP: DetailSortMap<Prisma.TraderDocumentOrderByWithRelationInput> = {
-  name: (dir) => [{ documentRule: { name: dir } }, { uploadedAt: 'desc' }],
-  documentKey: (dir) => [{ documentRule: { documentKey: dir } }, { uploadedAt: 'desc' }],
-  required: (dir) => [{ documentRule: { required: dir } }, { uploadedAt: 'desc' }],
-  scope: (dir) => [{ documentRule: { scope: dir } }, { documentRule: { traderType: dir } }, { uploadedAt: 'desc' }],
-  fileName: (dir) => [{ fileName: { sort: dir, nulls: 'last' } }, { uploadedAt: 'desc' }],
-  status: (dir) => [{ status: dir }, { uploadedAt: 'desc' }],
-  expiryDate: (dir) => [{ expiryDate: { sort: dir, nulls: 'last' } }, { uploadedAt: 'desc' }],
-  reviewedAt: (dir) => [{ reviewedAt: { sort: dir, nulls: 'last' } }, { uploadedAt: 'desc' }],
-  uploadedAt: (dir) => ({ uploadedAt: dir }),
-};
-
 type DocumentListStatus =
   | 'MISSING'
   | TraderDocumentStatus;
