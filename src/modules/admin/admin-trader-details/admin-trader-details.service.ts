@@ -188,7 +188,15 @@ type DocumentListStatus =
   | TraderDocumentStatus;
 
 type DocumentChecklistRow = {
-  id: string | null;
+  /**
+   * Checklist row key = document **rule** id (same as onboarding).
+   * Admin UI must send this as `documentRuleId` on POST /documents.
+   * Never null — Missing rows previously returned id:null so FE only hit /uploads
+   * and never linked the file to the trader document.
+   */
+  id: string;
+  /** Actual trader_documents row id when a file is linked; null if Missing. */
+  traderDocumentId: string | null;
   traderId: string;
   documentRuleId: string;
   name: string;
@@ -312,7 +320,8 @@ export const listTraderDocuments = async (
         : doc?.documentRule.category ?? null;
 
     rows.push({
-      id: doc?.id ?? null,
+      id: rule.id,
+      traderDocumentId: doc?.id ?? null,
       traderId,
       documentRuleId: rule.id,
       name: rule.name,
@@ -358,7 +367,8 @@ export const listTraderDocuments = async (
     if (filters.status && doc.status !== filters.status) continue;
 
     rows.push({
-      id: doc.id,
+      id: doc.documentRuleId,
+      traderDocumentId: doc.id,
       traderId,
       documentRuleId: doc.documentRuleId,
       name: doc.documentRule.name,
@@ -462,7 +472,18 @@ export const adminUploadTraderDocument = async (
   }
 ) => {
   const trader = await assertTraderExists(traderId);
-  const rule = await assertDocumentRuleExists(input.documentRuleId);
+
+  // Accept either documentRuleId or an existing trader_documents id (admin UI may send row.id).
+  let resolvedRuleId = input.documentRuleId;
+  const existingByDocId = await prisma.traderDocument.findFirst({
+    where: { id: input.documentRuleId, traderId },
+    select: { documentRuleId: true },
+  });
+  if (existingByDocId) {
+    resolvedRuleId = existingByDocId.documentRuleId;
+  }
+
+  const rule = await assertDocumentRuleExists(resolvedRuleId);
 
   // Ensure admin uploads against a rule that belongs on this trader's checklist.
   const categoryIds = trader.categories.map((c) => c.categoryId);

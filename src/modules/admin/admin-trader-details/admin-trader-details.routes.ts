@@ -160,18 +160,22 @@ router.get(
  *               success: true
  *               message: Trader documents retrieved successfully.
  *               data:
- *                 - id: 11111111-1111-1111-1111-111111111111
+ *                 - id: 33333333-3333-3333-3333-333333333333
+ *                   traderDocumentId: 11111111-1111-1111-1111-111111111111
  *                   traderId: 22222222-2222-2222-2222-222222222222
  *                   documentRuleId: 33333333-3333-3333-3333-333333333333
- *                   name: Public Liability Insurance
- *                   documentKey: PUBLIC_LIABILITY
+ *                   name: Trade License
+ *                   documentKey: trade_license
  *                   required: true
- *                   scope: ENTITY
- *                   scopeLabel: Entity Doc
- *                   category: null
- *                   fileUrl: https://cdn.example.com/docs/insurance.pdf
- *                   fileName: insurance.pdf
+ *                   scope: CATEGORY
+ *                   scopeLabel: Category Doc
+ *                   category: { id: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa, name: Plumbing }
+ *                   fileUrl: https://cdn.example.com/docs/license.webp
+ *                   fileName: license.webp
  *                   status: PENDING
+ *                   statusLabel: Pending
+ *                   isMissing: false
+ *                   uploadStatus: UPLOADED
  *                   rejectionReason: null
  *                   expiryDate: '2027-05-31'
  *                   uploadedAt: '2026-09-10T10:00:00.000Z'
@@ -197,8 +201,14 @@ router.get(
  *     tags: ['Admin / Trader Details']
  *     security: [{ bearerAuth: [] }]
  *     description: |
- *       Allows an administrator to upload or replace a KYC/trade document on behalf of a trader.
- *       Automatically updates or inserts the trader document and synchronizes verification status.
+ *       Links a file to a trader document rule (after `POST /uploads` with `purpose=trader_document`).
+ *
+ *       **Required 2-step flow:**
+ *       1. `POST /uploads` → get `url`
+ *       2. `POST /admin/traders/{id}/documents` with `{ documentRuleId, fileUrl }` —
+ *          use checklist row `id` / `documentRuleId` from GET documents (never null).
+ *
+ *       Step 1 alone only stores the file; Trade License stays **Missing** until step 2 runs.
  *     parameters:
  *       - in: path
  *         name: id
