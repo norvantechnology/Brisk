@@ -3170,6 +3170,9 @@ export const finishJob = async (userId: string, jobId: string) => {
  * isPartPayment: true  → save proof only; job stays ACTIVE/IN_PROGRESS.
  *   Then app calls POST .../request-partial-payment with amount + description
  *   (Partial Payment screen has no image upload — images already saved here).
+ *
+ * Both paths call ensureRemainingMaterialPaymentSettled first: unpaid extra materials
+ * create a customer payment request and block with MATERIAL_PAYMENT_PENDING until paid.
  */
 export const submitJobCompletion = async (
   userId: string,
@@ -3211,31 +3214,29 @@ export const submitJobCompletion = async (
   ].filter(Boolean);
 
   if (photoUrls.length === 0) {
-    throw new BadRequestError('Upload at least one work-proof photo before continuing.');
+    throw new BadRequestError('Provide at least one work-proof photo URL.');
   }
+
+  // Extra materials must be requested (and paid) before Submit & Next continues —
+  // applies to both FULL finish and milestone mid-stage (isPartPayment) paths.
+  await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
 
   // ── Partial path: save proof only (job stays ACTIVE) ─────────────────────
   if (isPartPayment) {
-    // Mid-milestone / materials: app often re-sends old proof URLs. Those must not
-    // skip Job Progress — require at least one *new* image for this stage.
     const existingProofUrls = new Set(
       job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
     );
     const newProofUrls = photoUrls.filter((u) => !existingProofUrls.has(u));
-    if (newProofUrls.length === 0) {
-      throw new BadRequestError(
-        'Upload at least one new work-proof photo for this stage before requesting payment.'
-      );
+    if (newProofUrls.length > 0) {
+      await prisma.jobPhoto.createMany({
+        data: newProofUrls.map((photoUrl) => ({
+          jobId,
+          photoUrl,
+          kind: JobPhotoKind.PROOF,
+          uploadedById: userId,
+        })),
+      });
     }
-
-    await prisma.jobPhoto.createMany({
-      data: newProofUrls.map((photoUrl) => ({
-        jobId,
-        photoUrl,
-        kind: JobPhotoKind.PROOF,
-        uploadedById: userId,
-      })),
-    });
 
     const fresh = await assertMyJob(trader.id, jobId);
     const breakdown = await computePaymentBreakdownForJob(fresh);
@@ -3279,7 +3280,6 @@ export const submitJobCompletion = async (
   }
 
   // ── Mark as Finished path ────────────────────────────────────────────────
-  await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
 
   const existingProofUrls = new Set(
     job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
@@ -3561,18 +3561,11 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
 
   const isMilestoneJob = isMilestonePaymentType(job.quotes[0]?.paymentType);
   const hasPaidMilestone = (job.quotes[0]?.milestones ?? []).some((m) => m.isPaid);
-  const proofPhotosForGate = (job.photos ?? []).filter((p) => p.kind === JobPhotoKind.PROOF);
-  const proofForCurrentCycleGate = hasProofSinceLastPaidMilestone({
-    proofPhotos: proofPhotosForGate,
-    milestones: job.quotes[0]?.milestones,
-    paymentRequests: job.paymentRequests,
-  });
   // Milestone M2+: allow Request Payment while job is still in progress (after M1 paid + arrived).
   const milestoneReady =
     isMilestoneJob &&
     hasPaidMilestone &&
     Boolean(job.booking?.arrivedAt) &&
-    proofForCurrentCycleGate &&
     !isJobCancelled(job.status, job.booking?.status ?? null);
 
   if (
@@ -3582,9 +3575,7 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
     job.status !== JobStatus.PAYMENT_PENDING
   ) {
     throw new BadRequestError(
-      isMilestoneJob && hasPaidMilestone && Boolean(job.booking?.arrivedAt) && !proofForCurrentCycleGate
-        ? 'Upload at least one new work-proof photo for this stage before requesting payment.'
-        : 'Job is not ready for payment request. Submit job proof / finish first.'
+      'Job is not ready for payment request. Submit job proof / finish first.'
     );
   }
 
