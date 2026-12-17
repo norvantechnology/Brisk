@@ -4,12 +4,20 @@ import { AuthenticatedAdminRequest } from '../../../middlewares/admin-auth.middl
 import * as service from './admin-trader-details.service';
 import type { TraderSiteVisitListQuery } from '../../site-visits/site-visits.service';
 
+/** Checklist changes after every upload — never let browser/CDN keep a stale MISSING page. */
+const setDocumentsNoStore = (res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+};
+
 export const getDocumentsStats = async (
   req: AuthenticatedAdminRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
+    setDocumentsNoStore(res);
     const data = await service.getTraderDocumentsStats(req.params.id);
     sendResponse({
       res,
@@ -28,6 +36,7 @@ export const listDocuments = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    setDocumentsNoStore(res);
     const result = await service.listTraderDocuments(req.params.id, req.query as any);
     sendResponse({
       res,

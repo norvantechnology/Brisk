@@ -109,7 +109,11 @@ router.get(
  *       (`ENTITY`|`CATEGORY`|`ALL`), `search`, `sortBy`, `sortOrder`, `from`, `to`, `page`, `limit`
  *
  *       **Approve/reject:** `PATCH /admin/trader-verification/{traderId}/documents/{documentId}`
- *       — then refresh trader status from that response (`data.trader`).
+ *       — existing admin FE can keep using checklist row `id` (uploaded rows = trader document id).
+ *       Backend also accepts `traderDocumentId` / `documentRuleId`. Then refresh `data.trader`.
+ *
+ *       **No FE contract break:** Missing rows no longer return `id: null` (that blocked upload);
+ *       uploaded rows still use trader document `id` for review/delete as before.
  *     tags: ['Admin / Trader Details']
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -206,7 +210,7 @@ router.get(
  *       **Required 2-step flow:**
  *       1. `POST /uploads` → get `url`
  *       2. `POST /admin/traders/{id}/documents` with `{ documentRuleId, fileUrl }` —
- *          use checklist row `id` / `documentRuleId` from GET documents (never null).
+ *          for Missing rows send checklist `id` or `documentRuleId` (both are the rule id).
  *
  *       Step 1 alone only stores the file; Trade License stays **Missing** until step 2 runs.
  *     parameters:

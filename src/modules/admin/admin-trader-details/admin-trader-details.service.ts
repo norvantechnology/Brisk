@@ -131,6 +131,25 @@ const dateRangeFilter = (from?: string, to?: string, field = 'createdAt') => {
 // Documents
 // ---------------------------------------------------------------------------
 
+/**
+ * Checklist `id` is the document **rule** id (so Missing rows can upload).
+ * Approve / edit / delete historically used trader_documents.id.
+ * Resolve either so admin UI can keep sending row.id after the checklist change.
+ */
+const resolveTraderDocumentRow = async (traderId: string, documentIdOrRuleId: string) => {
+  const byDocId = await prisma.traderDocument.findFirst({
+    where: { id: documentIdOrRuleId, traderId },
+  });
+  if (byDocId) return byDocId;
+
+  const byRuleId = await prisma.traderDocument.findFirst({
+    where: { traderId, documentRuleId: documentIdOrRuleId },
+  });
+  if (byRuleId) return byRuleId;
+
+  return null;
+};
+
 export const getTraderDocumentsStats = async (traderId: string) => {
   const trader = await assertTraderExists(traderId);
   const categoryIds = trader.categories.map((c) => c.categoryId);
@@ -189,10 +208,10 @@ type DocumentListStatus =
 
 type DocumentChecklistRow = {
   /**
-   * Checklist row key = document **rule** id (same as onboarding).
-   * Admin UI must send this as `documentRuleId` on POST /documents.
-   * Never null — Missing rows previously returned id:null so FE only hit /uploads
-   * and never linked the file to the trader document.
+   * FE-compatible row id (never null — Missing used to return null and broke upload):
+   * - Missing → document **rule** id (use for POST /documents `documentRuleId`)
+   * - Uploaded → trader_documents id (use for PATCH/DELETE /documents/{documentId})
+   * Always also expose `documentRuleId` + `traderDocumentId` for explicit FE wiring.
    */
   id: string;
   /** Actual trader_documents row id when a file is linked; null if Missing. */
@@ -320,7 +339,8 @@ export const listTraderDocuments = async (
         : doc?.documentRule.category ?? null;
 
     rows.push({
-      id: rule.id,
+      // Never null: Missing → rule id (upload); Uploaded → doc id (approve/delete).
+      id: doc?.id ?? rule.id,
       traderDocumentId: doc?.id ?? null,
       traderId,
       documentRuleId: rule.id,
@@ -367,7 +387,7 @@ export const listTraderDocuments = async (
     if (filters.status && doc.status !== filters.status) continue;
 
     rows.push({
-      id: doc.documentRuleId,
+      id: doc.id,
       traderDocumentId: doc.id,
       traderId,
       documentRuleId: doc.documentRuleId,
@@ -563,9 +583,7 @@ export const adminUpdateTraderDocument = async (
   }
 ) => {
   await assertTraderExists(traderId);
-  const existing = await prisma.traderDocument.findFirst({
-    where: { id: documentId, traderId },
-  });
+  const existing = await resolveTraderDocumentRow(traderId, documentId);
   if (!existing) {
     throw new NotFoundError('Document not found for this trader.');
   }
@@ -586,7 +604,7 @@ export const adminUpdateTraderDocument = async (
   }
 
   const updated = await prisma.traderDocument.update({
-    where: { id: documentId },
+    where: { id: existing.id },
     data,
     include: {
       documentRule: {
@@ -605,22 +623,20 @@ export const adminUpdateTraderDocument = async (
 
 export const adminDeleteTraderDocument = async (traderId: string, documentId: string) => {
   await assertTraderExists(traderId);
-  const existing = await prisma.traderDocument.findFirst({
-    where: { id: documentId, traderId },
-  });
+  const existing = await resolveTraderDocumentRow(traderId, documentId);
   if (!existing) {
     throw new NotFoundError('Document not found for this trader.');
   }
 
   await prisma.traderDocument.delete({
-    where: { id: documentId },
+    where: { id: existing.id },
   });
 
   const syncResult = await syncTraderVerificationFromDocuments(traderId);
 
   return {
     deleted: true,
-    documentId,
+    documentId: existing.id,
     trader: syncResult,
   };
 };

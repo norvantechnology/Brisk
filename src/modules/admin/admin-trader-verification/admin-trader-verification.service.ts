@@ -616,14 +616,24 @@ export const reviewTraderDocument = async (
     );
   }
 
-  const document = await prisma.traderDocument.findFirst({
-    where: { id: documentId, traderId },
-    include: {
-      documentRule: {
-        select: { id: true, documentKey: true, name: true, required: true },
+  // Accept trader_documents.id or checklist rule id (Documents tab row.id).
+  const document =
+    (await prisma.traderDocument.findFirst({
+      where: { id: documentId, traderId },
+      include: {
+        documentRule: {
+          select: { id: true, documentKey: true, name: true, required: true },
+        },
       },
-    },
-  });
+    })) ??
+    (await prisma.traderDocument.findFirst({
+      where: { traderId, documentRuleId: documentId },
+      include: {
+        documentRule: {
+          select: { id: true, documentKey: true, name: true, required: true },
+        },
+      },
+    }));
   if (!document) {
     throw new NotFoundError('Document not found for this trader.');
   }
@@ -642,7 +652,7 @@ export const reviewTraderDocument = async (
   }
 
   const updatedDocument = await prisma.traderDocument.update({
-    where: { id: documentId },
+    where: { id: document.id },
     data,
     include: {
       documentRule: {
