@@ -3211,13 +3211,25 @@ export const submitJobCompletion = async (
   ].filter(Boolean);
 
   if (photoUrls.length === 0) {
-    throw new BadRequestError('Provide at least one work-proof photo URL.');
+    throw new BadRequestError('Upload at least one work-proof photo before continuing.');
   }
 
   // ── Partial path: save proof only (job stays ACTIVE) ─────────────────────
   if (isPartPayment) {
+    // Mid-milestone / materials: app often re-sends old proof URLs. Those must not
+    // skip Job Progress — require at least one *new* image for this stage.
+    const existingProofUrls = new Set(
+      job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
+    );
+    const newProofUrls = photoUrls.filter((u) => !existingProofUrls.has(u));
+    if (newProofUrls.length === 0) {
+      throw new BadRequestError(
+        'Upload at least one new work-proof photo for this stage before requesting payment.'
+      );
+    }
+
     await prisma.jobPhoto.createMany({
-      data: photoUrls.map((photoUrl) => ({
+      data: newProofUrls.map((photoUrl) => ({
         jobId,
         photoUrl,
         kind: JobPhotoKind.PROOF,
@@ -3249,7 +3261,7 @@ export const submitJobCompletion = async (
       isPartPayment: false,
       isPartialJob: false,
       paymentStatus,
-      proofPhotosAdded: photoUrls.length,
+      proofPhotosAdded: newProofUrls.length,
       canFinish: !hasOpenPartial,
       canRequestPayment: remainingBalance > 0 && !hasOpenPartial,
       canRequestPartialPayment: remainingBalance > 0 && !hasOpenPartial && !fresh.booking?.finishedAt,
@@ -3549,11 +3561,18 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
 
   const isMilestoneJob = isMilestonePaymentType(job.quotes[0]?.paymentType);
   const hasPaidMilestone = (job.quotes[0]?.milestones ?? []).some((m) => m.isPaid);
+  const proofPhotosForGate = (job.photos ?? []).filter((p) => p.kind === JobPhotoKind.PROOF);
+  const proofForCurrentCycleGate = hasProofSinceLastPaidMilestone({
+    proofPhotos: proofPhotosForGate,
+    milestones: job.quotes[0]?.milestones,
+    paymentRequests: job.paymentRequests,
+  });
   // Milestone M2+: allow Request Payment while job is still in progress (after M1 paid + arrived).
   const milestoneReady =
     isMilestoneJob &&
     hasPaidMilestone &&
     Boolean(job.booking?.arrivedAt) &&
+    proofForCurrentCycleGate &&
     !isJobCancelled(job.status, job.booking?.status ?? null);
 
   if (
@@ -3563,7 +3582,9 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
     job.status !== JobStatus.PAYMENT_PENDING
   ) {
     throw new BadRequestError(
-      'Job is not ready for payment request. Submit job proof / finish first.'
+      isMilestoneJob && hasPaidMilestone && Boolean(job.booking?.arrivedAt) && !proofForCurrentCycleGate
+        ? 'Upload at least one new work-proof photo for this stage before requesting payment.'
+        : 'Job is not ready for payment request. Submit job proof / finish first.'
     );
   }
 

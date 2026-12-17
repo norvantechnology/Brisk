@@ -164,7 +164,7 @@ export const myJobSubmitCompletionBodySchema = z.object({
       if (urls.length === 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'Provide photoUrl or photoUrls (at least one work-proof image URL).',
+          message: 'Upload at least one work-proof photo before continuing.',
           path: ['photoUrls'],
         });
       }
