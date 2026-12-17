@@ -3146,8 +3146,8 @@ export const submitJobCompletion = async (
         ? 'READY_TO_FINISH'
         : 'WORK_PROOF_PENDING') as FlowStatus,
       statusLabel: 'Work Proof — Partial Job',
-      isPartPayment: true,
-      isPartialJob: true,
+      isPartPayment: false,
+      isPartialJob: false,
       paymentStatus,
       proofPhotosAdded: photoUrls.length,
       canFinish: !hasOpenPartial,
