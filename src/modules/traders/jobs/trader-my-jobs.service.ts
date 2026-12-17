@@ -3151,6 +3151,7 @@ export const submitJobCompletion = async (
       paymentStatus,
       proofPhotosAdded: photoUrls.length,
       canFinish: !hasOpenPartial,
+      canRequestPayment: remainingBalance > 0 && !hasOpenPartial,
       canRequestPartialPayment: remainingBalance > 0 && !hasOpenPartial && !fresh.booking?.finishedAt,
       primaryAction: hasOpenPartial
         ? 'AWAITING_PARTIAL_PAYMENT'
