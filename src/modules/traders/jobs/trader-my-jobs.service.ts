@@ -465,10 +465,13 @@ const resolveFlowStatus = (input: {
   }
 
   if (arrivedAt && !finishedAt) {
+    if (hasFinalPaymentRequest) {
+      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
+    }
     if (proofCount <= 0) {
       return { flowStatus: 'WORK_PROOF_PENDING', statusLabel: 'Work Proof Pending' };
     }
-    return { flowStatus: 'READY_TO_FINISH', statusLabel: 'Ready to Finish' };
+    return { flowStatus: 'WORK_PROOF_PENDING', statusLabel: 'Work Proof Pending' };
   }
 
   if (
@@ -3142,10 +3145,8 @@ export const submitJobCompletion = async (
       title: fresh.title,
       status: fresh.status,
       statusBadge: statusBadgeFor(fresh.status, fresh.booking?.status ?? null),
-      flowStatus: (photoUrls.length > 0 || fresh.photos.some((p) => p.kind === JobPhotoKind.PROOF)
-        ? 'READY_TO_FINISH'
-        : 'WORK_PROOF_PENDING') as FlowStatus,
-      statusLabel: 'Work Proof — Partial Job',
+      flowStatus: 'PAYMENT_REQUEST_PENDING' as FlowStatus,
+      statusLabel: 'Payment Request Pending',
       isPartPayment: false,
       isPartialJob: false,
       paymentStatus,
@@ -3162,7 +3163,7 @@ export const submitJobCompletion = async (
       location: {
         fullAddress: formatFullAddress(fresh),
       },
-      nextStep: 'REQUEST_PARTIAL_PAYMENT',
+      nextStep: 'PAYMENT_REQUEST_PENDING',
     };
   }
 
