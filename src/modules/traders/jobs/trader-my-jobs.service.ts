@@ -510,6 +510,7 @@ const hasProofSinceLastPaidMilestone = (input: {
   paymentRequests?: Array<{
     type: string;
     status: string;
+    title?: string | null;
     paidAt?: Date | null;
   }> | null;
 }): boolean => {
@@ -521,10 +522,13 @@ const hasProofSinceLastPaidMilestone = (input: {
     if (m.isPaid && m.paidAt) paidTimes.push(new Date(m.paidAt).getTime());
   }
   for (const r of input.paymentRequests ?? []) {
+    // Extra-materials PARTIALs must not start a new proof cycle — otherwise after the
+    // customer pays materials, Submit & Next would demand another proof upload.
     if (
       r.type === TraderPaymentRequestType.PARTIAL &&
       r.status === TraderPaymentRequestStatus.PAID &&
-      r.paidAt
+      r.paidAt &&
+      r.title !== 'Additional Materials Payment'
     ) {
       paidTimes.push(new Date(r.paidAt).getTime());
     }
@@ -3170,9 +3174,6 @@ export const finishJob = async (userId: string, jobId: string) => {
  * isPartPayment: true  → save proof only; job stays ACTIVE/IN_PROGRESS.
  *   Then app calls POST .../request-partial-payment with amount + description
  *   (Partial Payment screen has no image upload — images already saved here).
- *
- * Both paths call ensureRemainingMaterialPaymentSettled first: unpaid extra materials
- * create a customer payment request and block with MATERIAL_PAYMENT_PENDING until paid.
  */
 export const submitJobCompletion = async (
   userId: string,
@@ -3217,12 +3218,12 @@ export const submitJobCompletion = async (
     throw new BadRequestError('Provide at least one work-proof photo URL.');
   }
 
-  // Extra materials must be requested (and paid) before Submit & Next continues —
-  // applies to both FULL finish and milestone mid-stage (isPartPayment) paths.
-  await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
-
-  // ── Partial path: save proof only (job stays ACTIVE) ─────────────────────
+  // ── Partial / milestone path: same materials gate as FULL Submit & Next ──
+  // Unpaid extra materials → create Additional Materials Payment request and
+  // block with MATERIAL_PAYMENT_PENDING until the customer pays.
   if (isPartPayment) {
+    await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
+
     const existingProofUrls = new Set(
       job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
     );
@@ -3262,7 +3263,7 @@ export const submitJobCompletion = async (
       isPartPayment: false,
       isPartialJob: false,
       paymentStatus,
-      proofPhotosAdded: newProofUrls.length,
+      proofPhotosAdded: photoUrls.length,
       canFinish: !hasOpenPartial,
       canRequestPayment: remainingBalance > 0 && !hasOpenPartial,
       canRequestPartialPayment: remainingBalance > 0 && !hasOpenPartial && !fresh.booking?.finishedAt,
@@ -3280,6 +3281,7 @@ export const submitJobCompletion = async (
   }
 
   // ── Mark as Finished path ────────────────────────────────────────────────
+  await ensureRemainingMaterialPaymentSettled(trader, job, userId, photoUrls);
 
   const existingProofUrls = new Set(
     job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).map((p) => p.photoUrl)
