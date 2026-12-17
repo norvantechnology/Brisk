@@ -284,9 +284,12 @@ export const listTraderDocuments = async (
     const status: DocumentListStatus = doc ? doc.status : 'MISSING';
     if (filters.status && status !== filters.status) continue;
 
+    const ruleWithCategory = rule as typeof rule & {
+      category?: { id: string; name: string } | null;
+    };
     const ruleCategory =
-      'category' in rule && rule.category
-        ? { id: rule.category.id, name: rule.category.name }
+      ruleWithCategory.category != null
+        ? { id: ruleWithCategory.category.id, name: ruleWithCategory.category.name }
         : doc?.documentRule.category ?? null;
 
     rows.push({
