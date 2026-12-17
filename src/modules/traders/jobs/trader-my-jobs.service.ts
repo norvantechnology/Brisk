@@ -3319,7 +3319,7 @@ const buildPaymentRequestScreenPayload = async (
   const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
   const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
   const awaitingRequest =
-    Boolean(job.booking?.finishedAt) && !finalRequested && !milestonePlanPaid;
+    (Boolean(job.booking?.finishedAt) || milestonePartialDue) && !finalRequested && !milestonePlanPaid;
   const flowStatus = (awaitingRequest
     ? 'PAYMENT_REQUEST_PENDING'
     : finalRequested && !finalPaid
