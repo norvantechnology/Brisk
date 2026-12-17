@@ -3127,7 +3127,7 @@ export const submitJobCompletion = async (
     const breakdown = await computePaymentBreakdownForJob(fresh);
     const jobAmount = breakdown.totalAmount;
     const requests = await loadJobPaymentRequests(jobId, trader.id);
-    const alreadyPaid = sumPaidAmount(requests);
+    const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
     const hasOpenPartial = requests.some(
       (r) =>
         r.type === TraderPaymentRequestType.PARTIAL &&
@@ -5278,7 +5278,7 @@ export const getPartialPaymentScreen = async (userId: string, jobId: string) => 
   const breakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = breakdown.totalAmount;
   const requests = await loadJobPaymentRequests(jobId, trader.id);
-  const alreadyPaid = sumPaidAmount(requests);
+  const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
   const remainingBalance = round2(Math.max(0, jobAmount - alreadyPaid));
   const hasOpenPartial = requests.some(
     (r) =>
@@ -5604,7 +5604,7 @@ export const requestPartialPayment = async (
   });
   const jobAmount = breakdown.totalAmount;
   const requests = await loadJobPaymentRequests(jobId, trader.id);
-  const alreadyPaid = sumPaidAmount(requests);
+  const alreadyPaid = getJobPaidAmount({ ...job, paymentRequests: requests });
   const remainingBalance = round2(Math.max(0, jobAmount - alreadyPaid));
 
   // Milestone stage amounts are authoritative (M1 may already be paid via Accept & Pay).
