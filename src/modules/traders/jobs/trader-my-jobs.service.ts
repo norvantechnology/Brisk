@@ -1755,7 +1755,7 @@ const myJobCardMapper =
       paymentMethod: resolvedPayments.paymentMethod,
       paymentMethodLabel: resolvedPayments.paymentMethodLabel,
       isKlarna: resolvedPayments.isKlarna,
-      isPartPayment: isPartialJob,
+      isPartPayment: false,
       isPartialJob,
       siteVisit: isSiteVisitJob,
       siteVisitRequested: Boolean(job.siteVisitRequested),
@@ -2068,7 +2068,7 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     ...actions,
     ...primary,
     isPartialJob,
-    isPartPayment: isPartialJob,
+    isPartPayment: false,
     estimatedEarnings,
     ...(() => {
       const durationLabel = resolveStoredDurationLabel(job);
@@ -3409,7 +3409,7 @@ const buildPaymentRequestScreenPayload = async (
       paymentSummaryList: outcomeSummaryList,
     },
     paymentStatus,
-    isPartPayment: isPartialJob,
+    isPartPayment: false,
     isPartialJob,
     canRequestPayment: awaitingRequest && !hasOpenPartial,
     canRequestPartialPayment: awaitingRequest && milestonePartialDue && !hasOpenPartial,
