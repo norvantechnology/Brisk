@@ -121,17 +121,33 @@ const buildDocumentRequirementsWithUploads = async (
     categoryIds
   );
 
-  const entityRulesForVat = entityRules.map((rule) =>
-    rule.documentKey === VAT_CERTIFICATE_KEY && vatNumberProvided
-      ? {
-          ...rule,
-          required: true,
-          name: rule.name.includes('VAT')
-            ? rule.name
-            : 'VAT certificate (required — VAT-registered)',
-        }
-      : rule
-  );
+  const hasVatRule = entityRules.some((rule) => rule.documentKey === VAT_CERTIFICATE_KEY);
+  const entityRulesForVat = [
+    ...entityRules.map((rule) =>
+      rule.documentKey === VAT_CERTIFICATE_KEY && vatNumberProvided
+        ? {
+            ...rule,
+            required: true,
+            name: rule.name.includes('VAT')
+              ? rule.name
+              : 'VAT certificate (required — VAT-registered)',
+          }
+        : rule
+    ),
+    ...(vatNumberProvided && !hasVatRule
+      ? [
+          {
+            id: 'vat-certificate-dynamic',
+            documentKey: VAT_CERTIFICATE_KEY,
+            name: 'VAT certificate (required — VAT-registered)',
+            description: 'Upload your VAT registration certificate.',
+            required: true,
+            isActive: true,
+            traderType,
+          } as (typeof entityRules)[number],
+        ]
+      : []),
+  ];
 
   return {
     entityRules: enrichRulesWithUploads(entityRulesForVat, documents),
