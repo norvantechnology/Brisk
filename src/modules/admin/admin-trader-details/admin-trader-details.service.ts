@@ -203,6 +203,8 @@ type DocumentChecklistRow = {
   status: DocumentListStatus;
   /** UI label: Missing | Pending | Approved | Rejected | Expired */
   statusLabel: string;
+  /** Convenience flag for admin UI (true only when status === MISSING). */
+  isMissing: boolean;
   uploadStatus: 'UPLOADED' | 'NOT_UPLOADED';
   rejectionReason: string | null;
   expiryDate: string | null;
@@ -332,6 +334,7 @@ export const listTraderDocuments = async (
               : status === TraderDocumentStatus.REJECTED
                 ? 'Rejected'
                 : 'Expired',
+      isMissing: status === 'MISSING',
       uploadStatus: doc ? 'UPLOADED' : 'NOT_UPLOADED',
       rejectionReason: doc?.rejectionReason ?? null,
       expiryDate: formatDocumentExpiryDate(doc?.expiryDate ?? null),
@@ -375,6 +378,7 @@ export const listTraderDocuments = async (
             : doc.status === TraderDocumentStatus.REJECTED
               ? 'Rejected'
               : 'Expired',
+      isMissing: false,
       uploadStatus: 'UPLOADED',
       rejectionReason: doc.rejectionReason,
       expiryDate: formatDocumentExpiryDate(doc.expiryDate),

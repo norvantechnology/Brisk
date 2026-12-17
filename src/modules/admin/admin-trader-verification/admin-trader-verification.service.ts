@@ -416,6 +416,42 @@ export const getTraderVerificationDetail = async (traderId: string) => {
 
   const categoryIds = trader.categories.map((item) => item.categoryId);
   const requirements = await getDocumentRequirementsForTrader(trader.traderType, categoryIds);
+  const docsByRuleId = new Map(trader.documents.map((doc) => [doc.documentRuleId, doc]));
+  const docsByKey = new Map(
+    trader.documents.map((doc) => [`${doc.documentRule.scope}:${doc.documentRule.documentKey}`, doc])
+  );
+
+  const enrichRule = <T extends { id: string; documentKey: string; scope: string }>(rule: T) => {
+    const doc =
+      docsByRuleId.get(rule.id) ??
+      docsByKey.get(`${rule.scope}:${rule.documentKey}`) ??
+      null;
+    return {
+      ...rule,
+      uploadStatus: doc ? ('UPLOADED' as const) : ('NOT_UPLOADED' as const),
+      isMissing: !doc,
+      status: doc ? doc.status : ('MISSING' as const),
+      statusLabel: doc
+        ? doc.status === TraderDocumentStatus.PENDING
+          ? 'Pending'
+          : doc.status === TraderDocumentStatus.APPROVED
+            ? 'Approved'
+            : doc.status === TraderDocumentStatus.REJECTED
+              ? 'Rejected'
+              : 'Expired'
+        : 'Missing',
+      uploadedDocument: doc
+        ? {
+            id: doc.id,
+            fileUrl: doc.fileUrl,
+            fileName: doc.fileName,
+            status: doc.status,
+            expiryDate: formatDocumentExpiryDate(doc.expiryDate),
+            uploadedAt: doc.uploadedAt,
+          }
+        : null,
+    };
+  };
 
   return {
     trader: {
@@ -455,7 +491,15 @@ export const getTraderVerificationDetail = async (traderId: string) => {
       ...doc,
       expiryDate: formatDocumentExpiryDate(doc.expiryDate),
     })),
-    documentRequirements: requirements,
+    // Checklist with upload merge — same shape idea as trader onboarding docs API.
+    documentRequirements: {
+      entityRules: requirements.entityRules.map(enrichRule),
+      categoryRules: requirements.categoryRules.map((group) => ({
+        ...group,
+        documents: group.documents.map(enrichRule),
+      })),
+      categoryRulesFlat: requirements.categoryRulesFlat.map(enrichRule),
+    },
     registration: trader.registrations[0] ?? null,
   };
 };
