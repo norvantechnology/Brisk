@@ -3058,7 +3058,11 @@ export const getJobDetailsSummary = async (customerId: string, jobId: string) =>
     dateAt,
     estimatedDuration: view.estimatedDuration,
     category: [job.category?.name, job.subcategory?.name].filter(Boolean).join(' / ') || null,
+    /** Customer post-job photos (excludes trader work-proof). */
     mediaUrls: view.photos,
+    /** Trader work-proof URLs from Submit & Next — full list, not just the first. */
+    photoUrls: view.completionPhotos,
+    completionPhotos: view.completionPhotos,
     provider: view.trader
       ? {
         id: view.trader.id,

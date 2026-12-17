@@ -815,6 +815,7 @@ router.get('/:id', ...customerOnly, validate(jobIdParamSchema), controller.getJo
  *       - `provider` — booked trader (null until a trader is confirmed); `role` = job service (subcategory / category).
  *       - `paymentDetails.discount` is negative (offer / promo); `paymentMethod` = latest card used (null if none).
  *       - `downloadUrl` — invoice PDF once the trader finished the job; `receiptUrl` — card receipt.
+ *       - `mediaUrls` — customer post-job photos. `photoUrls` / `completionPhotos` — all trader work-proof images.
  *     tags: ['Customer / My Job']
  *     security:
  *       - bearerAuth: []
@@ -847,6 +848,14 @@ router.get('/:id', ...customerOnly, validate(jobIdParamSchema), controller.getJo
  *                 estimatedDuration: 2-3 hours
  *                 category: Handyman / Carpentry
  *                 mediaUrls: ['https://api.brisk.ie/uploads/files/job_photo/99a96a2f-bd59-4dbd-ba1a-e5f04412946d/hinge.jpg']
+ *                 photoUrls:
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/1.jpg
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/2.webp
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/3.jpg
+ *                 completionPhotos:
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/1.jpg
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/2.webp
+ *                   - https://api.brisk.ie/uploads/files/job_proof/a/3.jpg
  *                 provider:
  *                   id: adabc55c-6d7d-4b12-8597-6d26366c26bf
  *                   name: Alex Carpentry
