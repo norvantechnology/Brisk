@@ -1,5 +1,6 @@
 import { formatPaymentMethodLabel, isKlarnaMethod } from '../jobs/job-payment-details';
 import {
+  BookingStatus,
   InvoiceStatus,
   JobStatus,
   PaymentMethod,
@@ -554,10 +555,11 @@ export const markPaymentRequestPaid = async (
         where: { id: request.jobId },
         select: {
           status: true,
-          booking: { select: { finishedAt: true } },
+          booking: { select: { id: true, finishedAt: true } },
         },
       });
-      if (openMilestones === 0 && job?.booking?.finishedAt) {
+      if (openMilestones === 0) {
+        // Final milestone paid → COMPLETED (Dipen loop). finishedAt optional.
         const moved = await tx.job.updateMany({
           where: {
             id: request.jobId,
@@ -565,15 +567,25 @@ export const markPaymentRequestPaid = async (
           },
           data: { status: JobStatus.COMPLETED },
         });
-        if (moved.count > 0) jobStatus = JobStatus.COMPLETED;
-        else jobStatus = job.status;
+        if (job?.booking?.id && !job.booking.finishedAt) {
+          await tx.booking.update({
+            where: { id: job.booking.id },
+            data: {
+              finishedAt: paid.paidAt,
+              status: BookingStatus.COMPLETED,
+            },
+          });
+        }
+        jobStatus = moved.count > 0 || job?.status === JobStatus.COMPLETED
+          ? JobStatus.COMPLETED
+          : job?.status ?? JobStatus.COMPLETED;
       } else if (
         job &&
-        !job.booking?.finishedAt &&
         job.status !== JobStatus.IN_PROGRESS &&
         job.status !== JobStatus.COMPLETED &&
         job.status !== JobStatus.CANCELLED
       ) {
+        // More milestones pending → back to in-progress / WORK_PROOF_PENDING.
         await tx.job.update({
           where: { id: request.jobId },
           data: { status: JobStatus.IN_PROGRESS },

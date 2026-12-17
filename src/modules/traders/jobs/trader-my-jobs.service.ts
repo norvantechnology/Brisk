@@ -397,6 +397,11 @@ const resolveFlowStatus = (input: {
   jobAmount?: number;
   /** Milestone plan fully collected. Later stages use amount-only charges, so leftover VAT is not a FULL request. */
   milestonePlanPaid?: boolean;
+  /**
+   * Milestone loop (Dipen): work proof done, unpaid stage remains, no open PARTIAL yet
+   * → open Request Payment screen via PAYMENT_REQUEST_PENDING.
+   */
+  awaitingMilestonePaymentRequest?: boolean;
 }): { flowStatus: FlowStatus; statusLabel: string } => {
   const {
     status,
@@ -406,11 +411,12 @@ const resolveFlowStatus = (input: {
     proofCount = 0,
     siteVisitStatus = null,
     hasSiteVisitPaymentRequest: _hasSiteVisitPaymentRequest = false,
-    hasOpenPartialPayment: _hasOpenPartialPayment = false,
+    hasOpenPartialPayment = false,
     hasFinalPaymentRequest = false,
     alreadyPaidAmount = 0,
     jobAmount = 0,
     milestonePlanPaid = false,
+    awaitingMilestonePaymentRequest = false,
   } = input;
 
   if (status === JobStatus.CANCELLED || bookingStatus === BookingStatus.CANCELLED) {
@@ -440,9 +446,8 @@ const resolveFlowStatus = (input: {
    * Optional fee: `canRequestSiteVisitPayment` when fee > 0 and not yet requested.
    */
 
-  // While job is still in progress, keep proof-screen statuses so app opens
-  // Job Proof (not a separate awaiting-partial screen). Partial state is exposed
-  // via isPartialJob + paymentStatus instead.
+  // Milestone / part-payment loop (Dipen): use existing statuses only —
+  // WORK_PROOF_PENDING ↔ PAYMENT_REQUEST_PENDING ↔ COMPLETED.
 
   if (finishedAt || status === JobStatus.COMPLETED) {
     if (milestonePlanPaid) {
@@ -451,8 +456,9 @@ const resolveFlowStatus = (input: {
     if (status === JobStatus.COMPLETED || (jobAmount > 0 && alreadyPaidAmount >= jobAmount)) {
       return { flowStatus: 'COMPLETED', statusLabel: 'Completed' };
     }
-    if (!hasFinalPaymentRequest && finishedAt) {
-      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'In Progress' };
+    // Open PARTIAL or ready to request → Request Payment screen.
+    if (hasOpenPartialPayment || !hasFinalPaymentRequest) {
+      return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
     }
     if (hasFinalPaymentRequest) {
       return { flowStatus: 'AWAITING_PAYMENT', statusLabel: 'Awaiting Customer Payment' };
@@ -465,11 +471,13 @@ const resolveFlowStatus = (input: {
   }
 
   if (arrivedAt && !finishedAt) {
-    if (hasFinalPaymentRequest) {
+    // Waiting for customer milestone pay, or trader must open Request Payment after proof.
+    if (
+      hasOpenPartialPayment ||
+      hasFinalPaymentRequest ||
+      awaitingMilestonePaymentRequest
+    ) {
       return { flowStatus: 'PAYMENT_REQUEST_PENDING', statusLabel: 'Payment Request Pending' };
-    }
-    if (proofCount <= 0) {
-      return { flowStatus: 'WORK_PROOF_PENDING', statusLabel: 'Work Proof Pending' };
     }
     return { flowStatus: 'WORK_PROOF_PENDING', statusLabel: 'Work Proof Pending' };
   }
@@ -902,7 +910,7 @@ const resolvePrimaryAction = (
   }
   if (actions.canArrive) return { primaryAction: 'ARRIVE' };
 
-  // Pending partial payment request awaiting customer
+  // Pending partial payment request awaiting customer (Dipen: Request Payment screen)
   const hasOpenPartial = job.paymentRequests.some(
     (p) =>
       p.type === TraderPaymentRequestType.PARTIAL &&
@@ -910,6 +918,14 @@ const resolvePrimaryAction = (
   );
   if (hasOpenPartial) {
     return { primaryAction: 'AWAITING_PARTIAL_PAYMENT' };
+  }
+
+  // Milestone loop: after work proof, open Request Payment (not Finish).
+  if (actions.canRequestPartialPayment) {
+    return { primaryAction: 'REQUEST_PARTIAL_PAYMENT' };
+  }
+  if (actions.canRequestPayment) {
+    return { primaryAction: 'REQUEST_PAYMENT' };
   }
 
   // Work in progress on site
@@ -924,8 +940,6 @@ const resolvePrimaryAction = (
   }
 
   if (actions.canFinish) return { primaryAction: 'FINISH' };
-  if (actions.canRequestPayment) return { primaryAction: 'REQUEST_PAYMENT' };
-  if (actions.canRequestPartialPayment) return { primaryAction: 'REQUEST_PARTIAL_PAYMENT' };
   if (actions.canCompleteSiteVisit) return { primaryAction: 'COMPLETE_SITE_VISIT' };
   // After site visit complete: align with Jobs Queue — quotation first, fee optional.
   if (actions.canSubmitQuote) return { primaryAction: 'SUBMIT_QUOTE' };
@@ -1601,6 +1615,13 @@ const myJobCardMapper =
     const finalRequested = hasFinalPaymentRequest(job);
     const customerReview = serializeCustomerJobReview(job.booking?.ratingReview);
     const hasCustomerReview = Boolean(customerReview);
+    const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
+    const awaitingMilestonePaymentRequest =
+      !hasOpenPartial &&
+      !finalRequested &&
+      !milestonePlanPaid &&
+      shouldUseMilestonePartialPayment(job.quotes[0]) &&
+      job.photos.length > 0;
     const { flowStatus, statusLabel: flowStatusLabel } = resolveFlowStatus({
       status: job.status,
       bookingStatus: job.booking?.status ?? null,
@@ -1617,7 +1638,8 @@ const myJobCardMapper =
       hasFinalPaymentRequest: finalRequested,
       alreadyPaidAmount,
       jobAmount,
-      milestonePlanPaid: allQuoteMilestonesPaid(job.quotes[0]),
+      milestonePlanPaid,
+      awaitingMilestonePaymentRequest,
     });
     const myReview = serializeJobReview(job.booking?.traderCustomerReview);
     const hasMyReview = Boolean(myReview);
@@ -1651,19 +1673,15 @@ const myJobCardMapper =
     } else if (flowStatus === 'SITE_VISIT_IN_PROGRESS') {
       // PENDING / other open visit — open Job Details (Discover), not Progress/Arrive.
       primaryAction = 'VIEW_DETAILS';
-    } else if (hasOpenPartial) {
-      primaryAction = 'AWAITING_PARTIAL_PAYMENT';
+    } else if (hasOpenPartial || flowStatus === 'PAYMENT_REQUEST_PENDING') {
+      // Milestone loop: open PARTIAL = waiting for customer; else open Request Payment.
+      primaryAction = hasOpenPartial ? 'AWAITING_PARTIAL_PAYMENT' : 'REQUEST_PAYMENT';
     } else if (flowStatus === 'WORK_PROOF_PENDING') {
       primaryAction = 'UPLOAD_PROOF';
     } else if (job.booking?.arrivedAt && !job.booking.finishedAt) {
       const hasProof = job.photos.length > 0;
       primaryAction = hasProof ? 'FINISH' : 'UPLOAD_PROOF';
-    } else if (
-      (flowStatus === 'PAYMENT_REQUEST_PENDING' || (job.booking?.finishedAt && !finalRequested)) &&
-      !allQuoteMilestonesPaid(job.quotes[0])
-    ) {
-      // Current Request Payment screen calls request-payment. Milestone jobs
-      // reuse that button after finish; FULL jobs stay on the same action.
+    } else if (job.booking?.finishedAt && !finalRequested && !milestonePlanPaid) {
       primaryAction = 'REQUEST_PAYMENT';
     } else if (job.status === JobStatus.PAYMENT_PENDING || flowStatus === 'AWAITING_PAYMENT') {
       primaryAction = 'AWAITING_PAYOUT';
@@ -1920,6 +1938,14 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     hasOpenPartialPayment
   );
   const isPartialJob = hasAnyPartial || alreadyPaidAmount > 0;
+  const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
+  const finalRequested = hasFinalPaymentRequest(job);
+  const awaitingMilestonePaymentRequest =
+    !hasOpenPartialPayment &&
+    !finalRequested &&
+    !milestonePlanPaid &&
+    shouldUseMilestonePartialPayment(job.quotes[0]) &&
+    proofPhotos.length > 0;
   const { flowStatus, statusLabel: flowStatusLabel } = resolveFlowStatus({
     status: job.status,
     bookingStatus: job.booking?.status ?? null,
@@ -1929,10 +1955,11 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
     siteVisitStatus: job.siteVisitRequests[0]?.status ?? null,
     hasSiteVisitPaymentRequest,
     hasOpenPartialPayment,
-    hasFinalPaymentRequest: hasFinalPaymentRequest(job),
+    hasFinalPaymentRequest: finalRequested,
     alreadyPaidAmount,
     jobAmount,
-    milestonePlanPaid: allQuoteMilestonesPaid(job.quotes[0]),
+    milestonePlanPaid,
+    awaitingMilestonePaymentRequest,
   });
 
   const customerReview = serializeCustomerJobReview(job.booking?.ratingReview);
@@ -3092,7 +3119,10 @@ export const submitJobCompletion = async (
       isPaid: false,
     },
   });
-  const isPartPayment = Boolean(input.isPartPayment) || unpaidMilestonesCount > 1;
+  // Milestone loop: any unpaid stage uses proof-only path (not finish), including the last one.
+  const isMilestoneJob = isMilestonePaymentType(job.quotes[0]?.paymentType);
+  const isPartPayment =
+    Boolean(input.isPartPayment) || (isMilestoneJob && unpaidMilestonesCount >= 1);
 
   if (isJobCancelled(job.status, job.booking?.status ?? null)) {
     throw new BadRequestError('This job was cancelled.');
@@ -5701,10 +5731,8 @@ export const requestPartialPayment = async (
   const alreadyPaidAfter = alreadyPaid;
   const remainingAfter = round2(Math.max(0, jobAmount - alreadyPaidAfter));
   const paymentStatus = resolvePartialPaymentStatus(jobAmount, alreadyPaidAfter, true);
-  const proofCount = job.photos.filter((p) => p.kind === JobPhotoKind.PROOF).length + photoUrls.length;
-  const flowStatus = (
-    proofCount > 0 ? 'READY_TO_FINISH' : 'WORK_PROOF_PENDING'
-  ) as FlowStatus;
+  // Dipen milestone loop: after request, stay on Request Payment until customer pays.
+  const flowStatus = 'PAYMENT_REQUEST_PENDING' as FlowStatus;
 
   const formatAmountLabel = (value: number) => {
     const amountDisplay =
@@ -5732,7 +5760,8 @@ export const requestPartialPayment = async (
     isPartPayment: true,
     isPartialJob: true,
     flowStatus,
-    statusLabel: proofCount > 0 ? 'Ready to Finish' : 'Work Proof Pending',
+    statusLabel: 'Payment Request Pending',
+    nextStep: 'PAYMENT_REQUEST_PENDING',
     proofPhotosAdded: photoUrls.length,
     canFinish: false,
     canRequestPartialPayment: false,
