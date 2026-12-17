@@ -499,6 +499,41 @@ const isJobCancelled = (
 ): boolean =>
   status === JobStatus.CANCELLED || bookingStatus === BookingStatus.CANCELLED;
 
+/**
+ * Milestone loop: only treat proof as "ready to request payment" if it was uploaded
+ * after the latest paid milestone/partial. Otherwise My Jobs stays on Job Progress
+ * (add materials + new proof) after the customer pays a mid-stage.
+ */
+const hasProofSinceLastPaidMilestone = (input: {
+  proofPhotos: Array<{ createdAt?: Date | null }>;
+  milestones?: Array<{ isPaid?: boolean; paidAt?: Date | null }> | null;
+  paymentRequests?: Array<{
+    type: string;
+    status: string;
+    paidAt?: Date | null;
+  }> | null;
+}): boolean => {
+  const proofs = input.proofPhotos ?? [];
+  if (proofs.length === 0) return false;
+
+  const paidTimes: number[] = [];
+  for (const m of input.milestones ?? []) {
+    if (m.isPaid && m.paidAt) paidTimes.push(new Date(m.paidAt).getTime());
+  }
+  for (const r of input.paymentRequests ?? []) {
+    if (
+      r.type === TraderPaymentRequestType.PARTIAL &&
+      r.status === TraderPaymentRequestStatus.PAID &&
+      r.paidAt
+    ) {
+      paidTimes.push(new Date(r.paidAt).getTime());
+    }
+  }
+  const cycleStart = paidTimes.length ? Math.max(...paidTimes) : 0;
+  if (cycleStart <= 0) return true;
+  return proofs.some((p) => p.createdAt && new Date(p.createdAt).getTime() > cycleStart);
+};
+
 const formatFullAddress = (job: {
   addressLine: string | null;
   city: string | null;
@@ -853,6 +888,14 @@ const buildActions = async (job: MyJobRow, traderId: string) => {
       (Boolean(visit) && !assignedToThis));
   const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
   const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
+  const proofPhotos = job.photos.filter(
+    (p) => !('kind' in p) || (p as { kind?: string }).kind === JobPhotoKind.PROOF
+  );
+  const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+    proofPhotos,
+    milestones: job.quotes[0]?.milestones,
+    paymentRequests: job.paymentRequests,
+  });
   const canRequestPayment =
     assignedToThis &&
     !hasFinalPaymentRequest(job) &&
@@ -865,6 +908,7 @@ const buildActions = async (job: MyJobRow, traderId: string) => {
     job.status !== JobStatus.CANCELLED &&
     remainingBalance > 0 &&
     !hasOpenPartial &&
+    proofForCurrentCycle &&
     ((!bookingFinished && isInProgress) ||
       (milestonePartialDue && Boolean(job.quotes[0]?.milestones?.some((m) => m.isPaid))));
   const canCompleteSiteVisit =
@@ -920,7 +964,7 @@ const resolvePrimaryAction = (
     return { primaryAction: 'AWAITING_PARTIAL_PAYMENT' };
   }
 
-  // Milestone loop: after work proof, open Request Payment (not Finish).
+  // Milestone loop: after *current-cycle* work proof, open Request Payment (not Finish).
   if (actions.canRequestPartialPayment) {
     return { primaryAction: 'REQUEST_PARTIAL_PAYMENT' };
   }
@@ -928,9 +972,21 @@ const resolvePrimaryAction = (
     return { primaryAction: 'REQUEST_PAYMENT' };
   }
 
-  // Work in progress on site
+  // Work in progress on site (or mid-milestone: need new proof after last paid stage)
   if (job.booking?.arrivedAt && !job.booking.finishedAt) {
-    const hasProof = job.photos.some((p) => p.kind === JobPhotoKind.PROOF);
+    const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
+    const proofPhotos = job.photos.filter(
+      (p) => !('kind' in p) || (p as { kind?: string }).kind === JobPhotoKind.PROOF
+    );
+    const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+      proofPhotos,
+      milestones: job.quotes[0]?.milestones,
+      paymentRequests: job.paymentRequests,
+    });
+    if (milestonePartialDue && !proofForCurrentCycle) {
+      return { primaryAction: 'UPLOAD_PROOF' };
+    }
+    const hasProof = proofPhotos.length > 0;
     if (!hasProof) {
       return { primaryAction: 'UPLOAD_PROOF' };
     }
@@ -1308,7 +1364,9 @@ const myJobCardSelect = (traderId: string) =>
             status: true,
             currencyCode: true,
             paymentType: true,
-            milestones: { select: { amount: true, isPaid: true, status: true } },
+            milestones: {
+              select: { amount: true, isPaid: true, status: true, paidAt: true },
+            },
           },
         },
         siteVisitRequests: {
@@ -1377,8 +1435,9 @@ const myJobCardSelect = (traderId: string) =>
         },
         photos: {
           where: { kind: JobPhotoKind.PROOF },
-          select: { id: true },
-          take: 1,
+          select: { id: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
         },
         materials: {
           where: { traderId },
@@ -1616,12 +1675,17 @@ const myJobCardMapper =
     const customerReview = serializeCustomerJobReview(job.booking?.ratingReview);
     const hasCustomerReview = Boolean(customerReview);
     const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
+    const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+      proofPhotos: job.photos,
+      milestones: job.quotes[0]?.milestones,
+      paymentRequests: job.paymentRequests,
+    });
     const awaitingMilestonePaymentRequest =
       !hasOpenPartial &&
       !finalRequested &&
       !milestonePlanPaid &&
       shouldUseMilestonePartialPayment(job.quotes[0]) &&
-      job.photos.length > 0;
+      proofForCurrentCycle;
     const { flowStatus, statusLabel: flowStatusLabel } = resolveFlowStatus({
       status: job.status,
       bookingStatus: job.booking?.status ?? null,
@@ -1940,12 +2004,17 @@ export const getMyJobDetail = async (userId: string, jobId: string) => {
   const isPartialJob = hasAnyPartial || alreadyPaidAmount > 0;
   const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
   const finalRequested = hasFinalPaymentRequest(job);
+  const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+    proofPhotos: proofPhotos,
+    milestones: job.quotes[0]?.milestones,
+    paymentRequests: job.paymentRequests,
+  });
   const awaitingMilestonePaymentRequest =
     !hasOpenPartialPayment &&
     !finalRequested &&
     !milestonePlanPaid &&
     shouldUseMilestonePartialPayment(job.quotes[0]) &&
-    proofPhotos.length > 0;
+    proofForCurrentCycle;
   const { flowStatus, statusLabel: flowStatusLabel } = resolveFlowStatus({
     status: job.status,
     bookingStatus: job.booking?.status ?? null,
@@ -3348,21 +3417,30 @@ const buildPaymentRequestScreenPayload = async (
   );
   const milestonePartialDue = shouldUseMilestonePartialPayment(job.quotes[0]);
   const milestonePlanPaid = allQuoteMilestonesPaid(job.quotes[0]);
-  const awaitingRequest =
-    (Boolean(job.booking?.finishedAt) && !finalRequested && !milestonePlanPaid) ||
-    (milestonePartialDue && !milestonePlanPaid);
-  const flowStatus = (awaitingRequest
-    ? 'PAYMENT_REQUEST_PENDING'
-    : finalRequested && !finalPaid
-      ? 'AWAITING_PAYMENT'
-      : 'COMPLETED') as FlowStatus;
-
   const requests = job.paymentRequests ?? [];
   const hasOpenPartial = requests.some(
     (p) =>
       p.type === TraderPaymentRequestType.PARTIAL &&
       p.status === TraderPaymentRequestStatus.SENT
   );
+  const proofPhotosForCycle = (job.photos ?? []).filter(
+    (p) => p.kind === JobPhotoKind.PROOF
+  );
+  const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+    proofPhotos: proofPhotosForCycle,
+    milestones: job.quotes[0]?.milestones,
+    paymentRequests: requests,
+  });
+  const awaitingRequest =
+    (Boolean(job.booking?.finishedAt) && !finalRequested && !milestonePlanPaid) ||
+    (milestonePartialDue && !milestonePlanPaid && proofForCurrentCycle);
+  const flowStatus = (awaitingRequest
+    ? 'PAYMENT_REQUEST_PENDING'
+    : finalRequested && !finalPaid
+      ? 'AWAITING_PAYMENT'
+      : milestonePartialDue && !milestonePlanPaid
+        ? 'WORK_PROOF_PENDING'
+        : 'COMPLETED') as FlowStatus;
   const alreadyPaid = getJobPaidAmount(job);
   const breakdown = await computePaymentBreakdownForJob(job);
   const jobAmount = breakdown.totalAmount;
@@ -3506,10 +3584,19 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
       p.type === TraderPaymentRequestType.PARTIAL &&
       p.status === TraderPaymentRequestStatus.SENT
   );
-  // Dipen milestone loop: Request Payment works mid-job after Arrive + proof
+  // Dipen milestone loop: Request Payment mid-job after Arrive + *new* proof for this stage
   // (finishedAt is only set when the final milestone is paid — do not require it here).
+  const proofPhotos = (job.photos ?? []).filter((p) => p.kind === JobPhotoKind.PROOF);
+  const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+    proofPhotos,
+    milestones: milestones,
+    paymentRequests: job.paymentRequests,
+  });
   const canSendMilestoneRequest =
-    Boolean(next) && !hasOpenPartial && Boolean(job.booking?.arrivedAt);
+    Boolean(next) &&
+    !hasOpenPartial &&
+    Boolean(job.booking?.arrivedAt) &&
+    proofForCurrentCycle;
 
   return {
     ...payload,
@@ -5561,6 +5648,17 @@ export const requestPartialPayment = async (
     if (paidCount <= 0) {
       throw new BadRequestError(
         'Customer must pay Milestone 1 via Accept & Pay before requesting the next milestone.'
+      );
+    }
+    const proofPhotos = (job.photos ?? []).filter((p) => p.kind === JobPhotoKind.PROOF);
+    const proofForCurrentCycle = hasProofSinceLastPaidMilestone({
+      proofPhotos,
+      milestones: milestoneQuote.milestones,
+      paymentRequests: job.paymentRequests,
+    });
+    if (!proofForCurrentCycle) {
+      throw new BadRequestError(
+        'Upload new job proof for this stage before requesting the next milestone payment.'
       );
     }
     unlockedMilestone = await prisma.$transaction(async (tx) => {
