@@ -144,7 +144,7 @@ const buildDocumentRequirementsWithUploads = async (
             required: true,
             isActive: true,
             traderType,
-          } as (typeof entityRules)[number],
+          } as unknown as (typeof entityRules)[number],
         ]
       : []),
   ];
