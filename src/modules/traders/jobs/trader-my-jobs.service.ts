@@ -3083,7 +3083,13 @@ export const submitJobCompletion = async (
 ) => {
   const trader = await getTraderContext(userId);
   const job = await assertMyJob(trader.id, jobId);
-  const isPartPayment = Boolean(input.isPartPayment);
+  const unpaidMilestonesCount = await prisma.quoteMilestone.count({
+    where: {
+      quote: { jobId, traderId: trader.id, status: QuoteStatus.ACCEPTED },
+      isPaid: false,
+    },
+  });
+  const isPartPayment = Boolean(input.isPartPayment) || unpaidMilestonesCount > 1;
 
   if (isJobCancelled(job.status, job.booking?.status ?? null)) {
     throw new BadRequestError('This job was cancelled.');
