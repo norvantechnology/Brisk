@@ -201,6 +201,8 @@ type DocumentChecklistRow = {
   fileName: string | null;
   /** MISSING when no upload yet; otherwise trader document review status. */
   status: DocumentListStatus;
+  /** UI label: Missing | Pending | Approved | Rejected | Expired */
+  statusLabel: string;
   uploadStatus: 'UPLOADED' | 'NOT_UPLOADED';
   rejectionReason: string | null;
   expiryDate: string | null;
@@ -265,6 +267,11 @@ export const listTraderDocuments = async (
     },
   });
   const byRuleId = new Map(uploaded.map((d) => [d.documentRuleId, d]));
+  // Fallback when legacy/wrong rule UUID was used but same documentKey was uploaded.
+  const byDocumentKey = new Map(
+    uploaded.map((d) => [`${d.documentRule.scope}:${d.documentRule.documentKey}`, d])
+  );
+  const matchedUploadIds = new Set<string>();
 
   const rows: DocumentChecklistRow[] = [];
 
@@ -274,11 +281,21 @@ export const listTraderDocuments = async (
       if (filters.scope === 'CATEGORY' && rule.scope !== DocumentRuleScope.CATEGORY) continue;
     }
 
-    const doc = byRuleId.get(rule.id);
+    const doc =
+      byRuleId.get(rule.id) ??
+      byDocumentKey.get(`${rule.scope}:${rule.documentKey}`) ??
+      null;
+    if (doc) matchedUploadIds.add(doc.id);
+
     if (fromAt || toAt) {
-      if (!doc?.uploadedAt) continue;
-      if (fromAt && doc.uploadedAt < fromAt) continue;
-      if (toAt && doc.uploadedAt > toAt) continue;
+      // Date filters apply to uploaded files only; keep Missing rows visible otherwise.
+      if (doc?.uploadedAt) {
+        if (fromAt && doc.uploadedAt < fromAt) continue;
+        if (toAt && doc.uploadedAt > toAt) continue;
+      } else if (fromAt || toAt) {
+        // When filtering by upload date, hide empty Missing rows.
+        continue;
+      }
     }
 
     const status: DocumentListStatus = doc ? doc.status : 'MISSING';
@@ -305,6 +322,16 @@ export const listTraderDocuments = async (
       fileUrl: doc?.fileUrl ?? null,
       fileName: doc?.fileName ?? null,
       status,
+      statusLabel:
+        status === 'MISSING'
+          ? 'Missing'
+          : status === TraderDocumentStatus.PENDING
+            ? 'Pending'
+            : status === TraderDocumentStatus.APPROVED
+              ? 'Approved'
+              : status === TraderDocumentStatus.REJECTED
+                ? 'Rejected'
+                : 'Expired',
       uploadStatus: doc ? 'UPLOADED' : 'NOT_UPLOADED',
       rejectionReason: doc?.rejectionReason ?? null,
       expiryDate: formatDocumentExpiryDate(doc?.expiryDate ?? null),
@@ -314,10 +341,9 @@ export const listTraderDocuments = async (
     });
   }
 
-  // Orphan uploads (rule no longer applicable) still show so admin can see them.
-  const applicableIds = new Set(applicableRules.map((r) => r.id));
+  // Orphan uploads (rule no longer applicable / unmatched key) still show.
   for (const doc of uploaded) {
-    if (applicableIds.has(doc.documentRuleId)) continue;
+    if (matchedUploadIds.has(doc.id)) continue;
     if (filters.scope && filters.scope !== 'ALL') {
       if (filters.scope === 'ENTITY' && doc.documentRule.scope !== DocumentRuleScope.ENTITY) continue;
       if (filters.scope === 'CATEGORY' && doc.documentRule.scope !== DocumentRuleScope.CATEGORY) {
@@ -341,6 +367,14 @@ export const listTraderDocuments = async (
       fileUrl: doc.fileUrl,
       fileName: doc.fileName,
       status: doc.status,
+      statusLabel:
+        doc.status === TraderDocumentStatus.PENDING
+          ? 'Pending'
+          : doc.status === TraderDocumentStatus.APPROVED
+            ? 'Approved'
+            : doc.status === TraderDocumentStatus.REJECTED
+              ? 'Rejected'
+              : 'Expired',
       uploadStatus: 'UPLOADED',
       rejectionReason: doc.rejectionReason,
       expiryDate: formatDocumentExpiryDate(doc.expiryDate),
@@ -362,9 +396,15 @@ export const listTraderDocuments = async (
     );
   }
 
-  const sortKey = filters.sortBy ?? 'uploadedAt';
-  const sortDir = resolveSortDir(filters.sortOrder);
+  const sortKey = filters.sortBy ?? 'name';
+  const sortDir = resolveSortDir(filters.sortOrder, 'asc');
   const sorted = [...filtered].sort((a, b) => {
+    // Uploaded rows before Missing so page 1 shows the file after admin upload
+    // (default uploadedAt desc previously put null/Missing first and hid Pending off page 1).
+    const aMiss = a.status === 'MISSING' ? 1 : 0;
+    const bMiss = b.status === 'MISSING' ? 1 : 0;
+    if (aMiss !== bMiss) return aMiss - bMiss;
+
     const pick = (row: DocumentChecklistRow): unknown => {
       switch (sortKey) {
         case 'name':
@@ -386,8 +426,9 @@ export const listTraderDocuments = async (
         case 'reviewedAt':
           return row.reviewedAt?.getTime() ?? null;
         case 'uploadedAt':
-        default:
           return row.uploadedAt?.getTime() ?? null;
+        default:
+          return row.name;
       }
     };
     return (
@@ -416,8 +457,25 @@ export const adminUploadTraderDocument = async (
     status?: TraderDocumentStatus;
   }
 ) => {
-  await assertTraderExists(traderId);
-  await assertDocumentRuleExists(input.documentRuleId);
+  const trader = await assertTraderExists(traderId);
+  const rule = await assertDocumentRuleExists(input.documentRuleId);
+
+  // Ensure admin uploads against a rule that belongs on this trader's checklist.
+  const categoryIds = trader.categories.map((c) => c.categoryId);
+  const requirements = await getDocumentRequirementsForTrader(trader.traderType, categoryIds);
+  const applicableRules = [...requirements.entityRules, ...requirements.categoryRulesFlat];
+  const applicable =
+    applicableRules.find((r) => r.id === rule.id) ??
+    applicableRules.find(
+      (r) => r.documentKey === rule.documentKey && r.scope === rule.scope
+    );
+  if (!applicable) {
+    throw new BadRequestError(
+      'This document rule is not required for this trader (check trader type / active categories).'
+    );
+  }
+  // Prefer the checklist rule id so GET merge matches the Missing row.
+  const documentRuleId = applicable.id;
 
   const status = input.status ?? TraderDocumentStatus.PENDING;
   const expiryDate = parseDocumentExpiryDate(input.expiryDate);
@@ -427,12 +485,12 @@ export const adminUploadTraderDocument = async (
     where: {
       traderId_documentRuleId: {
         traderId,
-        documentRuleId: input.documentRuleId,
+        documentRuleId,
       },
     },
     create: {
       traderId,
-      documentRuleId: input.documentRuleId,
+      documentRuleId,
       fileUrl: input.fileUrl,
       fileName: input.fileName ?? null,
       expiryDate,

@@ -139,10 +139,10 @@ router.get(
  *       - in: query
  *         name: sortBy
  *         description: "Column to sort by (default `uploadedAt`). Unknown values return 400. `name` = document name; `scope` = Entity/Company vs Category doc."
- *         schema: { type: string, enum: [name, documentKey, required, scope, categoryName, fileName, status, expiryDate, reviewedAt, uploadedAt], default: uploadedAt }
+ *         schema: { type: string, enum: [name, documentKey, required, scope, categoryName, fileName, status, expiryDate, reviewedAt, uploadedAt], default: name }
  *       - in: query
  *         name: sortOrder
- *         schema: { type: string, enum: [asc, desc], default: desc }
+ *         schema: { type: string, enum: [asc, desc], default: asc }
  *       - in: query
  *         name: from
  *         schema: { type: string, example: '2026-01-01' }
