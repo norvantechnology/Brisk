@@ -14,14 +14,23 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../../config/database';
 import { BadRequestError, NotFoundError } from '../../../utils/errors';
-import { buildListOrderBy, pageIdsByComputedKey, resolveSortDir, type SortDir } from '../../../utils/list-sort';
+import {
+  buildListOrderBy,
+  compareValues,
+  pageIdsByComputedKey,
+  resolveSortDir,
+  type SortDir,
+} from '../../../utils/list-sort';
 import { findOfferPage } from '../admin-offers/admin-offers.service';
 import type {
   CreateTraderPayoutInput,
   JobPayoutBalanceStatus,
 } from './admin-trader-details.validation';
 import { serializeOffer } from '../../offers/offers.serializers';
-import { getDocumentRequirementsForTrader } from '../../document-rules/document-rules.service';
+import {
+  assertDocumentRuleExists,
+  getDocumentRequirementsForTrader,
+} from '../../document-rules/document-rules.service';
 import { formatDocumentExpiryDate, parseDocumentExpiryDate } from '../../document-rules/document-expiry';
 import {
   syncTraderVerificationFromDocuments,
@@ -186,13 +195,51 @@ const TRADER_DOCUMENT_SORT_MAP: DetailSortMap<Prisma.TraderDocumentOrderByWithRe
   uploadedAt: (dir) => ({ uploadedAt: dir }),
 };
 
+type DocumentListStatus =
+  | 'MISSING'
+  | TraderDocumentStatus;
+
+type DocumentChecklistRow = {
+  id: string | null;
+  traderId: string;
+  documentRuleId: string;
+  name: string;
+  documentKey: string;
+  required: boolean;
+  scope: DocumentRuleScope | string;
+  scopeLabel: string;
+  category: { id: string; name: string } | null;
+  fileUrl: string | null;
+  fileName: string | null;
+  /** MISSING when no upload yet; otherwise trader document review status. */
+  status: DocumentListStatus;
+  uploadStatus: 'UPLOADED' | 'NOT_UPLOADED';
+  rejectionReason: string | null;
+  expiryDate: string | null;
+  uploadedAt: Date | null;
+  reviewedAt: Date | null;
+  reviewedById: string | null;
+};
+
+const scopeLabelFor = (scope: string, traderType: string | null | undefined) =>
+  scope === DocumentRuleScope.ENTITY
+    ? traderType === 'COMPANY'
+      ? 'Company Doc'
+      : 'Entity Doc'
+    : 'Category Doc';
+
+/**
+ * Documents tab checklist: every applicable rule for this trader, merged with uploads.
+ * Missing rules appear as `status: MISSING` / `uploadStatus: NOT_UPLOADED` so admin upload
+ * rows stay visible after refresh (not only rows already in trader_documents).
+ */
 export const listTraderDocuments = async (
   traderId: string,
   filters: {
     page?: string;
     limit?: string;
     search?: string;
-    status?: TraderDocumentStatus;
+    status?: DocumentListStatus;
     scope?: 'ENTITY' | 'CATEGORY' | 'ALL';
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
@@ -200,103 +247,170 @@ export const listTraderDocuments = async (
     to?: string;
   }
 ) => {
-  await assertTraderExists(traderId);
+  const trader = await assertTraderExists(traderId);
 
   const page = parsePage(filters.page);
   const limit = parseLimit(filters.limit);
   const skip = (page - 1) * limit;
-  const where: Prisma.TraderDocumentWhereInput = {
-    traderId,
-    ...dateRangeFilter(filters.from, filters.to, 'uploadedAt'),
-  };
+  const fromAt = parseDateBoundary(filters.from, false);
+  const toAt = parseDateBoundary(filters.to, true);
 
-  if (filters.status) where.status = filters.status;
+  const categoryIds = trader.categories.map((c) => c.categoryId);
+  const requirements = await getDocumentRequirementsForTrader(trader.traderType, categoryIds);
+  const applicableRules = [...requirements.entityRules, ...requirements.categoryRulesFlat];
 
-  if (filters.scope && filters.scope !== 'ALL') {
-    where.documentRule = {
-      scope:
-        filters.scope === 'ENTITY' ? DocumentRuleScope.ENTITY : DocumentRuleScope.CATEGORY,
-    };
-  }
-
-  if (filters.search?.trim()) {
-    const q = filters.search.trim();
-    where.OR = [
-      { fileName: { contains: q, mode: 'insensitive' } },
-      { documentRule: { name: { contains: q, mode: 'insensitive' } } },
-      { documentRule: { documentKey: { contains: q, mode: 'insensitive' } } },
-    ];
-  }
-
-  const include = {
-    documentRule: {
-      select: {
-        id: true,
-        documentKey: true,
-        name: true,
-        description: true,
-        required: true,
-        scope: true,
-        traderType: true,
-        categoryId: true,
-        acceptedFormats: true,
-        category: { select: { id: true, name: true } },
+  const uploaded = await prisma.traderDocument.findMany({
+    where: { traderId },
+    include: {
+      documentRule: {
+        select: {
+          id: true,
+          documentKey: true,
+          name: true,
+          required: true,
+          scope: true,
+          traderType: true,
+          categoryId: true,
+          category: { select: { id: true, name: true } },
+        },
       },
     },
-  } satisfies Prisma.TraderDocumentInclude;
+  });
+  const byRuleId = new Map(uploaded.map((d) => [d.documentRuleId, d]));
 
-  const findPage = async () => {
-    if (filters.sortBy === 'categoryName') {
-      const candidates = await prisma.traderDocument.findMany({
-        where,
-        select: { id: true, uploadedAt: true, documentRule: { select: { category: { select: { name: true } } } } },
-      });
-      return loadPageInOrder(
-        candidates.map((d) => ({ id: d.id, createdAt: d.uploadedAt, categoryName: d.documentRule.category?.name ?? null })),
-        (r) => r.categoryName,
-        filters.sortOrder,
-        skip,
-        limit,
-        (ids) => prisma.traderDocument.findMany({ where: { id: { in: ids } }, include })
-      );
+  const rows: DocumentChecklistRow[] = [];
+
+  for (const rule of applicableRules) {
+    if (filters.scope && filters.scope !== 'ALL') {
+      if (filters.scope === 'ENTITY' && rule.scope !== DocumentRuleScope.ENTITY) continue;
+      if (filters.scope === 'CATEGORY' && rule.scope !== DocumentRuleScope.CATEGORY) continue;
     }
-    return prisma.traderDocument.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: detailOrderBy<Prisma.TraderDocumentOrderByWithRelationInput>(filters, TRADER_DOCUMENT_SORT_MAP, 'uploadedAt'),
-      include,
+
+    const doc = byRuleId.get(rule.id);
+    if (fromAt || toAt) {
+      if (!doc?.uploadedAt) continue;
+      if (fromAt && doc.uploadedAt < fromAt) continue;
+      if (toAt && doc.uploadedAt > toAt) continue;
+    }
+
+    const status: DocumentListStatus = doc ? doc.status : 'MISSING';
+    if (filters.status && status !== filters.status) continue;
+
+    const ruleCategory =
+      'category' in rule && rule.category
+        ? { id: rule.category.id, name: rule.category.name }
+        : doc?.documentRule.category ?? null;
+
+    rows.push({
+      id: doc?.id ?? null,
+      traderId,
+      documentRuleId: rule.id,
+      name: rule.name,
+      documentKey: rule.documentKey,
+      required: rule.required,
+      scope: rule.scope,
+      scopeLabel: scopeLabelFor(rule.scope, rule.traderType),
+      category: ruleCategory,
+      fileUrl: doc?.fileUrl ?? null,
+      fileName: doc?.fileName ?? null,
+      status,
+      uploadStatus: doc ? 'UPLOADED' : 'NOT_UPLOADED',
+      rejectionReason: doc?.rejectionReason ?? null,
+      expiryDate: formatDocumentExpiryDate(doc?.expiryDate ?? null),
+      uploadedAt: doc?.uploadedAt ?? null,
+      reviewedAt: doc?.reviewedAt ?? null,
+      reviewedById: doc?.reviewedById ?? null,
     });
-  };
+  }
 
-  const [total, rows] = await Promise.all([prisma.traderDocument.count({ where }), findPage()]);
+  // Orphan uploads (rule no longer applicable) still show so admin can see them.
+  const applicableIds = new Set(applicableRules.map((r) => r.id));
+  for (const doc of uploaded) {
+    if (applicableIds.has(doc.documentRuleId)) continue;
+    if (filters.scope && filters.scope !== 'ALL') {
+      if (filters.scope === 'ENTITY' && doc.documentRule.scope !== DocumentRuleScope.ENTITY) continue;
+      if (filters.scope === 'CATEGORY' && doc.documentRule.scope !== DocumentRuleScope.CATEGORY) {
+        continue;
+      }
+    }
+    if (fromAt && doc.uploadedAt < fromAt) continue;
+    if (toAt && doc.uploadedAt > toAt) continue;
+    if (filters.status && doc.status !== filters.status) continue;
 
-  return {
-    meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 0 },
-    documents: rows.map((doc) => ({
+    rows.push({
       id: doc.id,
-      traderId: doc.traderId,
+      traderId,
       documentRuleId: doc.documentRuleId,
       name: doc.documentRule.name,
       documentKey: doc.documentRule.documentKey,
       required: doc.documentRule.required,
       scope: doc.documentRule.scope,
-      scopeLabel:
-        doc.documentRule.scope === DocumentRuleScope.ENTITY
-          ? doc.documentRule.traderType === 'COMPANY'
-            ? 'Company Doc'
-            : 'Entity Doc'
-          : 'Category Doc',
+      scopeLabel: scopeLabelFor(doc.documentRule.scope, doc.documentRule.traderType),
       category: doc.documentRule.category,
       fileUrl: doc.fileUrl,
       fileName: doc.fileName,
       status: doc.status,
+      uploadStatus: 'UPLOADED',
       rejectionReason: doc.rejectionReason,
       expiryDate: formatDocumentExpiryDate(doc.expiryDate),
       uploadedAt: doc.uploadedAt,
       reviewedAt: doc.reviewedAt,
       reviewedById: doc.reviewedById,
-    })),
+    });
+  }
+
+  let filtered = rows;
+  if (filters.search?.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    filtered = rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.documentKey.toLowerCase().includes(q) ||
+        (r.fileName ?? '').toLowerCase().includes(q) ||
+        (r.category?.name ?? '').toLowerCase().includes(q)
+    );
+  }
+
+  const sortKey = filters.sortBy ?? 'uploadedAt';
+  const sortDir = resolveSortDir(filters.sortOrder);
+  const sorted = [...filtered].sort((a, b) => {
+    const pick = (row: DocumentChecklistRow): unknown => {
+      switch (sortKey) {
+        case 'name':
+          return row.name;
+        case 'documentKey':
+          return row.documentKey;
+        case 'required':
+          return row.required ? 1 : 0;
+        case 'scope':
+          return row.scope;
+        case 'categoryName':
+          return row.category?.name ?? null;
+        case 'fileName':
+          return row.fileName;
+        case 'status':
+          return row.status;
+        case 'expiryDate':
+          return row.expiryDate;
+        case 'reviewedAt':
+          return row.reviewedAt?.getTime() ?? null;
+        case 'uploadedAt':
+        default:
+          return row.uploadedAt?.getTime() ?? null;
+      }
+    };
+    return (
+      compareValues(pick(a), pick(b), sortDir) ||
+      compareValues(a.documentRuleId, b.documentRuleId, 'asc')
+    );
+  });
+
+  const total = sorted.length;
+  const pageRows = sorted.slice(skip, skip + limit);
+
+  return {
+    meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 0 },
+    documents: pageRows,
   };
 };
 
@@ -312,13 +426,11 @@ export const adminUploadTraderDocument = async (
   }
 ) => {
   await assertTraderExists(traderId);
-  const rule = await prisma.documentRule.findUnique({ where: { id: input.documentRuleId } });
-  if (!rule) {
-    throw new NotFoundError('Document rule not found.');
-  }
+  await assertDocumentRuleExists(input.documentRuleId);
 
-  const status = input.status ?? TraderDocumentStatus.APPROVED;
+  const status = input.status ?? TraderDocumentStatus.PENDING;
   const expiryDate = parseDocumentExpiryDate(input.expiryDate);
+  const now = new Date();
 
   const document = await prisma.traderDocument.upsert({
     where: {
@@ -334,17 +446,20 @@ export const adminUploadTraderDocument = async (
       fileName: input.fileName ?? null,
       expiryDate,
       status,
-      reviewedAt: new Date(),
-      reviewedById: adminId,
+      uploadedAt: now,
+      reviewedAt: status === TraderDocumentStatus.APPROVED ? now : null,
+      reviewedById: status === TraderDocumentStatus.APPROVED ? adminId : null,
     },
     update: {
       fileUrl: input.fileUrl,
       fileName: input.fileName ?? null,
       expiryDate,
+      expiryReminderStage: null,
       status,
       rejectionReason: null,
-      reviewedAt: new Date(),
-      reviewedById: adminId,
+      uploadedAt: now,
+      reviewedAt: status === TraderDocumentStatus.APPROVED ? now : null,
+      reviewedById: status === TraderDocumentStatus.APPROVED ? adminId : null,
     },
     include: {
       documentRule: {

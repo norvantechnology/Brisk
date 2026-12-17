@@ -52,6 +52,15 @@ export const traderDetailsIdParamSchema = z.object({
   }),
 });
 
+/** Checklist rows may be MISSING (required rule with no upload yet). */
+const traderDocumentListStatus = z.enum([
+  'MISSING',
+  TraderDocumentStatus.PENDING,
+  TraderDocumentStatus.APPROVED,
+  TraderDocumentStatus.REJECTED,
+  TraderDocumentStatus.EXPIRED,
+]);
+
 export const traderDocumentsQuerySchema = z.object({
   params: z.object({
     id: z.string().uuid('Invalid trader ID format.'),
@@ -59,7 +68,7 @@ export const traderDocumentsQuerySchema = z.object({
   query: z.object({
     ...paginationQuery,
     sortBy: sortByParam(TRADER_DOCUMENT_SORT_FIELDS),
-    status: z.nativeEnum(TraderDocumentStatus).optional(),
+    status: traderDocumentListStatus.optional(),
     scope: z.enum(['ENTITY', 'CATEGORY', 'ALL']).optional(),
   }),
 });

@@ -100,11 +100,13 @@ router.get(
  *   get:
  *     summary: Documents tab — list verification documents
  *     description: |
- *       Paginated trader verification documents for the Documents tab.
+ *       Paginated **checklist** for the Documents tab: every applicable document rule for this
+ *       trader, merged with uploads. Rules without a file return `status: MISSING` and
+ *       `uploadStatus: NOT_UPLOADED`. After admin upload, the same rule returns `PENDING` /
+ *       `APPROVED` / etc. with `fileUrl` and `uploadStatus: UPLOADED`.
  *
- *       **Filters:** `status`, `scope` (`ENTITY`|`CATEGORY`|`ALL`), `search`, `sortBy`, `sortOrder`, `from`, `to`, `page`, `limit`
- *
- *       **Document statuses:** `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`
+ *       **Filters:** `status` (`MISSING`|`PENDING`|`APPROVED`|`REJECTED`|`EXPIRED`), `scope`
+ *       (`ENTITY`|`CATEGORY`|`ALL`), `search`, `sortBy`, `sortOrder`, `from`, `to`, `page`, `limit`
  *
  *       **Approve/reject:** `PATCH /admin/trader-verification/{traderId}/documents/{documentId}`
  *       — then refresh trader status from that response (`data.trader`).
@@ -128,8 +130,8 @@ router.get(
  *         description: Search document name, documentKey, or file name
  *       - in: query
  *         name: status
- *         schema: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED] }
- *         description: Document review status filter
+ *         schema: { type: string, enum: [MISSING, PENDING, APPROVED, REJECTED, EXPIRED] }
+ *         description: Checklist status filter (`MISSING` = required/applicable rule with no upload yet)
  *       - in: query
  *         name: scope
  *         schema: { type: string, enum: [ENTITY, CATEGORY, ALL] }
@@ -229,7 +231,7 @@ router.get(
  *               status:
  *                 type: string
  *                 enum: [PENDING, APPROVED, REJECTED]
- *                 default: APPROVED
+ *                 default: PENDING
  *     responses:
  *       201:
  *         description: Document uploaded/replaced successfully.
