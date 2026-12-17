@@ -3506,9 +3506,10 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
       p.type === TraderPaymentRequestType.PARTIAL &&
       p.status === TraderPaymentRequestStatus.SENT
   );
-  const canSendMilestoneRequest = Boolean(next) && !hasOpenPartial && Boolean(job.booking?.arrivedAt);
-  const canSendFromRequestPaymentScreen =
-    canSendMilestoneRequest && Boolean(job.booking?.finishedAt);
+  // Dipen milestone loop: Request Payment works mid-job after Arrive + proof
+  // (finishedAt is only set when the final milestone is paid — do not require it here).
+  const canSendMilestoneRequest =
+    Boolean(next) && !hasOpenPartial && Boolean(job.booking?.arrivedAt);
 
   return {
     ...payload,
@@ -3531,22 +3532,19 @@ export const getPaymentRequestScreen = async (userId: string, jobId: string) => 
             money(next.amount)
           ),
           rawTotalAmount: money(next.amount),
-          canRequestPayment: canSendFromRequestPaymentScreen,
+          // App Request Payment CTA uses canRequestPayment; keep true for unpaid stages.
+          canRequestPayment: canSendMilestoneRequest,
           canRequestPartialPayment: canSendMilestoneRequest,
           primaryAction: hasOpenPartial
             ? ('AWAITING_PARTIAL_PAYMENT' as const)
-            : canSendFromRequestPaymentScreen
+            : canSendMilestoneRequest
               ? ('REQUEST_PAYMENT' as const)
-              : canSendMilestoneRequest
-                ? ('REQUEST_PARTIAL_PAYMENT' as const)
-                : payload.primaryAction,
+              : payload.primaryAction,
           nextStep: hasOpenPartial
             ? null
-            : canSendFromRequestPaymentScreen
+            : canSendMilestoneRequest
               ? ('REQUEST_PAYMENT' as const)
-              : canSendMilestoneRequest
-                ? ('REQUEST_PARTIAL_PAYMENT' as const)
-                : payload.nextStep,
+              : payload.nextStep,
         }
       : allQuoteMilestonesPaid(job.quotes[0])
         ? {
@@ -5960,8 +5958,13 @@ export const requestPayment = async (userId: string, jobId: string) => {
     // Compatibility: the live Request Payment screen still calls request-payment.
     // Unpaid milestone stages are sent as the next milestone request, not FULL_JOB.
     if (shouldUseMilestonePartialPayment(job.quotes[0])) {
-      if (job.status !== JobStatus.COMPLETED && !job.booking?.finishedAt) {
-        throw new BadRequestError('Finish the job before requesting payment.');
+      // Mid-job milestone loop: Arrive is enough (finishedAt only after final stage).
+      if (
+        job.status !== JobStatus.COMPLETED &&
+        !job.booking?.finishedAt &&
+        !job.booking?.arrivedAt
+      ) {
+        throw new BadRequestError('Mark arrival before requesting payment.');
       }
       const openPartial = (job.paymentRequests ?? []).find(
         (p) =>
