@@ -408,7 +408,7 @@ const resolveFlowStatus = (input: {
     bookingStatus,
     arrivedAt,
     finishedAt,
-    proofCount = 0,
+    proofCount: _proofCount = 0,
     siteVisitStatus = null,
     hasSiteVisitPaymentRequest: _hasSiteVisitPaymentRequest = false,
     hasOpenPartialPayment = false,
