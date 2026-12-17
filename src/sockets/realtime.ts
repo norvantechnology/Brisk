@@ -209,14 +209,32 @@ export const resolveTraderDiscoverRooms = async (userId: string): Promise<string
   return [roomTradersDiscover(), ...categoryIds.map(roomTraderCategory)];
 };
 
-/** Nearby verified traders (same category + within service radius) for marketplace jobs. */
+/**
+ * Nearby verified traders (same category + within service radius) for marketplace jobs.
+ * Strict geo: no job pin or no trader origin ⇒ do not notify (never fan out worldwide).
+ */
 const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Promise<string[]> => {
   if (!payload.categoryId) return [];
+
+  const jobLat =
+    payload.latitude != null && Number.isFinite(payload.latitude) ? Number(payload.latitude) : null;
+  const jobLng =
+    payload.longitude != null && Number.isFinite(payload.longitude) ? Number(payload.longitude) : null;
+
+  // Missing / zero pins (serializeJob uses 0 when unset) → no nearby push.
+  if (jobLat == null || jobLng == null || (jobLat === 0 && jobLng === 0)) {
+    logger.info('Realtime nearby traders skipped — job has no coordinates', {
+      jobId: payload.jobId,
+      categoryId: payload.categoryId,
+    });
+    return [];
+  }
 
   const traders = await prisma.trader.findMany({
     where: {
       verificationStatus: VerificationStatus.VERIFIED,
       onboardingStatus: TraderOnboardingStatus.APPROVED,
+      deletedAt: null,
       OR: [
         { categoryId: payload.categoryId },
         { categories: { some: { categoryId: payload.categoryId, isActive: true } } },
@@ -234,26 +252,13 @@ const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Pro
     take: 500,
   });
 
-  const jobLat =
-    payload.latitude != null && Number.isFinite(payload.latitude) ? payload.latitude : null;
-  const jobLng =
-    payload.longitude != null && Number.isFinite(payload.longitude) ? payload.longitude : null;
-
-  // No job coords → notify all category-matched verified traders (rooms also cover this).
-  if (jobLat == null || jobLng == null || (jobLat === 0 && jobLng === 0)) {
-    return traders.map((t) => t.userId);
-  }
-
   const jobPoint = { lat: jobLat, lng: jobLng };
   return traders
     .filter((t) => {
-      // Same origin rules as Discover (device GPS → service centre). Never invent Dublin:
-      // a Cork trader with no pin was treated as Dublin and missed nearby Cork jobs.
+      // Same origin rules as Discover (device GPS → service centre). Never invent Dublin.
+      // No usable location → skip (do not alert for Surat/India jobs to Dublin traders).
       const origin = resolveTraderOriginOptional(t);
-      if (!origin) {
-        // No usable location yet → still alert by category so new-job push is not silent.
-        return true;
-      }
+      if (!origin) return false;
       const radiusKm =
         t.serviceRadiusKm && t.serviceRadiusKm > 0
           ? t.serviceRadiusKm
@@ -279,23 +284,19 @@ const broadcastMarketplaceJobToTraders = async (payload: JobRealtimePayload) => 
   if (dbJob?.traderId) return;
 
   try {
-    const rooms = [roomTradersDiscover()];
-    if (payload.categoryId) {
-      rooms.push(roomTraderCategory(payload.categoryId));
-    }
-
+    // Only radius-matched traders — never traders:discover / category rooms (cross-geo leak).
     const nearbyUserIds = await findNearbyDiscoverTraderUserIds(payload);
-    for (const userId of nearbyUserIds) {
-      rooms.push(roomUser(userId));
-    }
+    const rooms = nearbyUserIds.map((userId) => roomUser(userId));
 
     const body = {
       ...payload,
       source: 'marketplace' as const,
     };
 
-    emit(RealtimeEvents.JOB_PUBLISHED, rooms, body);
-    emit(RealtimeEvents.JOB_CREATED, rooms, body);
+    if (rooms.length) {
+      emit(RealtimeEvents.JOB_PUBLISHED, rooms, body);
+      emit(RealtimeEvents.JOB_CREATED, rooms, body);
+    }
 
     if (nearbyUserIds.length) {
       const category = payload.categoryId
@@ -361,14 +362,9 @@ const broadcastMarketplaceJobUpdateToTraders = async (payload: JobRealtimePayloa
   if (payload.traderId) return;
 
   try {
-    const rooms = [roomTradersDiscover()];
-    if (payload.categoryId) {
-      rooms.push(roomTraderCategory(payload.categoryId));
-    }
     const nearbyUserIds = await findNearbyDiscoverTraderUserIds(payload);
-    for (const userId of nearbyUserIds) {
-      rooms.push(roomUser(userId));
-    }
+    const rooms = nearbyUserIds.map((userId) => roomUser(userId));
+    if (!rooms.length) return;
     emit(RealtimeEvents.JOB_UPDATED, rooms, {
       ...payload,
       source: 'marketplace',

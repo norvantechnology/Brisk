@@ -3413,40 +3413,11 @@ const notifyAdminsJobPosted = (job: { id: string; jobRef: string | null; title: 
     payload: { jobId: job.id, jobRef: job.jobRef },
   }).catch(() => undefined);
 
-const notifyNearbyTradersJobPosted = async (job: {
-  id: string;
-  jobRef: string;
-  title: string;
-  city: string | null;
-  categoryId: string;
-  latitude: number | null;
-  longitude: number | null;
-}) => {
-  try {
-    const traders = await prisma.trader.findMany({
-      where: {
-        deletedAt: null,
-        categories: { some: { categoryId: job.categoryId } },
-      },
-      select: {
-        userId: true,
-      },
-      take: 200,
-    });
-    if (traders.length === 0) return;
-
-    const userIds = traders.map((t) => t.userId);
-    const { pushUserNotification } = await import('../../sockets/realtime');
-    await pushUserNotification(userIds, {
-      type: 'JOB_UPDATES',
-      title: 'New job nearby',
-      message: `"${job.title}" was posted in ${job.city || 'your area'}.`,
-      data: { jobId: job.id, jobRef: job.jobRef, categoryId: job.categoryId },
-    });
-  } catch {
-    // Non-blocking notification
-  }
-};
+/**
+ * @deprecated Do not reintroduce — unfiltered category fan-out notified Dublin traders
+ * about Surat jobs. Marketplace nearby push lives only in
+ * `broadcastMarketplaceJobToTraders` → `findNearbyDiscoverTraderUserIds` (radius + coords).
+ */
 
 export const publishJob = async (
   customerId: string,
@@ -3830,11 +3801,10 @@ export const publishJob = async (
     siteVisitRequested: publishedJob.siteVisitRequested,
     at: new Date().toISOString(),
   });
+  // Nearby trader push is handled only by emitJobPublished → broadcastMarketplaceJobToTraders
+  // (radius-filtered). Do not add a second category-wide notify here.
   if (firstPublish) {
     void notifyAdminsJobPosted(publishedJob);
-    if (!publishedJob.traderId) {
-      void notifyNearbyTradersJobPosted(publishedJob);
-    }
   }
 
   return {
