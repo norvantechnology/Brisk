@@ -1,5 +1,9 @@
 import { resolveJobPaymentDetails, formatPaymentMethodLabel, isKlarnaMethod } from '../jobs/job-payment-details';
 import {
+  resolveCategoryIconUrl,
+  resolveSubcategoryIconUrl,
+} from '../categories/categories.serializers';
+import {
   BookingStatus,
   DiscountType,
   InvoiceStatus,
@@ -113,6 +117,9 @@ const invoiceJobInclude = {
     select: {
       id: true,
       name: true,
+      iconName: true,
+      urlSlug: true,
+      bannerImageUrl: true,
       customPricingEnabled: true,
       customPricingType: true,
       customPricingPercentage: true,
@@ -124,6 +131,10 @@ const invoiceJobInclude = {
     select: {
       id: true,
       name: true,
+      urlSlug: true,
+      iconUrl: true,
+      imageUrl: true,
+      bannerImageUrl: true,
       customPricingEnabled: true,
       customPricingType: true,
       customPricingPercentage: true,
@@ -651,8 +662,20 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
       addressLine: job.addressLine,
       city: job.city,
       postcode: job.postcode,
-      category: job.category,
-      subcategory: job.subcategory,
+      category: job.category
+        ? {
+            id: job.category.id,
+            name: job.category.name,
+            iconUrl: resolveCategoryIconUrl(job.category),
+          }
+        : null,
+      subcategory: job.subcategory
+        ? {
+            id: job.subcategory.id,
+            name: job.subcategory.name,
+            iconUrl: resolveSubcategoryIconUrl(job.subcategory),
+          }
+        : null,
       offer: job.offer
         ? {
             id: job.offer.id,
@@ -812,8 +835,20 @@ const buildReceipt = async (paymentId: string, userId: string) => {
       addressLine: job.addressLine,
       city: job.city,
       postcode: job.postcode,
-      category: job.category,
-      subcategory: job.subcategory,
+      category: job.category
+        ? {
+            id: job.category.id,
+            name: job.category.name,
+            iconUrl: resolveCategoryIconUrl(job.category),
+          }
+        : null,
+      subcategory: job.subcategory
+        ? {
+            id: job.subcategory.id,
+            name: job.subcategory.name,
+            iconUrl: resolveSubcategoryIconUrl(job.subcategory),
+          }
+        : null,
     },
     trader: trader
       ? {
