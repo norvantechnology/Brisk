@@ -38,6 +38,33 @@ const serializeRule = (rule: {
   status: rule.status,
 });
 
+/**
+ * VAT certificate rule for sole / company traders (ENTITY scope).
+ * Returns the real DB rule (real UUID id) so uploads can bind to it.
+ * Creates the rule if the seed never ran for this trader type.
+ * Returns null only when an admin has deliberately deactivated it.
+ */
+export const ensureVatCertificateEntityRule = async (traderType: TraderType) => {
+  const existing = await prisma.documentRule.findFirst({
+    where: { scope: DocumentRuleScope.ENTITY, traderType, documentKey: 'vat_certificate' },
+  });
+  if (existing) {
+    return existing.status === 'active' ? serializeRule(existing) : null;
+  }
+  const created = await prisma.documentRule.create({
+    data: {
+      scope: DocumentRuleScope.ENTITY,
+      traderType,
+      documentKey: 'vat_certificate',
+      name: 'VAT certificate (if VAT-registered)',
+      description: 'Upload your VAT registration certificate.',
+      required: false,
+      sortOrder: traderType === TraderType.SOLO ? 6 : 10,
+    },
+  });
+  return serializeRule(created);
+};
+
 export const listEntityDocumentRules = async (traderType: TraderType) => {
   const rules = await prisma.documentRule.findMany({
     where: {

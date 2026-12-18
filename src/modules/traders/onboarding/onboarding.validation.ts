@@ -61,7 +61,8 @@ export const soloProfileSchema = z.object({
       ppsNumber: z.string().trim().min(1).max(20).optional(),
       niNumber: z.string().trim().min(1).max(20).optional(),
       /** When set, trader is treated as VAT-registered for pricing; empty => 0% trader VAT. */
-      vatNumber: z.string().trim().min(1).max(20).optional(),
+      // Empty string or null = not VAT-registered (app may send "" or null when left blank).
+      vatNumber: z.string().trim().max(20).nullable().optional(),
       bio: z.string().trim().max(300).optional(),
       yearsExperience: z.number().int().min(0).max(80).optional(),
       ...addressFields,
@@ -81,7 +82,8 @@ export const companyProfileSchema = z.object({
   body: z.object({
     companyName: z.string().trim().min(2).max(255),
     croNumber: z.string().trim().regex(/^\d{6,8}$/, 'CRO must be a valid 6 to 8-digit number'),
-    vatNumber: z.string().trim().min(1).max(20).optional(),
+    // Empty string or null = not VAT-registered (app may send "" or null when left blank).
+    vatNumber: z.string().trim().max(20).nullable().optional(),
     directorFullName: z.string().trim().min(2).max(255),
     bio: z.string().trim().max(300).optional(),
     yearsExperience: z.number().int().min(0).max(80).optional(),

@@ -6,6 +6,7 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { prisma } from '../../../config/database';
+import { ensureVatCertificateEntityRule } from '../../document-rules/document-rules.service';
 import {
   assertDocumentRuleExists,
   getDocumentRequirementsForTrader,
@@ -122,6 +123,9 @@ const buildDocumentRequirementsWithUploads = async (
   );
 
   const hasVatRule = entityRules.some((rule) => rule.documentKey === VAT_CERTIFICATE_KEY);
+  // Use the real DB rule (valid UUID). Never fabricate a row id: uploads would fail with "Invalid uuid".
+  const vatRuleForProfile =
+    vatNumberProvided && !hasVatRule ? await ensureVatCertificateEntityRule(traderType) : null;
   const entityRulesForVat = [
     ...entityRules.map((rule) =>
       rule.documentKey === VAT_CERTIFICATE_KEY && vatNumberProvided
@@ -134,17 +138,13 @@ const buildDocumentRequirementsWithUploads = async (
           }
         : rule
     ),
-    ...(vatNumberProvided && !hasVatRule
+    ...(vatRuleForProfile
       ? [
           {
-            id: 'vat-certificate-dynamic',
-            documentKey: VAT_CERTIFICATE_KEY,
-            name: 'VAT certificate (required — VAT-registered)',
-            description: 'Upload your VAT registration certificate.',
+            ...vatRuleForProfile,
             required: true,
-            isActive: true,
-            traderType,
-          } as unknown as (typeof entityRules)[number],
+            name: 'VAT certificate (required — VAT-registered)',
+          } as (typeof entityRules)[number],
         ]
       : []),
   ];
