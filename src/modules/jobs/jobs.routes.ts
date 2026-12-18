@@ -1456,7 +1456,7 @@ router.delete('/:id', ...customerOnly, validate(cancelJobSchema), controller.can
  *       payment breakdown (`amount`, `totalAmount`, `formattedTotalAmount`, `currencySymbol`, `currencyCode`, `paymentSummaryList`),
  *       and `selectionStatus` (`ACCEPT QUOTE` | `RESCHEDULE` | `PAYMENT PENDING` | `PARTIAL PAYMENT` | `COMPLETED`).
  *       FULL quotes: Payment Summary uses the full quote amount; accepted unpaid quotes return `PAYMENT PENDING`.
- *       MILESTONE quotes: Payment Summary / `totalAmount` use the current due milestone plus VAT and platform fees. `quoteAmount` remains the full job quote. Accepted milestone quotes with any unpaid installment return `PARTIAL PAYMENT` (route Pay Now to InstallmentPaymentScreen with `jobId`); once all milestones are paid / job is completed, `selectionStatus` returns `COMPLETED`.
+ *       MILESTONE quotes: Payment Summary / `totalAmount` use the current due milestone plus VAT and platform fees. `quoteAmount` remains the full job quote. Accepted milestone quotes return `PARTIAL PAYMENT` while M1 is unpaid or when the trader has requested the next milestone (`SENT`); once paid with no open request (or job completed), `selectionStatus` returns `COMPLETED`.
  *       Before the booking invoice is paid, `dueNowAmount` matches that Accept & Pay total. After it is paid, a later pending milestone `dueNowAmount` is that stage charge.
  *       Accept via `POST /jobs/{id}/quotes/{quoteId}/accept` (chained after `confirm` slot when `hasSiteVisit=true`).
  *     parameters:

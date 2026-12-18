@@ -36,6 +36,7 @@ import {
   customerMilestoneSummary,
   hasUnpaidMilestones,
   isMilestonePaymentType,
+  isUnpaidMilestoneBilled,
   resolveQuoteSummaryServiceCharge,
   resolveCustomerQuoteDueNowAmount,
 } from './quote-milestones';
@@ -125,7 +126,10 @@ export const getJobQuoteDetail = async (
   const quote = await prisma.quote.findFirst({
     where: { id: quoteId, jobId, job: { customerId } },
     include: {
-      milestones: { orderBy: { sortOrder: 'asc' } },
+      milestones: {
+        orderBy: { sortOrder: 'asc' },
+        include: { paymentRequest: { select: { status: true } } },
+      },
       job: {
         select: {
           id: true,
@@ -166,8 +170,10 @@ export const getJobQuoteDetail = async (
           },
           paymentRequests: {
             where: {
-              type: 'SITE_VISIT_FEE',
-              status: 'PAID',
+              OR: [
+                { type: 'SITE_VISIT_FEE', status: 'PAID' },
+                { type: 'PARTIAL', status: 'SENT' },
+              ],
             },
             select: { id: true, type: true, status: true },
           },
@@ -446,8 +452,21 @@ export const getJobQuoteDetail = async (
   const isInvoicePaid = inv?.status === InvoiceStatus.PAID;
   const isJobCompleted = job.status === JobStatus.COMPLETED;
   const isMilestoneQuote = isMilestonePaymentType(quote.paymentType);
+  const hasBilledMilestoneRequest =
+    (quote.milestones ?? []).some((m) =>
+      isUnpaidMilestoneBilled({
+        isPaid: m.isPaid,
+        status: m.status,
+        paymentRequestId: m.paymentRequestId,
+        paymentRequestStatus: m.paymentRequest?.status ?? null,
+      })
+    ) ||
+    job.paymentRequests.some((p) => p.type === 'PARTIAL' && p.status === 'SENT');
   const hasMilestonePaymentDue =
-    isMilestoneQuote && !isJobCompleted && hasUnpaidMilestones(quote.milestones);
+    isMilestoneQuote &&
+    !isJobCompleted &&
+    hasUnpaidMilestones(quote.milestones) &&
+    (!isInvoicePaid || hasBilledMilestoneRequest);
   const selectionStatus =
     traderVisit?.status === 'RESCHEDULE_REQUIRED'
       ? 'RESCHEDULE'
