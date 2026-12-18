@@ -34,6 +34,7 @@ import { isSiteVisitFeeSettled, resolveIsTraderVatRegistered } from './job-payme
 import {
   buildMilestonePaymentFields,
   customerMilestoneSummary,
+  hasUnpaidMilestones,
   isMilestonePaymentType,
   resolveQuoteSummaryServiceCharge,
   resolveCustomerQuoteDueNowAmount,
@@ -444,13 +445,18 @@ export const getJobQuoteDetail = async (
   const inv = job.booking?.invoice;
   const isInvoicePaid = inv?.status === InvoiceStatus.PAID;
   const isJobCompleted = job.status === JobStatus.COMPLETED;
+  const isMilestoneQuote = isMilestonePaymentType(quote.paymentType);
+  const hasMilestonePaymentDue =
+    isMilestoneQuote && !isJobCompleted && hasUnpaidMilestones(quote.milestones);
   const selectionStatus =
     traderVisit?.status === 'RESCHEDULE_REQUIRED'
       ? 'RESCHEDULE'
       : quote.status === QuoteStatus.ACCEPTED
-        ? isInvoicePaid || isJobCompleted
-          ? 'COMPLETED'
-          : 'PAYMENT PENDING'
+        ? hasMilestonePaymentDue
+          ? 'PARTIAL PAYMENT'
+          : isInvoicePaid || isJobCompleted
+            ? 'COMPLETED'
+            : 'PAYMENT PENDING'
         : 'ACCEPT QUOTE';
   const invoiceId = quote.status === QuoteStatus.ACCEPTED && inv ? inv.id : null;
   const t = quote.trader;
@@ -494,7 +500,6 @@ export const getJobQuoteDetail = async (
     bookingInvoice: job.booking?.invoice ?? null,
   });
   const uncollectedSiteVisitFee = isSiteVisit && !siteVisitPaid ? money(job.siteVisitFee ?? 0) : 0;
-  const isMilestoneQuote = isMilestonePaymentType(quote.paymentType);
   const milestoneSummary = customerMilestoneSummary(quote.paymentType, quote.milestones);
   const payableOriginal = resolveQuoteSummaryServiceCharge(
     quote.paymentType,
