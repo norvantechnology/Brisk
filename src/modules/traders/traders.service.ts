@@ -508,9 +508,9 @@ export const listFeaturedTraders = async (
     prisma.trader.findMany({
       where,
       orderBy: [
-        { topRated: 'desc' },
         { avgRating: 'desc' },
         { ratingsReceived: { _count: 'desc' } },
+        { topRated: 'desc' },
         { jobsDoneCount: 'desc' },
         { createdAt: 'desc' },
       ],

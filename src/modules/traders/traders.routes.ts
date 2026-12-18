@@ -45,7 +45,7 @@ router.use('/onboarding', onboardingRoutes);
  *       Two separate arrays, no pagination.
  *
  *       **`data.featuredTraders` (Featured Trader)** — top verified, active traders ranked by real data:
- *       `topRated` first, then `avgRating`, `reviewsCount`, `jobsDoneCount`, newest. Size = `traderLimit`.
+ *       `avgRating` first, then `reviewsCount`, `topRated`, `jobsDoneCount`, newest. Size = `traderLimit`.
  *       Card mapping: name → `displayName`, categories → `categories` list (each with `id`, `name`, `iconUrl`, `subcategories`),
  *       stars → `avgRating`, "(128)" → `reviewsCount`, "NEW TODAY" badge → `isNew` (joined today).
  *       No hourly / "starts from" price is stored for traders, so none is returned.

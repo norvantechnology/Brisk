@@ -2887,8 +2887,8 @@ const buildCustomerJobView = async (
       city: job.address?.city ?? job.city,
       county: job.address?.county ?? null,
       eircode: job.address?.eircode ?? job.postcode,
-      latitude: job.address?.latitude ?? job.latitude,
-      longitude: job.address?.longitude ?? job.longitude,
+      latitude: job.latitude ?? job.address?.latitude ?? null,
+      longitude: job.longitude ?? job.address?.longitude ?? null,
       mapImageUrl: job.address?.mapImageUrl ?? null,
     },
     trader: job.trader
