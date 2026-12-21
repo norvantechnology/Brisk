@@ -136,9 +136,7 @@ jobs:
             npx prisma migrate deploy --schema=src/database/schema.prisma || true
 
             echo "=== Building TypeScript ==="
-            git checkout -- src/server.ts || true
-            sed -i '88s/(async().*//' src/server.ts
-            npx tsc
+            npm run build
 
             echo "=== Restarting app ==="
             pm2 restart brisk-backend --update-env
