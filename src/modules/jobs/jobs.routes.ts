@@ -1635,6 +1635,7 @@ router.get('/:id/progress', ...customerOnly, validate(jobIdParamSchema), control
  *           `Please choose today or a future date.` ·
  *           `The trader has already started this job, so it can no longer be rescheduled.` ·
  *           `Cancelled jobs cannot be rescheduled.` ·
+ *           `Please complete the pending payment before rescheduling this job.` ·
  *           `Only the date and time can be rescheduled. The service category cannot be changed.`
  *       404: { description: Job not found }
  */

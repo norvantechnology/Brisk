@@ -1701,12 +1701,13 @@ export const listMyJobsByTab = async (
 
     /**
      * Reschedule is allowed until the trader marks "I Have Arrived" (booking.arrivedAt).
-     * Works for site visit and direct/non-site-visit jobs in any active state.
+     * Works for site visit and direct/non-site-visit jobs in any active state except PAYMENT_PENDING.
      */
     const canReschedule =
       !cancelled &&
       job.status !== JobStatus.COMPLETED &&
       job.status !== JobStatus.DRAFT &&
+      job.status !== JobStatus.PAYMENT_PENDING &&
       !job.booking?.arrivedAt &&
       !job.booking?.finishedAt;
 
@@ -2555,6 +2556,7 @@ const buildCustomerJobView = async (
     !cancelled &&
     job.status !== JobStatus.COMPLETED &&
     job.status !== JobStatus.DRAFT &&
+    job.status !== JobStatus.PAYMENT_PENDING &&
     !startedAt &&
     !finished;
 

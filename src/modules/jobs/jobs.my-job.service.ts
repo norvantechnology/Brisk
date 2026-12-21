@@ -72,7 +72,6 @@ const RESCHEDULABLE_STATUSES: JobStatus[] = [
   JobStatus.ACCEPTED,
   JobStatus.SCHEDULED,
   JobStatus.IN_PROGRESS,
-  JobStatus.PAYMENT_PENDING,
 ];
 
 const traderName = (t: { businessName: string | null; user: { fullName: string | null } }) =>
@@ -1113,6 +1112,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
         !cancelled &&
         job.status !== JobStatus.COMPLETED &&
         job.status !== JobStatus.DRAFT &&
+        job.status !== JobStatus.PAYMENT_PENDING &&
         !booking?.arrivedAt &&
         !booking?.finishedAt,
       /** true → rate the trader via POST /jobs/{id}/review */
@@ -1212,6 +1212,9 @@ export const rescheduleJob = async (
   }
   if (job.booking?.arrivedAt) {
     throw new BadRequestError('The trader has already started this job, so it can no longer be rescheduled.');
+  }
+  if (job.status === JobStatus.PAYMENT_PENDING) {
+    throw new BadRequestError('Please complete the pending payment before rescheduling this job.');
   }
   if (!RESCHEDULABLE_STATUSES.includes(job.status)) {
     throw new BadRequestError('This job cannot be rescheduled in its current status.');
