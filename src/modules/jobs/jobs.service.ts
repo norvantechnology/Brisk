@@ -1711,12 +1711,12 @@ export const listMyJobsByTab = async (
       !job.booking?.arrivedAt &&
       !job.booking?.finishedAt;
 
-    /** Only true when the booking/visit was actually marked rescheduled/reschedule-required. */
-    const isRescheduled =
-      job.booking?.status === BookingStatus.RESCHEDULED ||
-      job.siteVisitRequests.some(
-        (r) => r.status === TraderSiteVisitStatus.RESCHEDULE_REQUIRED
-      );
+    /**
+     * Only true when the customer actually moved the date (booking → RESCHEDULED).
+     * A trader-proposed slot that the customer rejected also sets the visit to RESCHEDULE_REQUIRED,
+     * but that is not a reschedule, so it must not show the "Rescheduled" badge.
+     */
+    const isRescheduled = job.booking?.status === BookingStatus.RESCHEDULED;
 
     const { isSiteVisit, jobType, jobTypeLabel } = resolveJobType(job);
 
