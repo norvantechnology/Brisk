@@ -174,6 +174,7 @@ export const serializeSubcategory = (
   code: sub.code,
   urlSlug: sub.urlSlug,
   featured: sub.featured,
+  isTrendingNow: sub.featured,
   status: sub.status,
   imageUrl: normalizeMediaUrl(sub.imageUrl),
   bannerImageUrl: normalizeMediaUrl(sub.bannerImageUrl),

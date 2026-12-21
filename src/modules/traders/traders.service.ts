@@ -411,13 +411,27 @@ const listTrendingJobs = async (limit: number, categoryId?: string) => {
   const recentCounts = new Map(recent.map((r) => [r.subcategoryId as string, r._count._all]));
   const totalCounts = new Map(allTime.map((r) => [r.subcategoryId as string, r._count._all]));
 
+  const baseSubcategoryWhere = {
+    status: 'active',
+    category: { status: 'active' },
+    ...(categoryId ? { categoryId } : {}),
+  };
+
+  // Admin-curated mode: if Admin has enabled at least one subcategory for Trending Now
+  // (`featured: true` / `isTrendingNow: true`), show ONLY those. Otherwise fall back to
+  // automatic trending by recent jobs so the Customer App section is never empty.
+  const adminCuratedCount = await prisma.subcategory.count({
+    where: { ...baseSubcategoryWhere, featured: true },
+  });
+
   const subcategories = await prisma.subcategory.findMany({
-    where: {
-      status: 'active',
-      category: { status: 'active' },
-      ...(categoryId ? { categoryId } : {}),
-      OR: [{ id: { in: [...totalCounts.keys()] } }, { featured: true }],
-    },
+    where:
+      adminCuratedCount > 0
+        ? { ...baseSubcategoryWhere, featured: true }
+        : {
+            ...baseSubcategoryWhere,
+            OR: [{ id: { in: [...totalCounts.keys()] } }, { featured: true }],
+          },
     select: {
       id: true,
       name: true,
@@ -460,6 +474,7 @@ const listTrendingJobs = async (limit: number, categoryId?: string) => {
         recentJobsCount: recentCounts.get(s.id) ?? 0,
         totalJobsCount: totalCounts.get(s.id) ?? 0,
         featured: s.featured,
+        isTrendingNow: s.featured,
       };
     })
     .sort(

@@ -440,16 +440,20 @@ export const createSubcategory = async (adminId: string, adminLabel: string, inp
     iconUrl,
     bannerImageUrl,
     trendingImageUrl,
+    featured,
+    isTrendingNow,
     ...rest
   } = input;
   const resolvedImageUrl = imageUrl !== undefined ? imageUrl : image;
   const resolvedIconUrl = iconUrl !== undefined ? iconUrl : icon;
   const resolvedBannerImageUrl = bannerImageUrl !== undefined ? bannerImageUrl : bannerImage;
   const resolvedTrendingImageUrl = trendingImageUrl !== undefined ? trendingImageUrl : trendingImage;
+  const resolvedFeatured = featured !== undefined ? featured : isTrendingNow;
 
   const subcategory = await prisma.subcategory.create({
     data: {
       ...rest,
+      ...(resolvedFeatured !== undefined ? { featured: resolvedFeatured } : {}),
       ...(resolvedImageUrl !== undefined ? { imageUrl: resolvedImageUrl } : {}),
       ...(resolvedIconUrl !== undefined ? { iconUrl: resolvedIconUrl } : {}),
       ...(resolvedBannerImageUrl !== undefined ? { bannerImageUrl: resolvedBannerImageUrl } : {}),
@@ -510,17 +514,21 @@ export const updateSubcategory = async (
     iconUrl,
     bannerImageUrl,
     trendingImageUrl,
+    featured,
+    isTrendingNow,
     ...rest
   } = input;
   const resolvedImageUrl = imageUrl !== undefined ? imageUrl : image;
   const resolvedIconUrl = iconUrl !== undefined ? iconUrl : icon;
   const resolvedBannerImageUrl = bannerImageUrl !== undefined ? bannerImageUrl : bannerImage;
   const resolvedTrendingImageUrl = trendingImageUrl !== undefined ? trendingImageUrl : trendingImage;
+  const resolvedFeatured = featured !== undefined ? featured : isTrendingNow;
 
   const updatedSubcategory = await prisma.subcategory.update({
     where: { id },
     data: {
       ...rest,
+      ...(resolvedFeatured !== undefined ? { featured: resolvedFeatured } : {}),
       ...(resolvedImageUrl !== undefined ? { imageUrl: resolvedImageUrl } : {}),
       ...(resolvedIconUrl !== undefined ? { iconUrl: resolvedIconUrl } : {}),
       ...(resolvedBannerImageUrl !== undefined ? { bannerImageUrl: resolvedBannerImageUrl } : {}),

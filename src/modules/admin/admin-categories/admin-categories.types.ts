@@ -94,6 +94,7 @@ export interface CreateSubcategoryInput {
   iconUrl?: string | null;
   icon?: string | null;
   featured?: boolean;
+  isTrendingNow?: boolean;
   status?: string;
   siteVisitEnabled?: boolean;
   siteVisitFee?: number | null;
@@ -122,6 +123,7 @@ export interface UpdateSubcategoryInput {
   iconUrl?: string | null;
   icon?: string | null;
   featured?: boolean;
+  isTrendingNow?: boolean;
   status?: string;
   siteVisitEnabled?: boolean;
   siteVisitFee?: number | null;
