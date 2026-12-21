@@ -241,6 +241,7 @@ const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Pro
       ],
     },
     select: {
+      id: true,
       userId: true,
       serviceRadiusKm: true,
       serviceCenterLat: true,
@@ -253,19 +254,48 @@ const findNearbyDiscoverTraderUserIds = async (payload: JobRealtimePayload): Pro
   });
 
   const jobPoint = { lat: jobLat, lng: jobLng };
-  return traders
-    .filter((t) => {
-      // Same origin rules as Discover (device GPS → service centre). Never invent Dublin.
-      // No usable location → skip (do not alert for Surat/India jobs to Dublin traders).
-      const origin = resolveTraderOriginOptional(t);
-      if (!origin) return false;
-      const radiusKm =
-        t.serviceRadiusKm && t.serviceRadiusKm > 0
-          ? t.serviceRadiusKm
-          : getPlatformSetting('jobs.default_discover_radius_km');
-      return haversineKm(origin, jobPoint) <= radiusKm;
-    })
-    .map((t) => t.userId);
+  const inRadius = traders.filter((t) => {
+    // Same origin rules as Discover (device GPS → service centre). Never invent Dublin.
+    // No usable location → skip (do not alert for Surat/India jobs to Dublin traders).
+    const origin = resolveTraderOriginOptional(t);
+    if (!origin) return false;
+    const radiusKm =
+      t.serviceRadiusKm && t.serviceRadiusKm > 0
+        ? t.serviceRadiusKm
+        : getPlatformSetting('jobs.default_discover_radius_km');
+    return haversineKm(origin, jobPoint) <= radiusKm;
+  });
+
+  // A trader added to a new category keeps VERIFIED status, but must have that category's
+  // required documents APPROVED before getting alerts. Same rule as Discover (getCertifiedCategoryIds).
+  const requiredRules = await prisma.documentRule.findMany({
+    where: { scope: 'CATEGORY', categoryId: payload.categoryId, required: true },
+    select: { id: true },
+  });
+  if (requiredRules.length > 0 && inRadius.length > 0) {
+    const approvedDocs = await prisma.traderDocument.findMany({
+      where: {
+        traderId: { in: inRadius.map((t) => t.id) },
+        documentRuleId: { in: requiredRules.map((r) => r.id) },
+        status: 'APPROVED',
+      },
+      select: { traderId: true, documentRuleId: true },
+    });
+    const approvedByTrader = new Map<string, Set<string>>();
+    for (const doc of approvedDocs) {
+      const set = approvedByTrader.get(doc.traderId) ?? new Set<string>();
+      set.add(doc.documentRuleId);
+      approvedByTrader.set(doc.traderId, set);
+    }
+    return inRadius
+      .filter((t) => {
+        const approved = approvedByTrader.get(t.id);
+        return requiredRules.every((r) => approved?.has(r.id));
+      })
+      .map((t) => t.userId);
+  }
+
+  return inRadius.map((t) => t.userId);
 };
 
 /**
