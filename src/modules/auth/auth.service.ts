@@ -393,6 +393,7 @@ export const registerUser = async (
     mobileVerified: true,
     traderProfile: { select: { id: true, deletedAt: true } },
     _count: { select: { jobs: true } },
+    accountDeletionRequest: { select: { status: true } },
   } as const;
   const [existingEmail, existingMobile] = await Promise.all([
     prisma.user.findUnique({ where: { email }, select: existingSelect }),
@@ -409,6 +410,7 @@ export const registerUser = async (
     mobileVerified: boolean;
     traderProfile: { id: string; deletedAt: Date | null } | null;
     _count: { jobs: number };
+    accountDeletionRequest: { status: DeletionRequestStatus } | null;
   };
   const isPendingSignup = (u: ExistingSignupUser) =>
     RESTARTABLE_STATUSES.includes(u.status) &&
@@ -417,7 +419,17 @@ export const registerUser = async (
     u._count.jobs === 0;
   // Scenario 1 (Alex/Snehal): soft-deleted (INACTIVE) accounts can re-register with the same
   // email — we restore and reactivate that row instead of blocking with "already registered".
-  const isRestorableDeletedAccount = (u: ExistingSignupUser) => u.status === UserStatus.INACTIVE;
+  // Also covers accounts whose deletion is still in progress (requested before this change, so
+  // the user is still ACTIVE). Restoring them cancels the in-progress request in the restore step.
+  const IN_PROGRESS_DELETION: DeletionRequestStatus[] = [
+    DeletionRequestStatus.PENDING,
+    DeletionRequestStatus.UNDER_REVIEW,
+    DeletionRequestStatus.APPROVED,
+  ];
+  const hasInProgressDeletion = (u: ExistingSignupUser) =>
+    Boolean(u.accountDeletionRequest && IN_PROGRESS_DELETION.includes(u.accountDeletionRequest.status));
+  const isRestorableDeletedAccount = (u: ExistingSignupUser) =>
+    u.status === UserStatus.INACTIVE || hasInProgressDeletion(u);
 
   if (existingEmail && !isPendingSignup(existingEmail) && !isRestorableDeletedAccount(existingEmail)) {
     throw new ConflictError('Email is already registered.');

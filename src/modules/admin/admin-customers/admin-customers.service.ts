@@ -654,6 +654,15 @@ export const updateDeletionRequestStatus = async (
     },
   });
 
+  // Request was rejected: the account was deactivated when the customer requested deletion,
+  // so reactivate it. Only INACTIVE users are touched (BLOCKED / SUSPENDED stay as they are).
+  if (input.status === DeletionRequestStatus.REJECTED) {
+    await prisma.user.updateMany({
+      where: { id: req.userId, status: UserStatus.INACTIVE },
+      data: { status: UserStatus.ACTIVE },
+    });
+  }
+
   // If status is COMPLETED, perform GDPR anonymization per docs/Brisk.md §13.4.2
   if (input.status === DeletionRequestStatus.COMPLETED) {
     await prisma.user.update({
