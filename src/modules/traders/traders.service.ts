@@ -624,7 +624,7 @@ export const listFeaturedTraders = async (
         businessName: t.businessName,
         profilePhotoUrl: t.profilePhotoUrl || t.user.profilePhotoUrl || null,
         categories,
-        avgRating: Number(t.avgRating),
+        avgRating: t._count.ratingsReceived > 0 ? Number(t.avgRating) : 0,
         reviewsCount: t._count.ratingsReceived,
         topRated: t.topRated,
         isVerified: true,

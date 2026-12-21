@@ -385,13 +385,27 @@ export const findMatchingAddress = async (userId: string, input: AddressMatchInp
   });
   if (!saved.length) return null;
 
+  const hasInputCoords =
+    input.latitude != null &&
+    input.longitude != null &&
+    Number.isFinite(input.latitude) &&
+    Number.isFinite(input.longitude);
+  // A text/eircode match with a pin ~1km+ away is a different place, not the same saved address.
+  const FAR_EPS = 0.01;
+  const pinCompatible = (a: { latitude: number | null; longitude: number | null }) =>
+    !hasInputCoords ||
+    a.latitude == null ||
+    a.longitude == null ||
+    (Math.abs(a.latitude - input.latitude!) <= FAR_EPS &&
+      Math.abs(a.longitude - input.longitude!) <= FAR_EPS);
+
   const eircode = normalizeEircode(input.eircode);
   const line1 = normalizeAddr(input.addressLine1);
   if (eircode) {
     const byEircode = saved.find((a) => {
       if (normalizeEircode(a.eircode) !== eircode) return false;
       if (line1 && normalizeAddr(a.addressLine1) !== line1) return false;
-      return true;
+      return pinCompatible(a);
     });
     if (byEircode) return byEircode;
   }
@@ -404,17 +418,12 @@ export const findMatchingAddress = async (userId: string, input: AddressMatchInp
       if (house && normalizeAddr(a.houseNumber) && normalizeAddr(a.houseNumber) !== house) {
         return false;
       }
-      return true;
+      return pinCompatible(a);
     });
     if (byText) return byText;
   }
 
-  if (
-    input.latitude != null &&
-    input.longitude != null &&
-    Number.isFinite(input.latitude) &&
-    Number.isFinite(input.longitude)
-  ) {
+  if (hasInputCoords) {
     // ~40–50m — same pin / same saved place
     const EPS = 0.00045;
     const byGeo = saved.find(
@@ -437,6 +446,24 @@ export const findMatchingAddress = async (userId: string, input: AddressMatchInp
 export const findOrCreateAddress = async (userId: string, input: CreateAddressInput & AddressMatchInput) => {
   const match = await findMatchingAddress(userId, input);
   if (match) {
+    const hasInputCoords =
+      input.latitude != null &&
+      input.longitude != null &&
+      Number.isFinite(input.latitude) &&
+      Number.isFinite(input.longitude);
+    if (
+      hasInputCoords &&
+      (match.latitude !== input.latitude || match.longitude !== input.longitude)
+    ) {
+      await prisma.address.update({
+        where: { id: match.id },
+        data: {
+          latitude: input.latitude,
+          longitude: input.longitude,
+          ...(input.mapImageUrl ? { mapImageUrl: input.mapImageUrl } : {}),
+        },
+      });
+    }
     const withProperty = await getOwnedAddress(userId, match.id);
     return serializeAddress(withProperty);
   }

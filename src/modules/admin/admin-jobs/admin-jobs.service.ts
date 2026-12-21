@@ -782,6 +782,9 @@ export const cleanupTestJobsAndOffers = async (
     // 3. Delete reviews
     await tx.ratingReview.deleteMany({}).catch(() => ({ count: 0 }));
     await tx.traderCustomerReview.deleteMany({}).catch(() => ({ count: 0 }));
+    // avgRating is a cached aggregate of the deleted reviews; reset it so stars match reviewsCount.
+    await tx.trader.updateMany({ data: { avgRating: 0 } });
+    await tx.user.updateMany({ data: { avgRating: 0 } });
 
     // 4. Delete bookings
     const deletedBookings = await tx.booking.deleteMany({}).catch(() => ({ count: 0 }));
