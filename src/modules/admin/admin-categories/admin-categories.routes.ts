@@ -376,7 +376,8 @@ router.get('/subcategories/dropdown', categoryAdminController.listSubcategoriesD
  *                 nullable: true
  *                 example: 'https://api.brisk.ie/uploads/icons/leak-repair.svg'
  *                 description: Sub-category icon URL. Alias icon.
- *               featured: { type: boolean, example: true }
+ *               featured: { type: boolean, example: true, description: Show in customer Trending Now }
+ *               isTrendingNow: { type: boolean, example: true, description: Alias of featured for Trending Now }
  *               status: { type: string, enum: [active, inactive], example: 'active' }
  *               siteVisitEnabled:
  *                 type: boolean
@@ -553,7 +554,8 @@ router.get('/subcategories/:id', validate(idParamSchema), categoryAdminControlle
  *                 nullable: true
  *                 example: 'https://api.brisk.ie/uploads/icons/leak-repair.svg'
  *                 description: Sub-category icon URL (or null to remove).
- *               featured: { type: boolean }
+ *               featured: { type: boolean, description: Show in customer Trending Now }
+ *               isTrendingNow: { type: boolean, description: Alias of featured for Trending Now }
  *               status: { type: string, enum: [active, inactive] }
  *               siteVisitEnabled: { type: boolean, description: Enable/disable site visit }
  *               priceEnabled: { type: boolean, description: Show/hide price field on job post }

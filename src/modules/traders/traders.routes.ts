@@ -51,8 +51,10 @@ router.use('/onboarding', onboardingRoutes);
  *       No hourly / "starts from" price is stored for traders, so none is returned.
  *       "Hire Now" → direct-trader job flow with `id` as `traderId`.
  *
- *       **`data.trendingJobs` (Trending Now)** — top services (sub-categories) by real jobs posted:
- *       jobs in the last 30 days, then all-time, then admin-featured. Size = `trendingLimit`.
+ *       **`data.trendingJobs` (Trending Now)** — services (sub-categories) shown in Trending Now:
+ *       if Admin enabled any service with `isTrendingNow: true` (alias `featured`), only those are returned.
+ *       If none are enabled, falls back to top services by real jobs posted (last 30 days, then all-time).
+ *       Size = `trendingLimit`. Each item includes `isTrendingNow`.
  *       Card mapping: image → `imageUrl` (category banner, may be null), title → `title`.
  *       Tap → Post a Job with `category.id` + `subcategoryId`. No customer job data is exposed.
  *
