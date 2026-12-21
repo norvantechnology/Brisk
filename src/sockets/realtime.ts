@@ -1031,7 +1031,10 @@ export const notifySessionTerminated = (
     const userRoom = roomUser(userId);
     io.to(userRoom).emit(RealtimeEvents.AUTH_FORCE_LOGOUT, {
       reason,
-      message: 'You have been logged out because your account was logged in on another device.',
+      message:
+        reason === 'ACCOUNT_DEACTIVATED'
+          ? 'Your account has been deactivated. Sign up again with the same email to restore it.'
+          : 'You have been logged out because your account was logged in on another device.',
       at: new Date().toISOString(),
     });
     // Forcefully disconnect all active sockets in that room

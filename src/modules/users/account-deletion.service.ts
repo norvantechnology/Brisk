@@ -1,6 +1,8 @@
 import { DeletionRequestStatus, UserStatus } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { ConflictError } from '../../utils/errors';
+import { notifySessionTerminated } from '../../sockets/realtime';
+import { removeAllUserDeviceTokens } from '../../services/push.service';
 import type { DeactivateAccountInput } from './users.validation';
 
 const TERMINAL_DELETION_STATUSES: DeletionRequestStatus[] = [
@@ -58,8 +60,18 @@ export const createAccountDeletionRequest = async (
       data: { status: UserStatus.INACTIVE },
     });
 
+    // Invalidate all existing JWT access tokens immediately.
+    await tx.user.update({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+
     return request;
   });
+
+  // Force-disconnect active sockets and clear push tokens so the user is logged out everywhere.
+  notifySessionTerminated(userId, 'ACCOUNT_DEACTIVATED');
+  await removeAllUserDeviceTokens(userId);
 
   return {
     requestId: deletionRequest.id,
