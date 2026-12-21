@@ -448,7 +448,7 @@ export const createSubcategory = async (adminId: string, adminLabel: string, inp
   const resolvedIconUrl = iconUrl !== undefined ? iconUrl : icon;
   const resolvedBannerImageUrl = bannerImageUrl !== undefined ? bannerImageUrl : bannerImage;
   const resolvedTrendingImageUrl = trendingImageUrl !== undefined ? trendingImageUrl : trendingImage;
-  const resolvedFeatured = featured !== undefined ? featured : isTrendingNow;
+  const resolvedFeatured = isTrendingNow !== undefined ? isTrendingNow : featured;
 
   const subcategory = await prisma.subcategory.create({
     data: {
@@ -522,7 +522,7 @@ export const updateSubcategory = async (
   const resolvedIconUrl = iconUrl !== undefined ? iconUrl : icon;
   const resolvedBannerImageUrl = bannerImageUrl !== undefined ? bannerImageUrl : bannerImage;
   const resolvedTrendingImageUrl = trendingImageUrl !== undefined ? trendingImageUrl : trendingImage;
-  const resolvedFeatured = featured !== undefined ? featured : isTrendingNow;
+  const resolvedFeatured = isTrendingNow !== undefined ? isTrendingNow : featured;
 
   const updatedSubcategory = await prisma.subcategory.update({
     where: { id },
