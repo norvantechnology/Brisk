@@ -107,7 +107,10 @@ export const qaFormSchema = z.array(qaFormFieldSchema).superRefine((fields, ctx)
 const optionalImageInput = z
   .union([z.string(), z.null()])
   .optional()
-  .transform((v) => (typeof v === 'string' && v.trim() ? v.trim() : null));
+  .transform((v) => {
+    if (v === undefined) return undefined;
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
+  });
 
 const subcategoryBodyBase = {
   categoryId: z.string().uuid('Invalid Category ID format.'),
