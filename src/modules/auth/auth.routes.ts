@@ -101,7 +101,7 @@ const router = Router();
  *       400:
  *         description: Validation error.
  *       409:
- *         description: "Email or mobile number already belongs to an active verified account (or another role). Soft-deleted (INACTIVE) accounts can register again with the same email — the previous account is restored and OTP re-sent. Unverified signup (left on the OTP screen) can also re-register the same way."
+ *         description: "Email or mobile number already belongs to an active verified account (or another role). Soft-deleted (INACTIVE) accounts can register again with the same email — the previous account is restored and OTP re-sent. A restored account that is still waiting on OTP can also register again, including traders who already have a profile and customers who already have jobs."
  *       429:
  *         description: OTP resend cooldown active.
  */

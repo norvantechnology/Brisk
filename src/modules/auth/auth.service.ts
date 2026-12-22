@@ -20,6 +20,7 @@ import {
   consumeOtp,
   trySendOtp,
   verifyOtp,
+  clearOtpResendCooldown,
 } from './otp.service';
 import { APP_NEXT_STEP, resolveSessionExtras } from '../navigation/app-next-step';
 import { buildTokenExpiry } from '../../utils/token-expiry';
@@ -430,13 +431,20 @@ export const registerUser = async (
     Boolean(u.accountDeletionRequest && IN_PROGRESS_DELETION.includes(u.accountDeletionRequest.status));
   const isRestorableDeletedAccount = (u: ExistingSignupUser) =>
     u.status === UserStatus.INACTIVE || hasInProgressDeletion(u);
+  // After restore, status is PENDING and mobile is unverified again. Traders already have a
+  // profile and customers may already have jobs, so the first-signup restart checks must not
+  // block a retry while they are still on the OTP screen.
+  const isIncompleteSignup = (u: ExistingSignupUser) =>
+    u.status === UserStatus.PENDING && !u.mobileVerified;
+  const canReuseExistingSignup = (u: ExistingSignupUser) =>
+    isPendingSignup(u) || isIncompleteSignup(u) || isRestorableDeletedAccount(u);
 
-  if (existingEmail && !isPendingSignup(existingEmail) && !isRestorableDeletedAccount(existingEmail)) {
+  if (existingEmail && !canReuseExistingSignup(existingEmail)) {
     throw new ConflictError('Email is already registered.');
   }
   if (
     existingMobile &&
-    ((!isPendingSignup(existingMobile) && !isRestorableDeletedAccount(existingMobile)) ||
+    (!canReuseExistingSignup(existingMobile) ||
       (existingEmail && existingEmail.id !== existingMobile.id))
   ) {
     throw new ConflictError('Mobile number is already registered.');
@@ -448,6 +456,13 @@ export const registerUser = async (
     );
   }
   const restoringDeletedAccount = Boolean(
+    pendingUser &&
+      (isRestorableDeletedAccount(pendingUser) ||
+        (isIncompleteSignup(pendingUser) && Boolean(pendingUser.accountDeletionRequest)))
+  );
+  // True only on the first re-signup of a deleted account. Previous OTPs were consumed at the
+  // original verification, and the 60s resend wait would otherwise skip sending new codes.
+  const freshDeletedAccountRestore = Boolean(
     pendingUser && isRestorableDeletedAccount(pendingUser)
   );
 
@@ -523,7 +538,12 @@ export const registerUser = async (
   }
 
   // Re-register inside the resend cooldown keeps the code already sent (still valid) instead of 429.
+  // A deleted-account restore must send new codes even inside that window.
   if (pendingUser) {
+    if (freshDeletedAccountRestore) {
+      clearOtpResendCooldown(mobileNumber, 'mobile_verification');
+      clearOtpResendCooldown(email, 'email_verification');
+    }
     await trySendOtp(mobileNumber, 'mobile_verification');
     const emailResult = await trySendOtp(email, 'email_verification');
     if (emailResult.sent) await sendEmailOtpMail(email, emailResult.code, user.role);

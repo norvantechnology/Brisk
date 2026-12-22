@@ -27,6 +27,14 @@ export const getOtpMeta = () => ({
   resendCooldownSeconds: RESEND_COOLDOWN_SECONDS,
 });
 
+/** Drop the resend wait so a restored account can receive fresh verification codes immediately. */
+export const clearOtpResendCooldown = (
+  identifier: string,
+  purpose: OtpPurpose = 'mobile_verification'
+): void => {
+  lastSentAt.delete(otpStoreKey(purpose, identifier));
+};
+
 export const canResendOtp = (
   identifier: string,
   purpose: OtpPurpose = 'mobile_verification'
