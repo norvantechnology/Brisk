@@ -103,7 +103,7 @@ export const resolveOnboardingScreenKey = async (
       : 'sole_trader_document_verification';
   }
 
-  const { complete } = await validateRequiredDocumentsUploaded(trader.id, entityType, []);
+  const { complete } = await validateRequiredDocumentsUploaded(trader.id, entityType, categoryIds);
   if (!complete) {
     return entityType === TraderType.COMPANY
       ? 'company_document_verification'
@@ -140,6 +140,9 @@ export const resolveCurrentStep = async (
 
   const categoryIds = trader.categories.map((c) => c.categoryId);
   if (!categoryIds.length) return ONBOARDING_STEPS.CATEGORIES;
+
+  const categoryDocs = await validateRequiredDocumentsUploaded(trader.id, entityType, categoryIds);
+  if (!categoryDocs.complete) return ONBOARDING_STEPS.CATEGORY_DOCUMENTS;
 
   return ONBOARDING_STEPS.SERVICE_RADIUS;
 };
