@@ -1,12 +1,7 @@
 import { TraderOnboardingStatus, TraderType } from '@prisma/client';
 import { prisma } from '../../../config/database';
 import { validateRequiredDocumentsUploaded } from '../../document-rules/document-rules.service';
-import {
-  getStepKey,
-  ONBOARDING_STEPS,
-  TOTAL_ONBOARDING_STEPS,
-  VERIFICATION_SCREEN_DOCUMENT_KEYS,
-} from './onboarding.constants';
+import { getStepKey, ONBOARDING_STEPS, TOTAL_ONBOARDING_STEPS } from './onboarding.constants';
 
 export type OnboardingStepItem = {
   step: number;
@@ -62,9 +57,6 @@ const isBankComplete = (trader: TraderProgressFields): boolean =>
   trader.bankDetailsSkipped ||
   Boolean(trader.bankHolderName && trader.bankName && trader.accountNumber && trader.ifscCode);
 
-const hasDocKey = (trader: TraderProgressFields, documentKey: string): boolean =>
-  trader.documents.some((d) => d.documentRule.documentKey === documentKey);
-
 /**
  * Resolve which onboarding UI screen to show.
  * After required docs are uploaded, returns `service_radius` (last step before submit).
@@ -86,18 +78,14 @@ export const resolveOnboardingScreenKey = async (
     return 'business_verification';
   }
 
-  const verificationDocKey = VERIFICATION_SCREEN_DOCUMENT_KEYS[entityType];
-  const needsVerificationDoc =
-    entityType === TraderType.COMPANY && !hasDocKey(trader, verificationDocKey);
-
-  if (profileMissing(trader, entityType) || !isBankComplete(trader) || needsVerificationDoc) {
+  if (profileMissing(trader, entityType) || !isBankComplete(trader)) {
     return entityType === TraderType.COMPANY ? 'company_verification' : 'sole_trader_verification';
   }
 
+  // Required entity documents follow the admin document-rule flags, including optional ID uploads.
+  const entityDocs = await validateRequiredDocumentsUploaded(trader.id, entityType, []);
   const categoryIds = trader.categories.map((c) => c.categoryId);
-  if (!categoryIds.length) {
-    // Profile/bank done but trade skills not chosen yet — keep document flow entry after categories.
-    // Categories are selected before category docs; without them treat as still in skills/docs path.
+  if (!entityDocs.complete || !categoryIds.length) {
     return entityType === TraderType.COMPANY
       ? 'company_document_verification'
       : 'sole_trader_document_verification';
@@ -133,10 +121,10 @@ export const resolveCurrentStep = async (
   if (profileMissing(trader, entityType)) return ONBOARDING_STEPS.PROFILE_INFO;
   if (!isBankComplete(trader)) return ONBOARDING_STEPS.BANK_DETAILS;
 
-  const needsVerificationDoc =
-    entityType === TraderType.COMPANY && !hasDocKey(trader, VERIFICATION_SCREEN_DOCUMENT_KEYS[entityType]);
+  // Stay on company/sole documents until every required entity rule is uploaded.
+  // Optional rules such as director photo ID must not keep currentStep on this screen.
   const entityDocs = await validateRequiredDocumentsUploaded(trader.id, entityType, []);
-  if (needsVerificationDoc || !entityDocs.complete) return ONBOARDING_STEPS.ENTITY_DOCUMENTS;
+  if (!entityDocs.complete) return ONBOARDING_STEPS.ENTITY_DOCUMENTS;
 
   const categoryIds = trader.categories.map((c) => c.categoryId);
   if (!categoryIds.length) return ONBOARDING_STEPS.CATEGORIES;

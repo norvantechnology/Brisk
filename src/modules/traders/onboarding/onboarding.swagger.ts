@@ -36,8 +36,9 @@
  *             First unfinished step (1–7), calculated from saved data — so it always belongs to
  *             `onboardingScreen`, also after navigating back. Order:
  *             1 business_type · 2 personal_info / company_info · 3 bank_details (Verification screen) ·
- *             4 entity_documents · 5 categories · 6 category_documents (Document Verification screen; company
- *             director photo ID is on the Verification screen) · 7 service_radius.
+ *             4 entity_documents · 5 categories · 6 category_documents · 7 service_radius.
+ *             Step 4 stays current until every required company/sole entity document is uploaded.
+ *             Optional documents, including Director Photo ID when its rule is not required, do not block the next step.
  *         totalSteps:
  *           type: integer
  *           example: 7
