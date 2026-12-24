@@ -611,17 +611,18 @@ export const deleteAddress = async (userId: string, id: string) => {
   return { id, deleted: true };
 };
 
+const formatMeterReadingValue = (value: Prisma.Decimal | number | string): string => {
+  const str = String(value).trim();
+  if (!str.includes('.')) return str;
+  return str.replace(/\.0+$/, '').replace(/(\.\d*?[1-9])0+$/, '$1');
+};
+
 const mapMeterReadings = (
-  meter: { meterType: string; unitLabel?: string | null },
+  _meter: { meterType: string; unitLabel?: string | null },
   readings: any[]
 ) => {
-  const isElectricity = meter.meterType === 'electricity';
-
   return readings.map((r, index) => {
-    const rawVal = Number(r.readingValue);
-    const formattedValue = isElectricity
-      ? rawVal.toLocaleString('en-IE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-      : rawVal.toLocaleString('en-IE');
+    const formattedValue = formatMeterReadingValue(r.readingValue);
 
     const isoDate =
       r.readingDate instanceof Date
@@ -657,12 +658,7 @@ const serializeMeter = (meter: {
   const unit = meter.unitLabel ?? (isElectricity ? 'kWh' : 'm³');
   const totalReadings = meter._count?.readings ?? (meter.readings ? meter.readings.length : 0);
 
-  const rawLastVal = last ? Number(last.readingValue) : null;
-  const formattedLastVal = rawLastVal != null
-    ? isElectricity
-      ? rawLastVal.toLocaleString('en-IE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-      : rawLastVal.toLocaleString('en-IE')
-    : null;
+  const formattedLastVal = last ? formatMeterReadingValue(last.readingValue) : null;
 
   return {
     id: meter.id,
@@ -677,7 +673,7 @@ const serializeMeter = (meter: {
     /** Tooltip for meter (i) icon — embedded so no separate help-tips API call needed */
     helpTip: helpTipByMeterType(meter.meterType),
     totalReadings,
-    latestReading: formattedLastVal ? `${formattedLastVal} ${unit}` : null,
+    latestReading: formattedLastVal,
     lastReading: last
       ? {
           reading: formattedLastVal!,
@@ -1059,11 +1055,7 @@ export const submitMeterReading = async (
   const refreshed = await getOwnedProperty(userId, propertyId);
   meter = refreshed.meters.find((item) => item.id === meter!.id)!;
 
-  const isElectricity = meter.meterType === 'electricity';
-  const rawReadingVal = Number(reading.readingValue);
-  const formattedVal = isElectricity
-    ? rawReadingVal.toLocaleString('en-IE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-    : rawReadingVal.toLocaleString('en-IE');
+  const formattedVal = formatMeterReadingValue(reading.readingValue);
 
   return {
     reading: {
