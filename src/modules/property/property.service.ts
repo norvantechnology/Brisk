@@ -726,6 +726,31 @@ const meterRefForService = (
   return { mprnNumber: null, gprnNumber: null, referenceNumber: null, referenceLabel: null };
 };
 
+const normalizeProviderName = (value?: string | null) => (value ?? '').trim().toLowerCase();
+
+/** Names of every catalog provider/supplier; a "custom" name equal to one of these is not custom. */
+const loadCatalogProviderNames = async (): Promise<Set<string>> => {
+  const [providers, suppliers] = await Promise.all([
+    prisma.utilityProvider.findMany({ select: { name: true } }),
+    (prisma as any).propertySupplier
+      .findMany({ select: { name: true, tradingName: true } })
+      .catch(() => []) as Promise<Array<{ name: string; tradingName: string | null }>>,
+  ]);
+  const names = new Set<string>();
+  for (const p of providers) if (p.name) names.add(normalizeProviderName(p.name));
+  for (const s of suppliers) {
+    if (s.name) names.add(normalizeProviderName(s.name));
+    if (s.tradingName) names.add(normalizeProviderName(s.tradingName));
+  }
+  return names;
+};
+
+const resolveCustomProviderName = (value: string | null | undefined, catalogNames: Set<string>) => {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  return catalogNames.has(normalizeProviderName(trimmed)) ? null : trimmed;
+};
+
 const serializeSubscription = (
   sub: {
     id: string;
@@ -746,11 +771,12 @@ const serializeSubscription = (
   },
   meters: Array<{ meterType: string; mprnGprn: string }> = [],
   addressRefs?: { mprnNumber?: string | null; gprnNumber?: string | null },
-  matchedSupplier?: PropertySupplierMatch | null
+  matchedSupplier?: PropertySupplierMatch | null,
+  catalogNames: Set<string> = new Set()
 ) => {
   const refs = meterRefForService(sub.serviceType, meters, addressRefs);
-  const displayName =
-    sub.customProviderName || matchedSupplier?.name || sub.utilityProvider.name;
+  const customProviderName = resolveCustomProviderName(sub.customProviderName, catalogNames);
+  const displayName = customProviderName || matchedSupplier?.name || sub.utilityProvider.name;
   const description =
     matchedSupplier?.description ||
     matchedSupplier?.typicalService ||
@@ -770,7 +796,7 @@ const serializeSubscription = (
     name: displayName,
     providerName: displayName,
     tradingName: matchedSupplier?.tradingName ?? null,
-    customProviderName: sub.customProviderName ?? null,
+    customProviderName,
     description,
     logoUrl,
     iconUrl,
@@ -808,7 +834,7 @@ const serializeSubscription = (
       name: displayName,
       providerName: displayName,
       tradingName: matchedSupplier?.tradingName ?? null,
-      customProviderName: sub.customProviderName ?? null,
+      customProviderName,
       description,
       logoUrl,
       iconUrl,
@@ -874,6 +900,7 @@ export const getPropertyDetail = async (userId: string, id: string) => {
       },
     })
     .catch(() => []);
+  const catalogNames = await loadCatalogProviderNames();
 
   // Enrich all available providers with master supplier data
   const enrichedProviders = rawProviders.map((provider) => {
@@ -982,7 +1009,13 @@ export const getPropertyDetail = async (userId: string, id: string) => {
     ),
     subscriptions: property.subscriptions.map((sub) => {
       const matchedSupplier = findMatchingPropertySupplier(sub.utilityProvider, propertySuppliers);
-      return serializeSubscription(sub, property.meters, addressRefs, matchedSupplier);
+      return serializeSubscription(
+        sub,
+        property.meters,
+        addressRefs,
+        matchedSupplier,
+        catalogNames
+      );
     }),
     utilityProviderList,
   };
@@ -1223,6 +1256,7 @@ export const savePropertySubscriptions = async (
   }
 
   const effectiveProviderIds = [...new Set(providers.map((p) => p.id))];
+  const catalogNames = await loadCatalogProviderNames();
 
   await prisma.$transaction(async (tx) => {
     // Soft-cancel any active subscription whose provider is not in the checked list
@@ -1264,13 +1298,15 @@ export const savePropertySubscriptions = async (
           ? parseFlexibleDate(customSub.expiryDate)
           : provider.expiryDate;
       const accountNumber = customSub?.accountNumber ?? undefined;
-      const customProviderName =
+      const rawCustomName =
         customSub?.providerName !== undefined
-          ? (customSub.providerName?.trim() || null)
+          ? customSub.providerName
           : (customSub as { name?: string | null })?.name !== undefined
-          ? ((customSub as { name?: string | null }).name?.trim() || null)
-          : customSub?.customProviderName !== undefined
-          ? (customSub.customProviderName?.trim() || null)
+          ? (customSub as { name?: string | null }).name
+          : customSub?.customProviderName;
+      const customProviderName =
+        rawCustomName !== undefined
+          ? resolveCustomProviderName(rawCustomName, catalogNames)
           : undefined;
 
       await (tx as any).subscription.upsert({
