@@ -38,6 +38,7 @@ import {
   str,
 } from './jobs.form-config';
 import { resolveCategoryIconUrl, resolveSubcategoryIconUrl } from '../categories/categories.serializers';
+import { publicTraderRating } from '../../utils/trader-rating';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import type {
@@ -702,6 +703,7 @@ const jobInclude = {
           profilePhotoUrl: true,
           avgRating: true,
           user: { select: { fullName: true, profilePhotoUrl: true } },
+          _count: { select: { ratingsReceived: true } },
         },
       },
     },
@@ -806,7 +808,7 @@ const serializeSiteVisitProposal = (v: SiteVisitRequestRow) => {
         name: traderName,
         profilePhotoUrl:
           v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
-        avgRating: Number(v.trader.avgRating ?? 0),
+        avgRating: publicTraderRating(v.trader.avgRating, v.trader._count.ratingsReceived),
         reviewsCount: v.trader._count.ratingsReceived,
         isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
         topRated: v.trader.topRated,
@@ -854,7 +856,7 @@ const serializeCustomerSiteVisitTrader = (
         name: traderName,
         profilePhotoUrl:
           v.trader.profilePhotoUrl ?? v.trader.user?.profilePhotoUrl ?? null,
-        avgRating: Number(v.trader.avgRating ?? 0),
+        avgRating: publicTraderRating(v.trader.avgRating, v.trader._count.ratingsReceived),
         reviewsCount: v.trader._count.ratingsReceived,
         isVerified: v.trader.verificationStatus === VerificationStatus.VERIFIED,
         topRated: v.trader.topRated,
@@ -955,7 +957,7 @@ const serializeJob = (
           displayName: q.trader.businessName || q.trader.user?.fullName || 'Trader',
           fullName: q.trader.user?.fullName || 'Trader',
           profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
-          avgRating: Number(q.trader.avgRating ?? 0),
+          avgRating: publicTraderRating(q.trader.avgRating, q.trader._count?.ratingsReceived),
         }
         : null,
     })),
@@ -1089,7 +1091,7 @@ const serializeJob = (
         fullName: str(job.trader.user?.fullName),
         displayName: str(traderDisplayName),
         traderType: str(job.trader.traderType),
-        avgRating: Number(job.trader.avgRating),
+        avgRating: publicTraderRating(job.trader.avgRating, job.trader._count?.ratingsReceived),
         topRated: job.trader.topRated,
         yearsExperience: job.trader.yearsExperience ?? 0,
         experienceLabel:
@@ -1171,6 +1173,8 @@ const serializeJob = (
     paymentDetails,
     nextSteps: {
       needsLocation: !job.addressId,
+      serviceAddressSelected: Boolean(job.addressId),
+      preselectDefaultAddress: false,
       canPublish: Boolean(job.addressId) && job.status === JobStatus.DRAFT,
       canPay: bookingInvoiceUnpaid,
       invoiceId: str(job.booking?.invoice?.id),
@@ -1849,7 +1853,8 @@ export const listMyJobsByTab = async (
 };
 
 export const getJob = async (customerId: string, jobId: string) => {
-  const job = await getOwnedJob(customerId, jobId);
+  const { syncJobPinToServiceAddress } = await import('../property/property.service');
+  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
   const serialized = serializeJob(job);
   const pendingPartial = await prisma.traderPaymentRequest.findFirst({
     where: {
@@ -2081,7 +2086,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           displayName: q.trader.businessName || q.trader.user.fullName,
           fullName: q.trader.user.fullName,
           profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user.profilePhotoUrl ?? null,
-          avgRating: Number(q.trader.avgRating ?? 0),
+          avgRating: publicTraderRating(q.trader.avgRating, q.trader._count.ratingsReceived),
           reviewsCount: q.trader._count.ratingsReceived,
           topRated: q.trader.topRated,
           isVerified: q.trader.verificationStatus === 'VERIFIED',
@@ -2152,7 +2157,7 @@ export const listJobQuotes = async (customerId: string, jobId: string) => {
           displayName: visit.trader.businessName || visit.trader.user.fullName,
           fullName: visit.trader.user.fullName,
           profilePhotoUrl: visit.trader.profilePhotoUrl ?? visit.trader.user.profilePhotoUrl ?? null,
-          avgRating: Number(visit.trader.avgRating ?? 0),
+          avgRating: publicTraderRating(visit.trader.avgRating, visit.trader._count.ratingsReceived),
           reviewsCount: visit.trader._count.ratingsReceived,
           topRated: visit.trader.topRated,
           isVerified: visit.trader.verificationStatus === 'VERIFIED',
@@ -2190,7 +2195,8 @@ const buildCustomerJobView = async (
   jobId: string,
   expected?: 'COMPLETED' | 'CANCELLED'
 ) => {
-  const job = await getOwnedJob(customerId, jobId);
+  const { syncJobPinToServiceAddress } = await import('../property/property.service');
+  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
   const cancelled =
     job.status === JobStatus.CANCELLED || job.booking?.status === BookingStatus.CANCELLED;
   const invoice = job.booking?.invoice ?? null;
@@ -2862,7 +2868,7 @@ const buildCustomerJobView = async (
           displayName: q.trader.businessName || q.trader.user?.fullName,
           fullName: q.trader.user?.fullName,
           profilePhotoUrl: q.trader.profilePhotoUrl ?? q.trader.user?.profilePhotoUrl ?? null,
-          avgRating: Number(q.trader.avgRating ?? 0),
+          avgRating: publicTraderRating(q.trader.avgRating, q.trader._count?.ratingsReceived),
         }
         : null,
     })),
@@ -2899,7 +2905,7 @@ const buildCustomerJobView = async (
         name: traderName,
         location: traderLocation || job.city || '',
         avatar: job.trader.profilePhotoUrl || job.trader.user?.profilePhotoUrl || null,
-        rating: Number(job.trader.avgRating ?? 0),
+        rating: publicTraderRating(job.trader.avgRating, job.trader._count.ratingsReceived),
         reviewsCount: job.trader._count.ratingsReceived,
         isVerified: job.trader.verificationStatus === 'VERIFIED',
         conversationId: job.id,
@@ -3258,6 +3264,39 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
   return serialized;
 };
 
+/**
+ * Select Location screen. Saved addresses are suggestions.
+ * selectedAddress and map stay empty until the customer confirms a service address.
+ */
+export const getJobLocationSelection = async (customerId: string, jobId: string) => {
+  const { listAddresses, syncJobPinToServiceAddress } = await import('../property/property.service');
+  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
+  const suggestedAddresses = await listAddresses(customerId);
+  const selectedAddress = job.addressId
+    ? suggestedAddresses.find((address) => address.id === job.addressId) ?? null
+    : null;
+  const latitude = selectedAddress?.latitude ?? job.latitude;
+  const longitude = selectedAddress?.longitude ?? job.longitude;
+  const hasMapPin =
+    Boolean(selectedAddress) &&
+    latitude != null &&
+    longitude != null &&
+    Number.isFinite(Number(latitude)) &&
+    Number.isFinite(Number(longitude));
+
+  return {
+    jobId: job.id,
+    serviceAddressSelected: Boolean(selectedAddress),
+    preselectDefaultAddress: false,
+    currentLocationRequiresConfirmation: true,
+    selectedAddress,
+    suggestedAddresses,
+    map: hasMapPin
+      ? { latitude: Number(latitude), longitude: Number(longitude) }
+      : null,
+  };
+};
+
 export const setJobLocation = async (
   customerId: string,
   jobId: string,
@@ -3319,7 +3358,8 @@ const resolveOwnedAddress = async (customerId: string, addressId: string) => {
     where: { id: addressId, userId: customerId },
   });
   if (!address) throw new NotFoundError('Address not found.');
-  return address;
+  const { ensureAddressPinMatchesPlace } = await import('../property/property.service');
+  return ensureAddressPinMatchesPlace(customerId, address.id);
 };
 
 /**
@@ -3447,7 +3487,11 @@ export const publishJob = async (
     }
 
     let job = existing;
-    if (existing.addressId !== address.id) {
+    if (
+      existing.addressId !== address.id ||
+      existing.latitude !== address.latitude ||
+      existing.longitude !== address.longitude
+    ) {
       job = await prisma.job.update({
         where: { id: jobId },
         data: {
@@ -3932,7 +3976,8 @@ const getOwnedPendingSiteVisitRequest = async (
   jobId: string,
   requestId: string
 ) => {
-  const job = await getOwnedJob(customerId, jobId);
+  const { syncJobPinToServiceAddress } = await import('../property/property.service');
+  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
   const request = await prisma.traderSiteVisitRequest.findFirst({
     where: {
       id: requestId,
@@ -4991,6 +5036,14 @@ export const getSimpleJobFormConfig = async (
     quoteType: siteVisitEnabled ? 'ONSITE' : 'REMOTE',
     fixedTimeSlotLabel,
     categories: traderCategories,
+    locationSelection: {
+      required: true,
+      preselectDefaultAddress: false,
+      savedAddressesAreSuggestions: true,
+      currentLocationRequiresConfirmation: true,
+      mapUsesSelectedServiceAddress: true,
+      locationPathTemplate: '/jobs/{jobId}/location',
+    },
   };
 };
 

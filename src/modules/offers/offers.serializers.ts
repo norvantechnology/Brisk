@@ -6,6 +6,7 @@ import {
   serializeDisplayMoney,
 } from '../../services/currency.service';
 import { resolveSiteVisitFee } from '../jobs/jobs.form-config';
+import { publicTraderRating } from '../../utils/trader-rating';
 
 const offerSubcategorySiteVisitFee = (
   sub?: { siteVisitEnabled?: boolean; siteVisitFee?: { toString(): string } | number | null } | null
@@ -218,7 +219,7 @@ export const serializeOffer = (offer: OfferRecord) => {
           fullName: offer.trader.user.fullName,
           /** Display name for offer cards (business or person). */
           displayName: offer.trader.businessName || offer.trader.user.fullName,
-          avgRating: Number(offer.trader.avgRating),
+          avgRating: publicTraderRating(offer.trader.avgRating, offer.trader._count?.ratingsReceived),
           reviewsCount: offer.trader._count?.ratingsReceived ?? 0,
           topRated: offer.trader.topRated,
           isVerified: offer.trader.verificationStatus === VerificationStatus.VERIFIED,

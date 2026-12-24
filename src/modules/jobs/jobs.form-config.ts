@@ -409,6 +409,18 @@ export const buildJobFormConfig = (input: {
     nextAfterLocation,
     addressesPath: 'GET /addresses',
     createAddressPath: 'POST /addresses',
+    /**
+     * Select Location: saved addresses and current location are suggestions only.
+     * The job keeps no service address until the customer confirms one.
+     */
+    locationSelection: {
+      required: true,
+      preselectDefaultAddress: false,
+      savedAddressesAreSuggestions: true,
+      currentLocationRequiresConfirmation: true,
+      mapUsesSelectedServiceAddress: true,
+      locationPathTemplate: '/jobs/{jobId}/location',
+    },
     payScreen: {
       viewJobPathTemplate: '/jobs/{jobId}',
     },

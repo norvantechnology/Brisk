@@ -48,6 +48,9 @@ const jobRescheduleAuth = [authMiddleware, roleMiddleware(['CUSTOMER', 'TRADER']
  *       - `showMinBudget` / `showMaxBudget` — default paint (REMOTE); re-read visibility when user switches card
  *       - `siteVisitFee.amount` — from admin subcategory (0 if unset); mobile owns badge/CTA copy
  *       - `nextAfterLocation` — navigation key only: `SITE_VISIT_PAY_FEE` or `WAITING_FOR_QUOTES`
+ *       - `locationSelection.preselectDefaultAddress` — false; customer must confirm the service address
+ *       - `locationSelection.currentLocationRequiresConfirmation` — true
+ *       - `locationSelection.mapUsesSelectedServiceAddress` — true
  *       - `flowSteps[]` — step **keys** only (labels/CTAs empty — app owns copy)
  *
  *       **Dynamic only:** Figma is visual reference. API does not invent fees or marketing text.
@@ -1079,6 +1082,8 @@ router.patch('/:id', ...customerOnly, validate(updateJobSchema), controller.upda
  *       - bearerAuth: []
  *     description: |
  *       **Mobile screen:** Select Location (saved Home / Work / Other **or** map search).
+ *       Saved addresses are suggestions. Do not attach the default address until the customer confirms it.
+ *       Load suggestions with `GET /jobs/{id}/location`. The map uses the confirmed service address pin.
  *
  *       **Auth:** Customer Bearer; job must belong to the customer.
  *
@@ -1091,6 +1096,8 @@ router.patch('/:id', ...customerOnly, validate(updateJobSchema), controller.upda
  *       **Note:** You can skip this call and pass the same fields on `POST /jobs/{id}/publish` instead.
  *
  *       Copies address line, city, eircode, lat/lng onto the job.
+ *       The map pin is taken from the selected service address. A phone GPS pin
+ *       that does not match that address is replaced with the service-address location.
  *       After success, `nextSteps.canPublish=true` when status is DRAFT.
  *     parameters:
  *       - in: path
@@ -1129,6 +1136,36 @@ router.patch('/:id', ...customerOnly, validate(updateJobSchema), controller.upda
  *       404:
  *         description: Job or address not found (addressId must belong to the customer).
  */
+/**
+ * @swagger
+ * /jobs/{id}/location:
+ *   get:
+ *     summary: Select Location — suggestions only until the customer confirms a service address
+ *     tags: ['Customer / Jobs']
+ *     security:
+ *       - bearerAuth: []
+ *     description: |
+ *       Saved addresses are suggestions. `selectedAddress` and `map` stay null until
+ *       `PUT /jobs/{id}/location` confirms the service address for this job.
+ *       The default saved address is not preselected. Current location becomes the
+ *       service address only when the app sends that confirmed place.
+ *       After confirmation, `map` is the pin of the selected service address.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Location suggestions and the confirmed service address, if any.
+ */
+router.get(
+  '/:id/location',
+  ...customerOnly,
+  validate(jobIdParamSchema),
+  controller.getJobLocationSelection
+);
+
 router.put(
   '/:id/location',
   ...customerOnly,
@@ -1157,6 +1194,9 @@ router.put(
  *          backend **creates** the address, attaches it to the job, then publishes
  *       3. `{ "location": { ... } }` — same as `address` (alias)
  *       4. `{}` — only if job already has addressId
+ *
+ *       Job map coordinates follow the service address text. They are not taken from
+ *       the customer's current phone location when that pin is a different place.
  *
  *       **Requirements:**
  *       - One of the address options above

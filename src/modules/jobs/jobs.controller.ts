@@ -223,6 +223,10 @@ export const updateJob = async (
   }
 };
 
+export const getJobLocationSelection = respond(200, 'Job location retrieved successfully.', (req) =>
+  jobsService.getJobLocationSelection(req.user!.id, req.params.id)
+);
+
 export const setJobLocation = async (
   req: AuthenticatedRequest,
   res: Response,

@@ -4,6 +4,7 @@ import { runQuoteMilestoneTests } from './unit/quote-milestones.test';
 import { runPromoEligibilityTests } from './unit/promo-eligibility.test';
 import { runMaterialDeleteLockTests } from './unit/material-delete-lock.test';
 import { runDurationLabelTests } from './unit/duration-label.test';
+import { runServiceAddressPinTests } from './unit/service-address-pin.test';
 
 async function main() {
   const startTime = Date.now();
@@ -60,6 +61,14 @@ async function main() {
     passed += durationCount;
   } catch (err: any) {
     console.error('❌ Duration Label Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const pinCount = runServiceAddressPinTests();
+    passed += pinCount;
+  } catch (err: any) {
+    console.error('❌ Service Address Pin Test Failed:', err.message);
     failed += 1;
   }
 

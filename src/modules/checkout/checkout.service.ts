@@ -1,4 +1,5 @@
 import { resolveJobPaymentDetails, formatPaymentMethodLabel, isKlarnaMethod } from '../jobs/job-payment-details';
+import { publicTraderRating } from '../../utils/trader-rating';
 import {
   resolveCategoryIconUrl,
   resolveSubcategoryIconUrl,
@@ -695,7 +696,7 @@ const serializeInvoice = (invoice: InvoiceWithRelations) => {
           businessName: trader.businessName,
           fullName: trader.user?.fullName ?? null,
           displayName: trader.businessName || trader.user?.fullName || null,
-          avgRating: Number(trader.avgRating ?? 0),
+          avgRating: publicTraderRating(trader.avgRating, trader._count?.ratingsReceived),
           reviewsCount: trader._count?.ratingsReceived ?? 0,
           topRated: trader.topRated,
           isVerified: trader.verificationStatus === 'VERIFIED',
@@ -856,7 +857,7 @@ const buildReceipt = async (paymentId: string, userId: string) => {
           businessName: trader.businessName,
           fullName: trader.user?.fullName ?? null,
           displayName: trader.businessName || trader.user?.fullName || null,
-          avgRating: Number(trader.avgRating ?? 0),
+          avgRating: publicTraderRating(trader.avgRating, trader._count?.ratingsReceived),
           reviewsCount: trader._count?.ratingsReceived ?? 0,
           isVerified: trader.verificationStatus === 'VERIFIED',
         }

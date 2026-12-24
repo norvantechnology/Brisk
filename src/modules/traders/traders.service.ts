@@ -16,6 +16,7 @@ import { getSupportWebviewLinks } from '../../utils/public-urls';
 import { assertActiveCurrency } from '../../services/currency.service';
 import { describePersonalId } from './personal-id';
 import { listTraderCategoriesWithState } from './onboarding/onboarding.service';
+import { compareFeaturedTraders, liveTraderRating, publicTraderRating } from '../../utils/trader-rating';
 import { buildPaginationMeta, parsePageLimit } from '../../utils/pagination';
 import {
   normalizeMediaUrl,
@@ -113,7 +114,7 @@ export const getTraderProfile = async (userId: string) => {
         select: { id: true, status: true, documentRule: { select: { required: true } } },
       },
       _count: {
-        select: { offers: true },
+        select: { offers: true, ratingsReceived: true },
       },
     },
   });
@@ -177,7 +178,7 @@ export const getTraderProfile = async (userId: string) => {
     coverImageUrl: trader.coverImageUrl,
     yearsExperience: trader.yearsExperience,
     jobsDoneCount: trader.jobsDoneCount,
-    avgRating: Number(trader.avgRating),
+    avgRating: publicTraderRating(trader.avgRating, trader._count?.ratingsReceived),
     topRated: trader.topRated,
     verificationStatus: trader.verificationStatus,
     status: trader.status,
@@ -520,14 +521,6 @@ export const listFeaturedTraders = async (
   const [rows, trendingJobs, pendingRating] = await Promise.all([
     prisma.trader.findMany({
       where,
-      orderBy: [
-        { avgRating: 'desc' },
-        { ratingsReceived: { _count: 'desc' } },
-        { topRated: 'desc' },
-        { jobsDoneCount: 'desc' },
-        { createdAt: 'desc' },
-      ],
-      take: query.traderLimit ?? DEFAULT_FEATURED_TRADER_LIMIT,
       select: {
         id: true,
         businessName: true,
@@ -538,6 +531,7 @@ export const listFeaturedTraders = async (
         jobsDoneCount: true,
         city: true,
         createdAt: true,
+        ratingsReceived: { select: { stars: true } },
         user: { select: { fullName: true, profilePhotoUrl: true } },
         category: {
           select: {
@@ -583,7 +577,6 @@ export const listFeaturedTraders = async (
             },
           },
         },
-        _count: { select: { ratingsReceived: true } },
       },
     }),
     listTrendingJobs(query.trendingLimit ?? DEFAULT_TRENDING_LIMIT, query.categoryId),
@@ -600,8 +593,16 @@ export const listFeaturedTraders = async (
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
+  const ranked = rows
+    .map((t) => {
+      const live = liveTraderRating(t.ratingsReceived.map((review) => review.stars));
+      return { ...t, avgRating: live.avgRating, reviewsCount: live.reviewsCount };
+    })
+    .sort(compareFeaturedTraders)
+    .slice(0, query.traderLimit ?? DEFAULT_FEATURED_TRADER_LIMIT);
+
   return {
-    featuredTraders: rows.map((t) => {
+    featuredTraders: ranked.map((t) => {
       const categoryMap = new Map<string, NonNullable<typeof t.category>>();
       if (t.category) {
         categoryMap.set(t.category.id, t.category);
@@ -637,8 +638,8 @@ export const listFeaturedTraders = async (
         businessName: t.businessName,
         profilePhotoUrl: t.profilePhotoUrl || t.user.profilePhotoUrl || null,
         categories,
-        avgRating: t._count.ratingsReceived > 0 ? Number(t.avgRating) : 0,
-        reviewsCount: t._count.ratingsReceived,
+        avgRating: t.avgRating,
+        reviewsCount: t.reviewsCount,
         topRated: t.topRated,
         isVerified: true,
         yearsExperience: t.yearsExperience ?? 0,

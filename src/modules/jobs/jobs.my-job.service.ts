@@ -17,6 +17,8 @@ import {
   toCalendarDateKey,
   calendarDateFromKey,
 } from '../../utils/calendar-date';
+import { publicTraderRating } from '../../utils/trader-rating';
+import { syncJobPinToServiceAddress } from '../property/property.service';
 import {
   getCurrencyMeta,
   asBriskCurrency,
@@ -394,7 +396,7 @@ export const getJobQuoteDetail = async (
         bio: vt.bio,
         location: [vt.city, vt.county, vt.country].filter(Boolean).join(', '),
         yearsExperience: vt.yearsExperience ?? 0,
-        avgRating: Number(vt.avgRating ?? 0),
+        avgRating: publicTraderRating(vt.avgRating, vt._count.ratingsReceived),
         reviewsCount: vt._count.ratingsReceived,
         jobsCompleted: vJobsCompleted,
         isTopRated: vt.topRated,
@@ -754,7 +756,7 @@ export const getJobQuoteDetail = async (
       bio: t.bio,
       location: [t.city, t.county, t.country].filter(Boolean).join(', '),
       yearsExperience: t.yearsExperience ?? 0,
-      avgRating: Number(t.avgRating ?? 0),
+      avgRating: publicTraderRating(t.avgRating, t._count.ratingsReceived),
       reviewsCount: t._count.ratingsReceived,
       jobsCompleted,
       isTopRated: t.topRated,
@@ -781,7 +783,7 @@ export const getJobQuoteDetail = async (
 type MilestoneStatus = 'COMPLETED' | 'CURRENT' | 'PENDING' | 'CANCELLED';
 
 export const getJobProgress = async (customerId: string, jobId: string) => {
-  const job = await prisma.job.findFirst({
+  let job = await prisma.job.findFirst({
     where: { id: jobId, customerId },
     select: {
       ...customerJobAmountSelect,
@@ -791,6 +793,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
       description: true,
       scheduledDate: true,
       timeSlot: true,
+      addressId: true,
       addressLine: true,
       city: true,
       postcode: true,
@@ -856,6 +859,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     },
   });
   if (!job) throw new NotFoundError('Job not found.');
+  job = await syncJobPinToServiceAddress(customerId, job);
 
   const [acceptedQuote, lastInvoicePayment, lastPaidRequest] = await Promise.all([
     prisma.quote.findFirst({
@@ -1047,7 +1051,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
         name: traderName(job.trader),
         profilePhotoUrl: job.trader.profilePhotoUrl ?? job.trader.user.profilePhotoUrl ?? null,
         phone: booking && !cancelled ? job.trader.user.mobileNumber : null,
-        avgRating: Number(job.trader.avgRating ?? 0),
+        avgRating: publicTraderRating(job.trader.avgRating, job.trader._count.ratingsReceived),
         reviewsCount: job.trader._count.ratingsReceived,
         isTopRated: job.trader.topRated,
       }
