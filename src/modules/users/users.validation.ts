@@ -27,10 +27,16 @@ export const updateProfileSchema = z.object({
   }),
 });
 
+/** Accepts "phone" as an alias of "mobile". */
+const contactUpdateTypeSchema = z.preprocess(
+  (v) => (v === 'phone' ? 'mobile' : v),
+  z.enum(['email', 'mobile'])
+);
+
 export const requestContactUpdateOtpSchema = z.object({
   body: z
     .object({
-      type: z.enum(['email', 'mobile']),
+      type: contactUpdateTypeSchema,
       newValue: z.string().trim().min(1, 'New email or mobile number is required'),
     })
     .superRefine((data, ctx) => {
@@ -58,7 +64,7 @@ export const requestContactUpdateOtpSchema = z.object({
 
 export const verifyContactUpdateOtpSchema = z.object({
   body: z.object({
-    type: z.enum(['email', 'mobile']),
+    type: contactUpdateTypeSchema,
     otp: z
       .string()
       .trim()
