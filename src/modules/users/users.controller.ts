@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import * as usersService from './users.service';
+import * as contactUpdateService from './contact-update.service';
 import { sendResponse } from '../../utils/apiResponse';
 import { AuthenticatedRequest } from '../../middlewares/auth.middleware';
 
@@ -51,6 +52,48 @@ export const updateProfile = async (
       statusCode: 200,
       message: 'Profile updated successfully.',
       data: { profile },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const requestContactUpdateOtp = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await contactUpdateService.requestContactUpdateOtp(req.user!.id, req.body);
+    sendResponse({
+      res,
+      statusCode: 200,
+      message:
+        req.body.type === 'email'
+          ? 'OTP sent to your new email address.'
+          : 'OTP sent to your new mobile number.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyContactUpdateOtp = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const updatedUser = await contactUpdateService.verifyContactUpdateOtp(req.user!.id, req.body);
+    sendResponse({
+      res,
+      statusCode: 200,
+      message:
+        req.body.type === 'email'
+          ? 'Email updated successfully.'
+          : 'Mobile number updated successfully.',
+      data: updatedUser,
     });
   } catch (error) {
     next(error);

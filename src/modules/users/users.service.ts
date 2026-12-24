@@ -1,6 +1,6 @@
 import { DeletionRequestStatus } from '@prisma/client';
 import { prisma } from '../../config/database';
-import { ConflictError, NotFoundError } from '../../utils/errors';
+import { NotFoundError } from '../../utils/errors';
 import type { DeactivateAccountInput, UpdateProfileInput } from './users.validation';
 import { createAccountDeletionRequest } from './account-deletion.service';
 import { withSplitMobileFields } from '../../utils/phone';
@@ -110,15 +110,6 @@ export const updateUserProfile = async (userId: string, input: UpdateProfileInpu
     throw new NotFoundError('User not found.');
   }
 
-  if (input.mobileNumber && input.mobileNumber !== user.mobileNumber) {
-    const mobileTaken = await prisma.user.findUnique({
-      where: { mobileNumber: input.mobileNumber },
-    });
-    if (mobileTaken && mobileTaken.id !== userId) {
-      throw new ConflictError('Mobile number is already registered to another account.');
-    }
-  }
-
   if (input.preferredCurrency) {
     await assertActiveCurrency(input.preferredCurrency);
   }
@@ -127,7 +118,6 @@ export const updateUserProfile = async (userId: string, input: UpdateProfileInpu
     where: { id: userId },
     data: {
       fullName: input.fullName,
-      mobileNumber: input.mobileNumber,
       alternatePhone: input.alternatePhone,
       city: input.city,
       country: input.country,
@@ -138,10 +128,6 @@ export const updateUserProfile = async (userId: string, input: UpdateProfileInpu
       emailNotifications: input.emailNotifications,
       smsAlerts: input.smsAlerts,
       promoNotifications: input.promoNotifications,
-      mobileVerified:
-        input.mobileNumber && input.mobileNumber !== user.mobileNumber
-          ? false
-          : undefined,
     },
     select: {
       id: true,
@@ -166,8 +152,6 @@ export const updateUserProfile = async (userId: string, input: UpdateProfileInpu
   return withSplitMobileFields({
     ...updatedUser,
     emailLocked: true,
-    mobileReverificationRequired:
-      input.mobileNumber !== undefined && input.mobileNumber !== user.mobileNumber,
   });
 };
 

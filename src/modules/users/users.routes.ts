@@ -2,7 +2,12 @@ import { Router } from 'express';
 import * as usersController from './users.controller';
 import { validate } from '../../middlewares/validate.middleware';
 import { authMiddleware } from '../../middlewares/auth.middleware';
-import { updateProfileSchema, deactivateAccountSchema } from './users.validation';
+import {
+  updateProfileSchema,
+  deactivateAccountSchema,
+  requestContactUpdateOtpSchema,
+  verifyContactUpdateOtpSchema,
+} from './users.validation';
 
 const router = Router();
 
@@ -83,6 +88,87 @@ router.get('/me/stats', usersController.getStats);
  *         description: Profile updated. Same flat shape as GET /users/me (mobileCountryCode + local mobileNumber).
  */
 router.patch('/me', validate(updateProfileSchema), usersController.updateProfile);
+
+/**
+ * @swagger
+ * /users/me/contact-update/request-otp:
+ *   post:
+ *     summary: Request OTP to update email address or mobile number
+ *     tags: ['Customer / Profile']
+ *     security:
+ *       - bearerAuth: []
+ *     description: |
+ *       Sends a 6-digit OTP to the **new** email address (`type: "email"`).
+ *       Call this same endpoint again after the 60-second cooldown to resend.
+ *       **Note:** `type: "mobile"` is currently disabled (returns 400) until an SMS provider is wired.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [type, newValue]
+ *             properties:
+ *               type:
+ *                 type: string
+ *                 enum: [email, mobile]
+ *                 example: email
+ *               newValue:
+ *                 type: string
+ *                 example: newemail@example.com
+ *     responses:
+ *       200:
+ *         description: OTP sent to the new email or mobile number.
+ *       409:
+ *         description: Email or mobile number is already registered to another account.
+ *       429:
+ *         description: Resend cooldown active.
+ */
+router.post(
+  '/me/contact-update/request-otp',
+  validate(requestContactUpdateOtpSchema),
+  usersController.requestContactUpdateOtp
+);
+
+/**
+ * @swagger
+ * /users/me/contact-update/verify-otp:
+ *   post:
+ *     summary: Verify OTP and automatically update email address or mobile number
+ *     tags: ['Customer / Profile']
+ *     security:
+ *       - bearerAuth: []
+ *     description: |
+ *       Verifies the 6-digit OTP, updates the user's email or mobile number automatically in the database
+ *       (no need to call `PATCH /users/me`), and returns the flat user profile object directly in `data`.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [type, otp]
+ *             properties:
+ *               type:
+ *                 type: string
+ *                 enum: [email, mobile]
+ *                 example: email
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email or mobile number updated. Flat user profile returned directly in `data`.
+ *       400:
+ *         description: Invalid or expired OTP.
+ *       409:
+ *         description: Email or mobile number is already registered to another account.
+ */
+router.post(
+  '/me/contact-update/verify-otp',
+  validate(verifyContactUpdateOtpSchema),
+  usersController.verifyContactUpdateOtp
+);
 
 /**
  * @swagger
