@@ -9,6 +9,7 @@ import {
   CountyCoverageOverviewItem,
 } from './admin-property-suppliers.types';
 import {
+  syncAllSuppliersToUtilityProviders,
   syncSingleSupplierToUtilityProviders,
   deactivateSupplierInUtilityProviders,
 } from '../../property/property-supplier-sync.service';
@@ -246,10 +247,14 @@ export const updateCategory = async (id: string, input: UpdatePropertySupplierCa
     data.isActive = input.isActive;
   }
 
-  return db.propertySupplierCategory.update({
+  const updated = await db.propertySupplierCategory.update({
     where: { id },
     data,
   });
+
+  await syncAllSuppliersToUtilityProviders(prisma, true).catch(() => {});
+
+  return updated;
 };
 
 export const deleteCategory = async (id: string) => {

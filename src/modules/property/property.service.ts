@@ -757,7 +757,9 @@ const serializeSubscription = (
     matchedSupplier?.coverageSummary ||
     sub.utilityProvider.description;
   const logoUrl = normalizeMediaUrl(matchedSupplier?.logoUrl || sub.utilityProvider.logoUrl);
-  const iconUrl = resolveUtilityIconUrl(matchedSupplier?.iconUrl || sub.utilityProvider.iconUrl);
+  const iconUrl = resolveUtilityIconUrl(
+    matchedSupplier?.iconUrl || matchedSupplier?.category?.iconUrl || sub.utilityProvider.iconUrl
+  );
 
   return {
     id: sub.id,
@@ -867,7 +869,7 @@ export const getPropertyDetail = async (userId: string, id: string) => {
       where: { isActive: true },
       include: {
         category: {
-          select: { id: true, name: true, code: true, slug: true },
+          select: { id: true, name: true, code: true, slug: true, iconUrl: true },
         },
       },
     })
@@ -878,7 +880,9 @@ export const getPropertyDetail = async (userId: string, id: string) => {
     const matchedSupplier = findMatchingPropertySupplier(provider, propertySuppliers);
     const displayName = matchedSupplier?.name || provider.name;
     const logoUrl = normalizeMediaUrl(matchedSupplier?.logoUrl || provider.logoUrl);
-    const iconUrl = resolveUtilityIconUrl(matchedSupplier?.iconUrl || provider.iconUrl);
+    const iconUrl = resolveUtilityIconUrl(
+      matchedSupplier?.iconUrl || matchedSupplier?.category?.iconUrl || provider.iconUrl
+    );
     const description =
       matchedSupplier?.description ||
       matchedSupplier?.typicalService ||
