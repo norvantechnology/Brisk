@@ -23,6 +23,7 @@ export interface PropertySupplierMatch {
     code: string;
     slug: string;
     iconUrl?: string | null;
+    isActive?: boolean;
   } | null;
 }
 
@@ -119,6 +120,166 @@ export const findMatchingPropertySupplier = (
   return null;
 };
 
+type SupplierService = { serviceType: string; serviceLabel: string };
+
+const SUPPLIER_CATEGORY_SELECT = {
+  id: true,
+  name: true,
+  code: true,
+  slug: true,
+  iconUrl: true,
+  isActive: true,
+} as const;
+
+/** A supplier is shown in the app only when both the supplier and its category are active. */
+const isSupplierLive = (supplier: PropertySupplierMatch): boolean =>
+  supplier.isActive && supplier.category?.isActive !== false;
+
+const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierService[] => {
+  const services: SupplierService[] = [];
+  const catCode = supplier.category?.code?.toUpperCase();
+
+  if (catCode === 'ENERGY') {
+    if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
+      services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
+    }
+    if (supplier.providesGas) {
+      services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
+    }
+  } else if (catCode === 'WASTE_MANAGEMENT') {
+    services.push({ serviceType: 'bins', serviceLabel: 'Bins' });
+  } else if (catCode === 'BROADBAND') {
+    services.push({ serviceType: 'broadband', serviceLabel: 'Broadband' });
+  } else if (catCode === 'INSURANCE') {
+    services.push({ serviceType: 'insurance', serviceLabel: 'Home Insurance' });
+  } else {
+    const sType = catCode ? catCode.toLowerCase() : 'other';
+    services.push({ serviceType: sType, serviceLabel: supplier.category?.name || 'Other' });
+  }
+
+  return services;
+};
+
+const sameName = (a?: string | null, b?: string | null): boolean =>
+  Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+
+const claimKey = (name: string, serviceType: string) =>
+  `${name.trim().toLowerCase()}|${serviceType.toLowerCase()}`;
+
+const buildClaimedKeys = (suppliers: PropertySupplierMatch[]): Set<string> => {
+  const keys = new Set<string>();
+  for (const s of suppliers) {
+    for (const service of resolveSupplierServices(s)) {
+      keys.add(claimKey(s.name, service.serviceType));
+    }
+  }
+  return keys;
+};
+
+const findProviderForService = (
+  providers: any[],
+  supplier: PropertySupplierMatch,
+  serviceType: string,
+  previousName?: string
+) => {
+  const sameType = providers.filter(
+    (p: any) => p.serviceType.toLowerCase() === serviceType.toLowerCase()
+  );
+  return (
+    sameType.find((p: any) => p.id === supplier.id) ||
+    (previousName ? sameType.find((p: any) => sameName(p.name, previousName)) : undefined) ||
+    sameType.find((p: any) => findMatchingPropertySupplier(p, [supplier]) !== null)
+  );
+};
+
+/**
+ * Hides this supplier's providers for service types it no longer offers
+ * (supplier/category inactive, providesGas switched off, category changed).
+ * Only rows owned by id or exact name are touched; rows another live supplier still claims are kept.
+ */
+const deactivateDroppedServices = async (
+  db: any,
+  providers: any[],
+  supplier: PropertySupplierMatch,
+  offered: SupplierService[],
+  claimed: Set<string>,
+  previousName?: string
+) => {
+  const offeredTypes = new Set(offered.map((s) => s.serviceType.toLowerCase()));
+  for (const p of providers) {
+    if (!p.isActive || offeredTypes.has(p.serviceType.toLowerCase())) continue;
+    const owned =
+      p.id === supplier.id || sameName(p.name, supplier.name) || sameName(p.name, previousName);
+    if (!owned || claimed.has(claimKey(p.name, p.serviceType))) continue;
+    await db.utilityProvider.update({ where: { id: p.id }, data: { isActive: false } });
+    p.isActive = false;
+  }
+};
+
+const upsertSupplierProviders = async (
+  db: any,
+  providers: any[],
+  existingById: Map<string, any>,
+  supplier: PropertySupplierMatch,
+  claimed: Set<string>,
+  previousName?: string
+): Promise<any[]> => {
+  if (!isSupplierLive(supplier)) {
+    await deactivateDroppedServices(db, providers, supplier, [], claimed, previousName);
+    return [];
+  }
+
+  const services = resolveSupplierServices(supplier);
+  await deactivateDroppedServices(db, providers, supplier, services, claimed, previousName);
+
+  const targetDescription =
+    supplier.description || supplier.typicalService || supplier.coverageSummary || null;
+  const targetIconUrl = supplier.iconUrl || supplier.category?.iconUrl || null;
+  const result: any[] = [];
+
+  for (const service of services) {
+    const matched = findProviderForService(providers, supplier, service.serviceType, previousName);
+
+    if (matched) {
+      const updated = await db.utilityProvider.update({
+        where: { id: matched.id },
+        data: {
+          name: supplier.name,
+          serviceLabel: service.serviceLabel,
+          description: targetDescription || matched.description,
+          logoUrl: supplier.logoUrl || matched.logoUrl,
+          iconUrl: targetIconUrl || matched.iconUrl,
+          displayOrder: supplier.displayOrder ?? matched.displayOrder,
+          isActive: true,
+        },
+      });
+      Object.assign(matched, updated);
+      result.push(updated);
+    } else {
+      // Use supplier.id if available and not yet taken; else generate randomUUID
+      const providerId = existingById.has(supplier.id) ? randomUUID() : supplier.id;
+      const created = await db.utilityProvider.create({
+        data: {
+          id: providerId,
+          name: supplier.name,
+          serviceType: service.serviceType,
+          serviceLabel: service.serviceLabel,
+          description: targetDescription,
+          logoUrl: supplier.logoUrl || null,
+          iconUrl: targetIconUrl,
+          displayOrder: supplier.displayOrder ?? 0,
+          isActive: true,
+        },
+      });
+      existingById.set(created.id, created);
+      providers.push(created);
+      result.push(created);
+    }
+  }
+
+  return result;
+};
+
 let lastSyncTimestamp = 0;
 const SYNC_CACHE_TTL_MS = 30000; // 30 seconds
 
@@ -140,19 +301,18 @@ export const syncAllSuppliersToUtilityProviders = async (
   lastSyncTimestamp = now;
 
   try {
-    const suppliers: PropertySupplierMatch[] = await db.propertySupplier.findMany({
-      where: { isActive: true },
+    const allSuppliers: PropertySupplierMatch[] = await db.propertySupplier.findMany({
       include: {
-        category: {
-          select: { id: true, name: true, code: true, slug: true, iconUrl: true },
-        },
+        category: { select: SUPPLIER_CATEGORY_SELECT },
       },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
 
-    if (!suppliers || suppliers.length === 0) {
+    if (!allSuppliers || allSuppliers.length === 0) {
       return;
     }
+
+    const suppliers = allSuppliers.filter(isSupplierLive);
 
     const existingProviders = await db.utilityProvider.findMany();
     const existingById = new Map<string, any>(existingProviders.map((p: any) => [p.id, p]));
@@ -211,77 +371,12 @@ export const syncAllSuppliersToUtilityProviders = async (
       }
     }
 
-    for (const supplier of suppliers) {
-      const services: Array<{ serviceType: string; serviceLabel: string }> = [];
-      const catCode = supplier.category?.code?.toUpperCase();
+    const claimed = buildClaimedKeys(suppliers);
+    // Inactive suppliers first, so a live supplier sharing a provider row always ends active.
+    const ordered = [...allSuppliers.filter((s) => !isSupplierLive(s)), ...suppliers];
 
-      if (catCode === 'ENERGY') {
-        if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
-          services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
-        }
-        if (supplier.providesGas) {
-          services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
-        }
-      } else if (catCode === 'WASTE_MANAGEMENT') {
-        services.push({ serviceType: 'bins', serviceLabel: 'Bins' });
-      } else if (catCode === 'BROADBAND') {
-        services.push({ serviceType: 'broadband', serviceLabel: 'Broadband' });
-      } else if (catCode === 'INSURANCE') {
-        services.push({ serviceType: 'insurance', serviceLabel: 'Home Insurance' });
-      } else {
-        const sType = catCode ? catCode.toLowerCase() : 'other';
-        services.push({ serviceType: sType, serviceLabel: supplier.category?.name || 'Other' });
-      }
-
-      for (const service of services) {
-        // Find if a utility provider already exists for this service
-        let matched = existingProviders.find((p: any) => {
-          if (p.serviceType.toLowerCase() !== service.serviceType.toLowerCase()) return false;
-          if (p.id === supplier.id) return true;
-          return findMatchingPropertySupplier(p, [supplier]) !== null;
-        });
-
-        const targetDescription =
-          supplier.description || supplier.typicalService || supplier.coverageSummary || null;
-        const targetIconUrl = supplier.iconUrl || supplier.category?.iconUrl || null;
-
-        if (matched) {
-          // Update existing provider with latest data from admin panel
-          await db.utilityProvider.update({
-            where: { id: matched.id },
-            data: {
-              name: supplier.name,
-              serviceLabel: service.serviceLabel,
-              description: targetDescription || matched.description,
-              logoUrl: supplier.logoUrl || matched.logoUrl,
-              iconUrl: targetIconUrl || matched.iconUrl,
-              displayOrder: supplier.displayOrder ?? matched.displayOrder,
-              isActive: supplier.isActive,
-            },
-          });
-        } else {
-          // Create new utility provider
-          // Use supplier.id if available and not yet taken; else generate randomUUID
-          const providerId = existingById.has(supplier.id) ? randomUUID() : supplier.id;
-
-          const created = await db.utilityProvider.create({
-            data: {
-              id: providerId,
-              name: supplier.name,
-              serviceType: service.serviceType,
-              serviceLabel: service.serviceLabel,
-              description: targetDescription,
-              logoUrl: supplier.logoUrl || null,
-              iconUrl: targetIconUrl,
-              displayOrder: supplier.displayOrder ?? 0,
-              isActive: supplier.isActive,
-            },
-          });
-
-          existingById.set(created.id, created);
-          existingProviders.push(created);
-        }
-      }
+    for (const supplier of ordered) {
+      await upsertSupplierProviders(db, existingProviders, existingById, supplier, claimed);
     }
   } catch (error) {
     logger.warn('Failed to sync property listed suppliers with utility providers:', { error });
@@ -293,16 +388,15 @@ export const syncAllSuppliersToUtilityProviders = async (
  */
 export const syncSingleSupplierToUtilityProviders = async (
   supplierId: string,
-  db: any = prisma
+  db: any = prisma,
+  options: { previousName?: string } = {}
 ): Promise<any[]> => {
   lastSyncTimestamp = 0; // Invalidate cache
   try {
     const supplier: PropertySupplierMatch | null = await db.propertySupplier.findUnique({
       where: { id: supplierId },
       include: {
-        category: {
-          select: { id: true, name: true, code: true, slug: true, iconUrl: true },
-        },
+        category: { select: SUPPLIER_CATEGORY_SELECT },
       },
     });
 
@@ -310,76 +404,39 @@ export const syncSingleSupplierToUtilityProviders = async (
 
     const existingProviders = await db.utilityProvider.findMany();
     const existingById = new Map<string, any>(existingProviders.map((p: any) => [p.id, p]));
-    const result: any[] = [];
 
-    const services: Array<{ serviceType: string; serviceLabel: string }> = [];
-    const catCode = supplier.category?.code?.toUpperCase();
+    const namesakeNames = [supplier.name, options.previousName].filter(
+      (n): n is string => Boolean(n && n.trim())
+    );
+    const namesakes: PropertySupplierMatch[] = await db.propertySupplier.findMany({
+      where: {
+        id: { not: supplier.id },
+        isActive: true,
+        OR: namesakeNames.map((n) => ({ name: { equals: n.trim(), mode: 'insensitive' } })),
+      },
+      include: {
+        category: { select: SUPPLIER_CATEGORY_SELECT },
+      },
+    });
+    const liveNamesakes = namesakes.filter(isSupplierLive);
+    const claimed = buildClaimedKeys(liveNamesakes);
 
-    if (catCode === 'ENERGY') {
-      if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
-        services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
-      }
-      if (supplier.providesGas) {
-        services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
-      }
-    } else if (catCode === 'WASTE_MANAGEMENT') {
-      services.push({ serviceType: 'bins', serviceLabel: 'Bins' });
-    } else if (catCode === 'BROADBAND') {
-      services.push({ serviceType: 'broadband', serviceLabel: 'Broadband' });
-    } else if (catCode === 'INSURANCE') {
-      services.push({ serviceType: 'insurance', serviceLabel: 'Home Insurance' });
-    } else {
-      const sType = catCode ? catCode.toLowerCase() : 'other';
-      services.push({ serviceType: sType, serviceLabel: supplier.category?.name || 'Other' });
-    }
+    // Follow a rename only when no other live supplier still uses the old name.
+    const previousName =
+      options.previousName &&
+      !sameName(options.previousName, supplier.name) &&
+      !liveNamesakes.some((s) => sameName(s.name, options.previousName))
+        ? options.previousName
+        : undefined;
 
-    const targetDescription =
-      supplier.description || supplier.typicalService || supplier.coverageSummary || null;
-
-    for (const service of services) {
-      let matched = existingProviders.find((p: any) => {
-        if (p.serviceType.toLowerCase() !== service.serviceType.toLowerCase()) return false;
-        if (p.id === supplier.id) return true;
-        return findMatchingPropertySupplier(p, [supplier]) !== null;
-      });
-
-      const targetIconUrl = supplier.iconUrl || supplier.category?.iconUrl || null;
-
-      if (matched) {
-        const updated = await db.utilityProvider.update({
-          where: { id: matched.id },
-          data: {
-            name: supplier.name,
-            serviceLabel: service.serviceLabel,
-            description: targetDescription || matched.description,
-            logoUrl: supplier.logoUrl || matched.logoUrl,
-            iconUrl: targetIconUrl || matched.iconUrl,
-            displayOrder: supplier.displayOrder ?? matched.displayOrder,
-            isActive: supplier.isActive,
-          },
-        });
-        result.push(updated);
-      } else {
-        const providerId = existingById.has(supplier.id) ? randomUUID() : supplier.id;
-        const created = await db.utilityProvider.create({
-          data: {
-            id: providerId,
-            name: supplier.name,
-            serviceType: service.serviceType,
-            serviceLabel: service.serviceLabel,
-            description: targetDescription,
-            logoUrl: supplier.logoUrl || null,
-            iconUrl: targetIconUrl,
-            displayOrder: supplier.displayOrder ?? 0,
-            isActive: supplier.isActive,
-          },
-        });
-        existingById.set(created.id, created);
-        result.push(created);
-      }
-    }
-
-    return result;
+    return await upsertSupplierProviders(
+      db,
+      existingProviders,
+      existingById,
+      supplier,
+      claimed,
+      previousName
+    );
   } catch (error) {
     logger.warn(`Failed to sync single property supplier ${supplierId} to utility providers:`, { error });
     return [];

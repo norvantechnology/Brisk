@@ -653,7 +653,9 @@ export const updateSupplier = async (id: string, input: UpdatePropertySupplierIn
   });
 
   // Automatically sync updated supplier to utility providers
-  await syncSingleSupplierToUtilityProviders(updated.id).catch(() => {});
+  await syncSingleSupplierToUtilityProviders(updated.id, undefined, {
+    previousName: supplier.name,
+  }).catch(() => {});
 
   return {
     ...updated,

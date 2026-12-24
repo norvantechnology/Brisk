@@ -866,7 +866,7 @@ export const getPropertyDetail = async (userId: string, id: string) => {
   // Load master property suppliers for enriching subscriptions & catalog
   const propertySuppliers: PropertySupplierMatch[] = await (prisma as any).propertySupplier
     .findMany({
-      where: { isActive: true },
+      where: { isActive: true, category: { isActive: true } },
       include: {
         category: {
           select: { id: true, name: true, code: true, slug: true, iconUrl: true },
