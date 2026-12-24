@@ -22,6 +22,7 @@ export interface PropertySupplierMatch {
     name: string;
     code: string;
     slug: string;
+    iconUrl?: string | null;
   } | null;
 }
 
@@ -143,7 +144,7 @@ export const syncAllSuppliersToUtilityProviders = async (
       where: { isActive: true },
       include: {
         category: {
-          select: { id: true, name: true, code: true, slug: true },
+          select: { id: true, name: true, code: true, slug: true, iconUrl: true },
         },
       },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
@@ -242,6 +243,7 @@ export const syncAllSuppliersToUtilityProviders = async (
 
         const targetDescription =
           supplier.description || supplier.typicalService || supplier.coverageSummary || null;
+        const targetIconUrl = supplier.iconUrl || supplier.category?.iconUrl || null;
 
         if (matched) {
           // Update existing provider with latest data from admin panel
@@ -252,7 +254,7 @@ export const syncAllSuppliersToUtilityProviders = async (
               serviceLabel: service.serviceLabel,
               description: targetDescription || matched.description,
               logoUrl: supplier.logoUrl || matched.logoUrl,
-              iconUrl: supplier.iconUrl || matched.iconUrl,
+              iconUrl: targetIconUrl || matched.iconUrl,
               displayOrder: supplier.displayOrder ?? matched.displayOrder,
               isActive: supplier.isActive,
             },
@@ -270,7 +272,7 @@ export const syncAllSuppliersToUtilityProviders = async (
               serviceLabel: service.serviceLabel,
               description: targetDescription,
               logoUrl: supplier.logoUrl || null,
-              iconUrl: supplier.iconUrl || null,
+              iconUrl: targetIconUrl,
               displayOrder: supplier.displayOrder ?? 0,
               isActive: supplier.isActive,
             },
@@ -299,7 +301,7 @@ export const syncSingleSupplierToUtilityProviders = async (
       where: { id: supplierId },
       include: {
         category: {
-          select: { id: true, name: true, code: true, slug: true },
+          select: { id: true, name: true, code: true, slug: true, iconUrl: true },
         },
       },
     });
@@ -341,6 +343,8 @@ export const syncSingleSupplierToUtilityProviders = async (
         return findMatchingPropertySupplier(p, [supplier]) !== null;
       });
 
+      const targetIconUrl = supplier.iconUrl || supplier.category?.iconUrl || null;
+
       if (matched) {
         const updated = await db.utilityProvider.update({
           where: { id: matched.id },
@@ -349,7 +353,7 @@ export const syncSingleSupplierToUtilityProviders = async (
             serviceLabel: service.serviceLabel,
             description: targetDescription || matched.description,
             logoUrl: supplier.logoUrl || matched.logoUrl,
-            iconUrl: supplier.iconUrl || matched.iconUrl,
+            iconUrl: targetIconUrl || matched.iconUrl,
             displayOrder: supplier.displayOrder ?? matched.displayOrder,
             isActive: supplier.isActive,
           },
@@ -365,7 +369,7 @@ export const syncSingleSupplierToUtilityProviders = async (
             serviceLabel: service.serviceLabel,
             description: targetDescription,
             logoUrl: supplier.logoUrl || null,
-            iconUrl: supplier.iconUrl || null,
+            iconUrl: targetIconUrl,
             displayOrder: supplier.displayOrder ?? 0,
             isActive: supplier.isActive,
           },
