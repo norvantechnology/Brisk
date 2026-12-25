@@ -138,9 +138,17 @@ const isSupplierLive = (supplier: PropertySupplierMatch): boolean =>
 const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierService[] => {
   const services: SupplierService[] = [];
   const catCode = supplier.category?.code?.toUpperCase();
-  const categoryLabel = (fallback: string) => supplier.category?.name?.trim() || fallback;
+  const categoryLabel = (fallback: string, defaultAdminName?: string) => {
+    const raw = supplier.category?.name?.trim();
+    if (!raw) return fallback;
+    if (defaultAdminName && raw.toLowerCase() === defaultAdminName.toLowerCase()) {
+      return fallback;
+    }
+    return raw;
+  };
 
-  // Energy is split per meter (MPRN / GPRN); every other category uses the admin category name as its label.
+  // Energy is split per meter (MPRN / GPRN); other categories use clean user-friendly labels
+  // while still honoring custom names set in the Admin Panel.
   if (catCode === 'ENERGY') {
     if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
       services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
@@ -149,9 +157,12 @@ const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierServi
       services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
     }
   } else if (catCode === 'WASTE_MANAGEMENT') {
-    services.push({ serviceType: 'bins', serviceLabel: categoryLabel('Bins') });
+    services.push({ serviceType: 'bins', serviceLabel: categoryLabel('Bins', 'Waste Management') });
   } else if (catCode === 'BROADBAND') {
-    services.push({ serviceType: 'broadband', serviceLabel: categoryLabel('Broadband') });
+    services.push({
+      serviceType: 'broadband',
+      serviceLabel: categoryLabel('Broadband', 'Broadband Suppliers'),
+    });
   } else if (catCode === 'INSURANCE') {
     services.push({ serviceType: 'insurance', serviceLabel: categoryLabel('Home Insurance') });
   } else {
