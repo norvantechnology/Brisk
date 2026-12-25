@@ -138,31 +138,23 @@ const isSupplierLive = (supplier: PropertySupplierMatch): boolean =>
 const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierService[] => {
   const services: SupplierService[] = [];
   const catCode = supplier.category?.code?.toUpperCase();
-  const categoryLabel = (fallback: string, defaultAdminName?: string) => {
-    const raw = supplier.category?.name?.trim();
-    if (!raw) return fallback;
-    if (defaultAdminName && raw.toLowerCase() === defaultAdminName.toLowerCase()) {
-      return fallback;
-    }
-    return raw;
-  };
+  const rawCategoryName = supplier.category?.name?.trim() || '';
+  const categoryLabel = (fallback: string) => rawCategoryName || fallback;
 
-  // Energy is split per meter (MPRN / GPRN); other categories use clean user-friendly labels
-  // while still honoring custom names set in the Admin Panel.
+  // Always use the exact Admin Panel category name so Admin and App wording stay identical.
+  // Energy splits per meter (MPRN / GPRN) with the service in brackets, e.g. "Energy (Electricity)".
   if (catCode === 'ENERGY') {
+    const energyBase = rawCategoryName.replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Energy';
     if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
-      services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
+      services.push({ serviceType: 'electricity', serviceLabel: `${energyBase} (Electricity)` });
     }
     if (supplier.providesGas) {
-      services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
+      services.push({ serviceType: 'gas', serviceLabel: `${energyBase} (Gas)` });
     }
   } else if (catCode === 'WASTE_MANAGEMENT') {
-    services.push({ serviceType: 'bins', serviceLabel: categoryLabel('Bins', 'Waste Management') });
+    services.push({ serviceType: 'bins', serviceLabel: categoryLabel('Waste Management') });
   } else if (catCode === 'BROADBAND') {
-    services.push({
-      serviceType: 'broadband',
-      serviceLabel: categoryLabel('Broadband', 'Broadband Suppliers'),
-    });
+    services.push({ serviceType: 'broadband', serviceLabel: categoryLabel('Broadband') });
   } else if (catCode === 'INSURANCE') {
     services.push({ serviceType: 'insurance', serviceLabel: categoryLabel('Home Insurance') });
   } else {
