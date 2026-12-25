@@ -138,7 +138,9 @@ const isSupplierLive = (supplier: PropertySupplierMatch): boolean =>
 const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierService[] => {
   const services: SupplierService[] = [];
   const catCode = supplier.category?.code?.toUpperCase();
+  const categoryLabel = (fallback: string) => supplier.category?.name?.trim() || fallback;
 
+  // Energy is split per meter (MPRN / GPRN); every other category uses the admin category name as its label.
   if (catCode === 'ENERGY') {
     if (supplier.providesElectricity || (!supplier.providesElectricity && !supplier.providesGas)) {
       services.push({ serviceType: 'electricity', serviceLabel: 'Electricity' });
@@ -147,14 +149,14 @@ const resolveSupplierServices = (supplier: PropertySupplierMatch): SupplierServi
       services.push({ serviceType: 'gas', serviceLabel: 'GAS' });
     }
   } else if (catCode === 'WASTE_MANAGEMENT') {
-    services.push({ serviceType: 'bins', serviceLabel: 'Bins' });
+    services.push({ serviceType: 'bins', serviceLabel: categoryLabel('Bins') });
   } else if (catCode === 'BROADBAND') {
-    services.push({ serviceType: 'broadband', serviceLabel: 'Broadband' });
+    services.push({ serviceType: 'broadband', serviceLabel: categoryLabel('Broadband') });
   } else if (catCode === 'INSURANCE') {
-    services.push({ serviceType: 'insurance', serviceLabel: 'Home Insurance' });
+    services.push({ serviceType: 'insurance', serviceLabel: categoryLabel('Home Insurance') });
   } else {
     const sType = catCode ? catCode.toLowerCase() : 'other';
-    services.push({ serviceType: sType, serviceLabel: supplier.category?.name || 'Other' });
+    services.push({ serviceType: sType, serviceLabel: categoryLabel('Other') });
   }
 
   return services;
