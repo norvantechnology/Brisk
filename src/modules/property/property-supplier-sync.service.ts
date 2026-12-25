@@ -374,9 +374,30 @@ export const syncAllSuppliersToUtilityProviders = async (
     const claimed = buildClaimedKeys(suppliers);
     // Inactive suppliers first, so a live supplier sharing a provider row always ends active.
     const ordered = [...allSuppliers.filter((s) => !isSupplierLive(s)), ...suppliers];
+    const liveProviderIds = new Set<string>();
 
     for (const supplier of ordered) {
-      await upsertSupplierProviders(db, existingProviders, existingById, supplier, claimed);
+      const rows = await upsertSupplierProviders(
+        db,
+        existingProviders,
+        existingById,
+        supplier,
+        claimed
+      );
+      if (isSupplierLive(supplier)) {
+        for (const row of rows) liveProviderIds.add(row.id);
+      }
+    }
+
+    // Deactivate any legacy/orphan utility_providers that no longer belong to a live Admin supplier.
+    if (liveProviderIds.size > 0) {
+      await db.utilityProvider.updateMany({
+        where: {
+          isActive: true,
+          id: { notIn: [...liveProviderIds] },
+        },
+        data: { isActive: false },
+      });
     }
   } catch (error) {
     logger.warn('Failed to sync property listed suppliers with utility providers:', { error });

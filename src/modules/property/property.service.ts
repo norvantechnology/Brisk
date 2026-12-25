@@ -178,7 +178,7 @@ const getOwnedProperty = async (userId: string, id: string) => {
         },
       },
       subscriptions: {
-        where: { status: 'active' },
+        where: { status: 'active', utilityProvider: { isActive: true } },
         include: { utilityProvider: true },
         orderBy: { createdAt: 'asc' },
       },
@@ -862,6 +862,7 @@ export const listProperties = async (userId: string) => {
 
 export const getPropertyDetail = async (userId: string, id: string) => {
   await ensureCustomer(userId);
+  await syncAllSuppliersToUtilityProviders(prisma);
   let property = await getOwnedProperty(userId, id);
 
   // If address has MPRN/GPRN but meters were never created (legacy data), sync now
