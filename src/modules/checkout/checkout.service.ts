@@ -999,20 +999,66 @@ export const clearInvoicePromoIfApplied = async (invoiceId: string) => {
     pricingRule,
   });
 
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: {
-      promoDiscount: breakdown.promoDiscount,
-      appliedPromoCode: null,
-      platformFee: breakdown.platformFee,
-      platformFeeVat: breakdown.platformFeeVat,
-      traderVatRate: breakdown.traderVatRate,
-      traderVatAmount: breakdown.traderVatAmount,
-      twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
-      tax: breakdown.tax,
-      totalAmount: breakdown.totalAmount,
-    },
+  const previousPromoCode = invoice.appliedPromoCode?.trim() || null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.update({
+      where: { id: invoiceId },
+      data: {
+        promoDiscount: breakdown.promoDiscount,
+        appliedPromoCode: null,
+        platformFee: breakdown.platformFee,
+        platformFeeVat: breakdown.platformFeeVat,
+        traderVatRate: breakdown.traderVatRate,
+        traderVatAmount: breakdown.traderVatAmount,
+        twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+        tax: breakdown.tax,
+        totalAmount: breakdown.totalAmount,
+      },
+    });
+
+    if (previousPromoCode) {
+      await tx.loyaltyRedemption.updateMany({
+        where: {
+          redeemCode: { equals: previousPromoCode, mode: 'insensitive' },
+          status: 'used',
+        },
+        data: { status: 'claimed' },
+      });
+    }
   });
+};
+
+const resolveLoyaltyOfferDiscount = (
+  offer: { title: string; description?: string | null },
+  pointsSpent: number
+): { discountType: DiscountType; discountValue: number } => {
+  const text = `${offer.title} ${offer.description ?? ''}`;
+
+  const pctMatch = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (pctMatch) {
+    const val = Number(pctMatch[1]);
+    if (Number.isFinite(val) && val > 0 && val <= 100) {
+      return { discountType: DiscountType.PERCENTAGE, discountValue: val };
+    }
+  }
+
+  const fixedMatch =
+    text.match(/[€£$]\s*(\d+(?:\.\d+)?)/) ||
+    text.match(/(\d+(?:\.\d+)?)\s*(?:eur|euro|euros|gbp|pounds?)\b/i) ||
+    text.match(/\b(?:eur|gbp)\s*(\d+(?:\.\d+)?)/i);
+  if (fixedMatch) {
+    const val = Number(fixedMatch[1]);
+    if (Number.isFinite(val) && val > 0) {
+      return { discountType: DiscountType.FLAT, discountValue: val };
+    }
+  }
+
+  // Fallback: 100 BRP = 1 currency unit (minimum 1)
+  return {
+    discountType: DiscountType.FLAT,
+    discountValue: Math.max(1, Math.round((pointsSpent / 100) * 100) / 100),
+  };
 };
 
 export const applyPromo = async (userId: string, invoiceId: string, input: ApplyPromoInput) => {
@@ -1036,6 +1082,7 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
   }
 
   const code = input.code.trim().toUpperCase();
+  const now = new Date();
   const promo = await prisma.promoCode.findFirst({
     where: {
       code: { equals: code, mode: 'insensitive' },
@@ -1044,37 +1091,78 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
       offer: { select: { status: true, validFrom: true, validUntil: true } },
     },
   });
-  if (!promo || !promo.active) {
-    throw new BadRequestError('Invalid or inactive promo code.');
-  }
 
-  const now = new Date();
-  if (promo.validFrom.getTime() > now.getTime() || promo.validUntil.getTime() < now.getTime()) {
-    throw new BadRequestError('This promo code is not currently valid.');
-  }
-  if (!isPromoRedeemable(promo, now)) {
-    throw new BadRequestError('This promo code is not linked to an active offer.');
-  }
+  let discountType: DiscountType;
+  let discountValue: number;
+  let resolvedCode: string;
+  let loyaltyRedemptionId: string | null = null;
 
-  if (promo.categoryScope) {
-    const jobCategoryId = invoiceContext(invoice).job.categoryId;
-    const jobCategoryName = invoiceContext(invoice).job.category.name;
-    const scope = promo.categoryScope.trim();
-    const matchesId = scope.toLowerCase() === jobCategoryId.toLowerCase();
-    const matchesName = scope.toLowerCase() === jobCategoryName.toLowerCase();
-    if (!matchesId && !matchesName) {
-      throw new BadRequestError('This promo code does not apply to this job category.');
+  if (promo) {
+    if (!promo.active) {
+      throw new BadRequestError('Invalid or inactive promo code.');
     }
+    if (promo.validFrom.getTime() > now.getTime() || promo.validUntil.getTime() < now.getTime()) {
+      throw new BadRequestError('This promo code is not currently valid.');
+    }
+    if (!isPromoRedeemable(promo, now)) {
+      throw new BadRequestError('This promo code is not linked to an active offer.');
+    }
+
+    if (promo.categoryScope) {
+      const jobCategoryId = invoiceContext(invoice).job.categoryId;
+      const jobCategoryName = invoiceContext(invoice).job.category.name;
+      const scope = promo.categoryScope.trim();
+      const matchesId = scope.toLowerCase() === jobCategoryId.toLowerCase();
+      const matchesName = scope.toLowerCase() === jobCategoryName.toLowerCase();
+      if (!matchesId && !matchesName) {
+        throw new BadRequestError('This promo code does not apply to this job category.');
+      }
+    }
+
+    discountType = promo.discountType;
+    discountValue = money(promo.discountValue);
+    resolvedCode = promo.code.toUpperCase();
+  } else {
+    const redemption = await prisma.loyaltyRedemption.findFirst({
+      where: {
+        redeemCode: { equals: code, mode: 'insensitive' },
+      },
+      include: {
+        loyaltyAccount: { select: { userId: true } },
+        loyaltyOffer: { select: { title: true, description: true } },
+      },
+    });
+
+    if (!redemption) {
+      throw new BadRequestError('Invalid or inactive promo code.');
+    }
+    if (redemption.loyaltyAccount.userId !== userId) {
+      throw new BadRequestError('This reward code does not belong to your account.');
+    }
+    if (redemption.status === 'used') {
+      throw new BadRequestError('This reward code has already been used.');
+    }
+    if (redemption.status !== 'claimed') {
+      throw new BadRequestError('This reward code is no longer active.');
+    }
+    if (redemption.validUntil.getTime() < now.getTime()) {
+      throw new BadRequestError('This reward code has expired.');
+    }
+
+    const loyaltyDiscount = resolveLoyaltyOfferDiscount(
+      redemption.loyaltyOffer,
+      redemption.pointsSpent
+    );
+    discountType = loyaltyDiscount.discountType;
+    discountValue = loyaltyDiscount.discountValue;
+    resolvedCode = redemption.redeemCode.toUpperCase();
+    loyaltyRedemptionId = redemption.id;
   }
 
   const serviceCharge = money(invoice.serviceCharge);
   const traderOfferDiscount = money(invoice.traderOfferDiscount);
   const postOffer = Math.max(serviceCharge - traderOfferDiscount, 0);
-  const promoDiscount = computePromoDiscount(
-    postOffer,
-    promo.discountType,
-    money(promo.discountValue)
-  );
+  const promoDiscount = computePromoDiscount(postOffer, discountType, discountValue);
 
   // Must preserve SITE_VISIT_FEE (platformFee = 0). Omitting purpose defaulted to SERVICE
   // and added 10% fee, cancelling the promo (e.g. €30 − €3 + €3 = €30).
@@ -1096,21 +1184,32 @@ export const applyPromo = async (userId: string, invoiceId: string, input: Apply
     pricingRule,
   });
 
-  const promoCode = promo.code.toUpperCase();
+  const promoCode = resolvedCode;
 
-  const updated = await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: {
-      promoDiscount: breakdown.promoDiscount,
-      appliedPromoCode: promoCode,
-      platformFee: breakdown.platformFee,
-      platformFeeVat: breakdown.platformFeeVat,
-      traderVatRate: breakdown.traderVatRate,
-      traderVatAmount: breakdown.traderVatAmount,
-      twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
-      tax: breakdown.tax,
-      totalAmount: breakdown.totalAmount,
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    const inv = await tx.invoice.update({
+      where: { id: invoiceId },
+      data: {
+        promoDiscount: breakdown.promoDiscount,
+        appliedPromoCode: promoCode,
+        platformFee: breakdown.platformFee,
+        platformFeeVat: breakdown.platformFeeVat,
+        traderVatRate: breakdown.traderVatRate,
+        traderVatAmount: breakdown.traderVatAmount,
+        twoThirdsRuleTriggered: breakdown.twoThirdsRuleTriggered,
+        tax: breakdown.tax,
+        totalAmount: breakdown.totalAmount,
+      },
+    });
+
+    if (loyaltyRedemptionId) {
+      await tx.loyaltyRedemption.update({
+        where: { id: loyaltyRedemptionId },
+        data: { status: 'used' },
+      });
+    }
+
+    return inv;
   });
 
   emitInvoiceUpdated({
