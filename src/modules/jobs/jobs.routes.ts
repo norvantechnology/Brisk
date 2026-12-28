@@ -1096,8 +1096,7 @@ router.patch('/:id', ...customerOnly, validate(updateJobSchema), controller.upda
  *       **Note:** You can skip this call and pass the same fields on `POST /jobs/{id}/publish` instead.
  *
  *       Copies address line, city, eircode, lat/lng onto the job.
- *       The map pin is taken from the selected service address. A phone GPS pin
- *       that does not match that address is replaced with the service-address location.
+ *       The address and latitude/longitude sent by the app are stored on the job unchanged.
  *       After success, `nextSteps.canPublish=true` when status is DRAFT.
  *     parameters:
  *       - in: path
@@ -1195,8 +1194,7 @@ router.put(
  *       3. `{ "location": { ... } }` — same as `address` (alias)
  *       4. `{}` — only if job already has addressId
  *
- *       Job map coordinates follow the service address text. They are not taken from
- *       the customer's current phone location when that pin is a different place.
+ *       The job keeps the address and latitude/longitude sent by the app unchanged.
  *
  *       **Requirements:**
  *       - One of the address options above

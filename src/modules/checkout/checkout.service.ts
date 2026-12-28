@@ -1,5 +1,6 @@
 import { resolveJobPaymentDetails, formatPaymentMethodLabel, isKlarnaMethod } from '../jobs/job-payment-details';
 import { publicTraderRating } from '../../utils/trader-rating';
+import { jobServiceAddress } from '../../utils/job-service-address';
 import {
   resolveCategoryIconUrl,
   resolveSubcategoryIconUrl,
@@ -2213,13 +2214,16 @@ export const getBooking = async (userId: string, bookingId: string) => {
       })),
       coverPhotoUrl: booking.job.photos[0]?.photoUrl ?? null,
       address: booking.job.address
-        ? {
-            id: booking.job.address.id,
-            label: booking.job.address.label ?? booking.job.address.addressType,
-            addressLine1: booking.job.address.addressLine1,
-            city: booking.job.address.city,
-            eircode: booking.job.address.eircode,
-          }
+        ? (() => {
+            const address = jobServiceAddress(booking.job, booking.job.address);
+            return {
+              id: address.id,
+              label: address.label ?? address.addressType,
+              addressLine1: address.addressLine1,
+              city: address.city,
+              eircode: address.eircode,
+            };
+          })()
         : null,
     },
     trader: {

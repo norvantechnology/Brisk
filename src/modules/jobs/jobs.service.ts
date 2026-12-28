@@ -39,6 +39,7 @@ import {
 } from './jobs.form-config';
 import { resolveCategoryIconUrl, resolveSubcategoryIconUrl } from '../categories/categories.serializers';
 import { publicTraderRating } from '../../utils/trader-rating';
+import { jobAddressMatchesSaved, jobServiceAddress } from '../../utils/job-service-address';
 import { getPlatformSetting } from '../settings/platform-settings.service';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import type {
@@ -879,6 +880,7 @@ const serializeJob = (
   job: Prisma.JobGetPayload<{ include: typeof jobInclude }>
 ) => {
   const paymentDetails = resolveJobPaymentDetails(job);
+  const postedAddress = job.address ? jobServiceAddress(job, job.address) : null;
   const offerApplied = Boolean(job.offer);
   const traderDisplayName =
     job.trader?.businessName || job.trader?.user?.fullName || null;
@@ -1053,21 +1055,21 @@ const serializeJob = (
         bannerMessage: '',
         offerBanner: { title: '', message: '', discountLabel: '' },
       },
-    address: job.address
+    address: postedAddress
       ? {
-        id: job.address.id,
-        label: str(job.address.label ?? job.address.addressType),
-        addressType: str(job.address.addressType),
-        houseNumber: str(job.address.houseNumber),
-        addressLine1: str(job.address.addressLine1),
-        addressLine2: str(job.address.addressLine2),
-        city: str(job.address.city),
-        county: str(job.address.county),
-        eircode: str(job.address.eircode),
-        country: str(job.address.country),
-        latitude: job.address.latitude ?? 0,
-        longitude: job.address.longitude ?? 0,
-        isDefault: job.address.isDefault,
+        id: postedAddress.id,
+        label: str(postedAddress.label ?? postedAddress.addressType),
+        addressType: str(postedAddress.addressType),
+        houseNumber: str(postedAddress.houseNumber),
+        addressLine1: str(postedAddress.addressLine1),
+        addressLine2: str(postedAddress.addressLine2),
+        city: str(postedAddress.city),
+        county: str(postedAddress.county),
+        eircode: str(postedAddress.eircode),
+        country: str(postedAddress.country),
+        latitude: postedAddress.latitude ?? 0,
+        longitude: postedAddress.longitude ?? 0,
+        isDefault: postedAddress.isDefault,
       }
       : {
         id: '',
@@ -1853,8 +1855,7 @@ export const listMyJobsByTab = async (
 };
 
 export const getJob = async (customerId: string, jobId: string) => {
-  const { syncJobPinToServiceAddress } = await import('../property/property.service');
-  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
+  const job = await getOwnedJob(customerId, jobId);
   const serialized = serializeJob(job);
   const pendingPartial = await prisma.traderPaymentRequest.findFirst({
     where: {
@@ -2195,8 +2196,7 @@ const buildCustomerJobView = async (
   jobId: string,
   expected?: 'COMPLETED' | 'CANCELLED'
 ) => {
-  const { syncJobPinToServiceAddress } = await import('../property/property.service');
-  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
+  const job = await getOwnedJob(customerId, jobId);
   const cancelled =
     job.status === JobStatus.CANCELLED || job.booking?.status === BookingStatus.CANCELLED;
   const invoice = job.booking?.invoice ?? null;
@@ -2891,10 +2891,10 @@ const buildCustomerJobView = async (
     scheduledDate: job.booking?.scheduledDate ?? job.scheduledDate,
     timeSlot: job.timeSlot,
     address: {
-      fullAddress: job.address ? formatAddressLine(job.address) : job.addressLine,
-      city: job.address?.city ?? job.city,
-      county: job.address?.county ?? null,
-      eircode: job.address?.eircode ?? job.postcode,
+      fullAddress: job.addressLine || (job.address ? formatAddressLine(job.address) : job.addressLine),
+      city: job.city || (job.address?.city ?? job.city),
+      county: job.address ? jobServiceAddress(job, job.address).county : null,
+      eircode: job.address ? jobServiceAddress(job, job.address).eircode : job.postcode,
       latitude: job.latitude ?? job.address?.latitude ?? null,
       longitude: job.longitude ?? job.address?.longitude ?? null,
       mapImageUrl: job.address?.mapImageUrl ?? null,
@@ -3269,14 +3269,23 @@ export const updateJob = async (customerId: string, jobId: string, input: Update
  * selectedAddress and map stay empty until the customer confirms a service address.
  */
 export const getJobLocationSelection = async (customerId: string, jobId: string) => {
-  const { listAddresses, syncJobPinToServiceAddress } = await import('../property/property.service');
-  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
+  const { listAddresses } = await import('../property/property.service');
+  const job = await getOwnedJob(customerId, jobId);
   const suggestedAddresses = await listAddresses(customerId);
-  const selectedAddress = job.addressId
-    ? suggestedAddresses.find((address) => address.id === job.addressId) ?? null
+  const saved = job.addressId ? suggestedAddresses.find((address) => address.id === job.addressId) : undefined;
+  const selectedAddress = saved
+    ? (() => {
+        const address = jobServiceAddress(job, saved);
+        if (jobAddressMatchesSaved(job, saved)) return address;
+        return {
+          ...address,
+          formattedAddress: [address.addressLine1, address.city, address.eircode].filter(Boolean).join(', '),
+          fullAddress: address.addressLine1,
+        };
+      })()
     : null;
-  const latitude = selectedAddress?.latitude ?? job.latitude;
-  const longitude = selectedAddress?.longitude ?? job.longitude;
+  const latitude = selectedAddress?.latitude;
+  const longitude = selectedAddress?.longitude;
   const hasMapPin =
     Boolean(selectedAddress) &&
     latitude != null &&
@@ -3318,7 +3327,7 @@ export const setJobLocation = async (
     throw new BadRequestError('Cannot change address after payment.');
   }
 
-  const address = await resolveJobAddressForPublish(customerId, existing.addressId, input);
+  const address = await resolveJobAddressForPublish(customerId, existing, input);
 
   const job = await prisma.job.update({
     where: { id: jobId },
@@ -3358,8 +3367,7 @@ const resolveOwnedAddress = async (customerId: string, addressId: string) => {
     where: { id: addressId, userId: customerId },
   });
   if (!address) throw new NotFoundError('Address not found.');
-  const { ensureAddressPinMatchesPlace } = await import('../property/property.service');
-  return ensureAddressPinMatchesPlace(customerId, address.id);
+  return address;
 };
 
 /**
@@ -3371,22 +3379,57 @@ const resolveOwnedAddress = async (customerId: string, addressId: string) => {
  */
 const resolveJobAddressForPublish = async (
   customerId: string,
-  existingAddressId: string | null | undefined,
+  job: {
+    addressId: string | null;
+    addressLine: string | null;
+    city: string | null;
+    postcode: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  },
   input: {
     addressId?: string;
     address?: PublishAddressObject;
     location?: PublishAddressObject;
   }
 ) => {
+  const inline = input.address ?? input.location;
+  const inlinePin =
+    inline?.latitude != null &&
+    inline.longitude != null &&
+    Number.isFinite(inline.latitude) &&
+    Number.isFinite(inline.longitude)
+      ? { latitude: inline.latitude, longitude: inline.longitude }
+      : null;
+
+  const selectSaved = async (addressId: string) => {
+    const saved = await resolveOwnedAddress(customerId, addressId);
+    // The pin sent with this same address wins.
+    if (
+      inline &&
+      inlinePin &&
+      jobAddressMatchesSaved(
+        { addressLine: formatAddressLine(inline), city: inline.city, postcode: inline.eircode ?? saved.eircode },
+        saved
+      )
+    ) {
+      return { ...saved, ...inlinePin };
+    }
+    // Re-sending the address already on the job keeps the pin stored for this job.
+    if (addressId === job.addressId && jobAddressMatchesSaved(job, saved)) {
+      return jobServiceAddress(job, saved);
+    }
+    return saved;
+  };
+
   if (input.addressId) {
-    return resolveOwnedAddress(customerId, input.addressId);
+    return selectSaved(input.addressId);
   }
 
-  const inline = input.address ?? input.location;
   if (inline) {
     const nestedId = inline.addressId || inline.id;
     if (nestedId) {
-      return resolveOwnedAddress(customerId, nestedId);
+      return selectSaved(nestedId);
     }
 
     const { findOrCreateAddress } = await import('../property/property.service');
@@ -3405,11 +3448,12 @@ const resolveJobAddressForPublish = async (
       mapImageUrl: inline.mapImageUrl,
       isDefault: inline.isDefault ?? false,
     });
-    return resolveOwnedAddress(customerId, resolved.id);
+    const saved = await resolveOwnedAddress(customerId, resolved.id);
+    return inlinePin ? { ...saved, ...inlinePin } : saved;
   }
 
-  if (existingAddressId) {
-    return resolveOwnedAddress(customerId, existingAddressId);
+  if (job.addressId) {
+    return jobServiceAddress(job, await resolveOwnedAddress(customerId, job.addressId));
   }
 
   throw new BadRequestError(
@@ -3476,7 +3520,7 @@ export const publishJob = async (
   const firstPublish = existing.status === JobStatus.DRAFT;
 
   // addressId OR inline address/location (map search) OR address already on job.
-  const address = await resolveJobAddressForPublish(customerId, existing.addressId, input);
+  const address = await resolveJobAddressForPublish(customerId, existing, input);
 
   // Unpaid checkout: allow back → change address → publish again (same invoiceId).
   if (existing.status === JobStatus.PAYMENT_PENDING && existing.booking?.invoice?.id) {
@@ -3490,7 +3534,10 @@ export const publishJob = async (
     if (
       existing.addressId !== address.id ||
       existing.latitude !== address.latitude ||
-      existing.longitude !== address.longitude
+      existing.longitude !== address.longitude ||
+      existing.addressLine !== formatAddressLine(address) ||
+      existing.city !== address.city ||
+      existing.postcode !== address.eircode
     ) {
       job = await prisma.job.update({
         where: { id: jobId },
@@ -3976,8 +4023,7 @@ const getOwnedPendingSiteVisitRequest = async (
   jobId: string,
   requestId: string
 ) => {
-  const { syncJobPinToServiceAddress } = await import('../property/property.service');
-  const job = await syncJobPinToServiceAddress(customerId, await getOwnedJob(customerId, jobId));
+  const job = await getOwnedJob(customerId, jobId);
   const request = await prisma.traderSiteVisitRequest.findFirst({
     where: {
       id: requestId,
@@ -4077,25 +4123,26 @@ export const listCustomerSiteVisitRequestJobs = async (customerId: string) => {
       job.description?.trim().split(/\n/)[0]?.trim().slice(0, 120) || null;
 
     const property = job.address?.property ?? null;
-    const formattedAddress = job.address
-      ? formatAddressLine(job.address)
+    const postedAddress = job.address ? jobServiceAddress(job, job.address) : null;
+    const formattedAddress = postedAddress
+      ? formatAddressLine(postedAddress)
       : [job.addressLine, job.city, job.postcode].filter(Boolean).join(', ') || null;
 
-    const addressPayload = job.address
+    const addressPayload = postedAddress
       ? {
-        id: job.address.id,
-        label: str(job.address.label ?? job.address.addressType),
-        addressType: str(job.address.addressType),
-        houseNumber: str(job.address.houseNumber),
-        addressLine1: str(job.address.addressLine1),
-        addressLine2: str(job.address.addressLine2),
-        city: str(job.address.city),
-        county: str(job.address.county),
-        eircode: str(job.address.eircode),
-        country: str(job.address.country),
-        latitude: job.address.latitude ?? 0,
-        longitude: job.address.longitude ?? 0,
-        isDefault: job.address.isDefault,
+        id: postedAddress.id,
+        label: str(postedAddress.label ?? postedAddress.addressType),
+        addressType: str(postedAddress.addressType),
+        houseNumber: str(postedAddress.houseNumber),
+        addressLine1: str(postedAddress.addressLine1),
+        addressLine2: str(postedAddress.addressLine2),
+        city: str(postedAddress.city),
+        county: str(postedAddress.county),
+        eircode: str(postedAddress.eircode),
+        country: str(postedAddress.country),
+        latitude: postedAddress.latitude ?? 0,
+        longitude: postedAddress.longitude ?? 0,
+        isDefault: postedAddress.isDefault,
         propertyId: property?.id ?? null,
         property: property
           ? {
@@ -4482,8 +4529,9 @@ export const getCustomerSiteVisitProposal = async (
   const visit = fullJob?.siteVisitRequests?.[0] ?? request;
   const traderSerialized = serializeCustomerSiteVisitTrader(visit as any);
   const property = fullJob?.address?.property ?? null;
-  const formattedAddress = fullJob?.address
-    ? formatAddressLine(fullJob.address)
+  const postedAddress = fullJob?.address ? jobServiceAddress(job, fullJob.address) : null;
+  const formattedAddress = postedAddress
+    ? formatAddressLine(postedAddress)
     : [fullJob?.addressLine, fullJob?.city, fullJob?.postcode].filter(Boolean).join(', ') || null;
 
   const siteVisitFeeAmt = job.siteVisitFee != null ? money(job.siteVisitFee) : 0;
@@ -4574,21 +4622,21 @@ export const getCustomerSiteVisitProposal = async (
     postcode: job.postcode ?? fullJob?.address?.eircode ?? null,
     latitude: job.latitude ?? fullJob?.address?.latitude ?? 0,
     longitude: job.longitude ?? fullJob?.address?.longitude ?? 0,
-    address: fullJob?.address
+    address: postedAddress
       ? {
-        id: fullJob.address.id,
-        label: str(fullJob.address.label ?? fullJob.address.addressType),
-        addressType: str(fullJob.address.addressType),
-        houseNumber: str(fullJob.address.houseNumber),
-        addressLine1: str(fullJob.address.addressLine1),
-        addressLine2: str(fullJob.address.addressLine2),
-        city: str(fullJob.address.city),
-        county: str(fullJob.address.county),
-        eircode: str(fullJob.address.eircode),
-        country: str(fullJob.address.country),
-        latitude: fullJob.address.latitude ?? 0,
-        longitude: fullJob.address.longitude ?? 0,
-        isDefault: fullJob.address.isDefault,
+        id: postedAddress.id,
+        label: str(postedAddress.label ?? postedAddress.addressType),
+        addressType: str(postedAddress.addressType),
+        houseNumber: str(postedAddress.houseNumber),
+        addressLine1: str(postedAddress.addressLine1),
+        addressLine2: str(postedAddress.addressLine2),
+        city: str(postedAddress.city),
+        county: str(postedAddress.county),
+        eircode: str(postedAddress.eircode),
+        country: str(postedAddress.country),
+        latitude: postedAddress.latitude ?? 0,
+        longitude: postedAddress.longitude ?? 0,
+        isDefault: postedAddress.isDefault,
         propertyId: property?.id ?? null,
         property: property
           ? {
