@@ -1,3 +1,4 @@
+import { jobServiceAddress } from '../../../utils/job-service-address';
 import {
   JobQuoteType,
   JobStatus,
@@ -790,7 +791,7 @@ const formatDiscoverFullAddress = (job: {
   } | null;
 }): string => {
   if (job.address) {
-    const a = job.address;
+    const a = jobServiceAddress(job, job.address);
     const line = [
       [a.houseNumber, a.addressLine1].filter(Boolean).join(' ').trim(),
       a.addressLine2,

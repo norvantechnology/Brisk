@@ -1,3 +1,4 @@
+import { jobServiceAddress } from '../../../utils/job-service-address';
 import { resolveJobPaymentDetails } from '../../jobs/job-payment-details';
 import {
   BookingStatus,
@@ -553,7 +554,7 @@ const formatFullAddress = (job: {
   } | null;
 }): string => {
   if (job.address) {
-    const a = job.address;
+    const a = jobServiceAddress(job, job.address);
     return [
       [a.houseNumber, a.addressLine1].filter(Boolean).join(' '),
       a.addressLine2,

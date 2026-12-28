@@ -18,7 +18,6 @@ import {
   calendarDateFromKey,
 } from '../../utils/calendar-date';
 import { publicTraderRating } from '../../utils/trader-rating';
-import { syncJobPinToServiceAddress } from '../property/property.service';
 import {
   getCurrencyMeta,
   asBriskCurrency,
@@ -783,7 +782,7 @@ export const getJobQuoteDetail = async (
 type MilestoneStatus = 'COMPLETED' | 'CURRENT' | 'PENDING' | 'CANCELLED';
 
 export const getJobProgress = async (customerId: string, jobId: string) => {
-  let job = await prisma.job.findFirst({
+  const job = await prisma.job.findFirst({
     where: { id: jobId, customerId },
     select: {
       ...customerJobAmountSelect,
@@ -793,7 +792,6 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
       description: true,
       scheduledDate: true,
       timeSlot: true,
-      addressId: true,
       addressLine: true,
       city: true,
       postcode: true,
@@ -859,7 +857,6 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     },
   });
   if (!job) throw new NotFoundError('Job not found.');
-  job = await syncJobPinToServiceAddress(customerId, job);
 
   const [acceptedQuote, lastInvoicePayment, lastPaidRequest] = await Promise.all([
     prisma.quote.findFirst({
@@ -1039,7 +1036,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
       job.timeSlot
     ).fixedTimeSlotLabel,
     address: {
-      fullAddress: job.address ? formatAddressLine(job.address) : job.addressLine,
+      fullAddress: job.addressLine || (job.address ? formatAddressLine(job.address) : job.addressLine),
       city: job.city,
       eircode: job.postcode,
       latitude: job.latitude,

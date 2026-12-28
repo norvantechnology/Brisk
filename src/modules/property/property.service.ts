@@ -2,8 +2,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { normalizeMediaUrl } from '../categories/categories.serializers';
+import { savedAddressLine } from '../../utils/job-service-address';
 import { parseFlexibleDate, type CreateAddressInput, type SubmitReadingInput, type UpdateAddressInput } from './property.validation';
-import { alignCoordinatesToServicePlace } from './address-geocode';
 import {
   syncAllSuppliersToUtilityProviders,
   findMatchingPropertySupplier,
@@ -298,95 +298,17 @@ export const listAddresses = async (userId: string) => {
     include: { property: { select: { id: true } } },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
   });
-  const aligned = [];
-  for (const address of addresses) {
-    aligned.push(await ensureAddressPinMatchesPlace(userId, address.id));
-  }
-  return aligned.map(serializeAddress);
+  return addresses.map(serializeAddress);
 };
 
 export const getAddress = async (userId: string, id: string) => {
   await ensureCustomer(userId);
-  const address = await ensureAddressPinMatchesPlace(userId, id);
+  const address = await getOwnedAddress(userId, id);
   return serializeAddress(address);
-};
-
-const withServicePlaceCoordinates = async <T extends CreateAddressInput>(input: T): Promise<T> => {
-  const aligned = await alignCoordinatesToServicePlace(input);
-  return {
-    ...input,
-    latitude: aligned.latitude ?? undefined,
-    longitude: aligned.longitude ?? undefined,
-  };
-};
-
-/** Re-pin a saved address when its stored coordinates are not the service address. */
-export const ensureAddressPinMatchesPlace = async (userId: string, addressId: string) => {
-  const address = await getOwnedAddress(userId, addressId);
-  const aligned = await alignCoordinatesToServicePlace(address);
-  if (
-    aligned.latitude != null &&
-    aligned.longitude != null &&
-    (address.latitude !== aligned.latitude || address.longitude !== aligned.longitude)
-  ) {
-    await prisma.address.update({
-      where: { id: address.id },
-      data: { latitude: aligned.latitude, longitude: aligned.longitude },
-    });
-    await prisma.job.updateMany({
-      where: { addressId: address.id, customerId: userId },
-      data: { latitude: aligned.latitude, longitude: aligned.longitude },
-    });
-    return getOwnedAddress(userId, address.id);
-  }
-  if (address.latitude != null && address.longitude != null) {
-    await prisma.job.updateMany({
-      where: {
-        addressId: address.id,
-        customerId: userId,
-        OR: [{ latitude: { not: address.latitude } }, { longitude: { not: address.longitude } }],
-      },
-      data: { latitude: address.latitude, longitude: address.longitude },
-    });
-  }
-  return address;
-};
-
-/** Job map pin must be the selected service address, including jobs saved before the pin check. */
-export const syncJobPinToServiceAddress = async <
-  T extends {
-    id: string;
-    addressId: string | null;
-    latitude: number | null;
-    longitude: number | null;
-    address?: { latitude: number | null; longitude: number | null } | null;
-  },
->(
-  customerId: string,
-  job: T
-): Promise<T> => {
-  if (!job.addressId) return job;
-  const address = await ensureAddressPinMatchesPlace(customerId, job.addressId);
-  if (address.latitude == null || address.longitude == null) return job;
-  if (job.latitude !== address.latitude || job.longitude !== address.longitude) {
-    await prisma.job.update({
-      where: { id: job.id },
-      data: { latitude: address.latitude, longitude: address.longitude },
-    });
-  }
-  return {
-    ...job,
-    latitude: address.latitude,
-    longitude: address.longitude,
-    address: job.address
-      ? { ...job.address, latitude: address.latitude, longitude: address.longitude }
-      : job.address,
-  };
 };
 
 export const createAddress = async (userId: string, input: CreateAddressInput) => {
   await ensureCustomer(userId);
-  input = await withServicePlaceCoordinates(input);
 
   if (input.isDefault) {
     await prisma.address.updateMany({
@@ -438,6 +360,7 @@ type AddressMatchInput = {
   addressId?: string;
   houseNumber?: string | null;
   addressLine1?: string;
+  addressLine2?: string | null;
   city?: string;
   eircode?: string | null;
   latitude?: number | null;
@@ -480,74 +403,30 @@ export const findMatchingAddress = async (userId: string, input: AddressMatchInp
 
   const eircode = normalizeEircode(input.eircode);
   const line1 = normalizeAddr(input.addressLine1);
-  if (eircode) {
-    const byEircode = saved.find((a) => {
-      if (normalizeEircode(a.eircode) !== eircode) return false;
-      if (line1 && normalizeAddr(a.addressLine1) !== line1) return false;
-      // Same eircode + street is the same saved place even if an old pin drifted
-      // to the phone's current location. The pin is corrected after the match.
-      return true;
-    });
-    if (byEircode) return byEircode;
-  }
   const city = normalizeAddr(input.city);
-  const house = normalizeAddr(input.houseNumber);
-  if (line1 && city) {
-    const byText = saved.find((a) => {
-      if (normalizeAddr(a.addressLine1) !== line1) return false;
-      if (normalizeAddr(a.city) !== city) return false;
-      if (house && normalizeAddr(a.houseNumber) && normalizeAddr(a.houseNumber) !== house) {
-        return false;
-      }
-      return pinCompatible(a);
-    });
-    if (byText) return byText;
-  }
+  if (!line1 || !city) return null;
 
-  if (hasInputCoords) {
-    // ~40–50m — same pin / same saved place
-    const EPS = 0.00045;
-    const byGeo = saved.find(
+  // Only reuse when the full street text is the same, so the job keeps the address the customer sent.
+  const street = normalizeAddr(savedAddressLine(input));
+  return (
+    saved.find(
       (a) =>
-        a.latitude != null &&
-        a.longitude != null &&
-        Math.abs(a.latitude - input.latitude!) <= EPS &&
-        Math.abs(a.longitude - input.longitude!) <= EPS
-    );
-    if (byGeo) return byGeo;
-  }
-
-  return null;
+        normalizeAddr(savedAddressLine(a)) === street &&
+        normalizeAddr(a.city) === city &&
+        normalizeEircode(a.eircode) === eircode &&
+        pinCompatible(a)
+    ) ?? null
+  );
 };
 
 /**
  * Reuse an existing address when the customer selects the same place again;
- * only create when it is genuinely new.
+ * only create when it is genuinely new. A reused saved address is left unchanged.
  */
 export const findOrCreateAddress = async (userId: string, input: CreateAddressInput & AddressMatchInput) => {
-  input = await withServicePlaceCoordinates(input);
   const match = await findMatchingAddress(userId, input);
   if (match) {
-    const aligned = await alignCoordinatesToServicePlace({
-      ...match,
-      latitude: input.latitude ?? match.latitude,
-      longitude: input.longitude ?? match.longitude,
-    });
-    if (
-      aligned.latitude != null &&
-      aligned.longitude != null &&
-      (match.latitude !== aligned.latitude || match.longitude !== aligned.longitude)
-    ) {
-      await prisma.address.update({
-        where: { id: match.id },
-        data: {
-          latitude: aligned.latitude,
-          longitude: aligned.longitude,
-          ...(input.mapImageUrl ? { mapImageUrl: input.mapImageUrl } : {}),
-        },
-      });
-    }
-    const withProperty = await ensureAddressPinMatchesPlace(userId, match.id);
+    const withProperty = await getOwnedAddress(userId, match.id);
     return serializeAddress(withProperty);
   }
   return createAddress(userId, input);
@@ -564,19 +443,6 @@ export const updateAddress = async (userId: string, id: string, input: UpdateAdd
     });
   }
 
-  const existing = await getOwnedAddress(userId, id);
-  const aligned = await alignCoordinatesToServicePlace({
-    houseNumber: input.houseNumber ?? existing.houseNumber,
-    addressLine1: input.addressLine1 ?? existing.addressLine1,
-    addressLine2: input.addressLine2 ?? existing.addressLine2,
-    city: input.city ?? existing.city,
-    county: input.county ?? existing.county,
-    eircode: input.eircode ?? existing.eircode,
-    country: input.country ?? existing.country,
-    latitude: input.latitude ?? existing.latitude,
-    longitude: input.longitude ?? existing.longitude,
-  });
-
   const address = await prisma.address.update({
     where: { id },
     data: {
@@ -592,15 +458,15 @@ export const updateAddress = async (userId: string, id: string, input: UpdateAdd
       mprnNumber: input.mprnNumber,
       gprnNumber: input.gprnNumber,
       utnNumber: input.utnNumber,
-      latitude: aligned.latitude ?? input.latitude,
-      longitude: aligned.longitude ?? input.longitude,
+      latitude: input.latitude,
+      longitude: input.longitude,
       mapImageUrl: input.mapImageUrl,
       isDefault: input.isDefault,
     },
   });
 
   await upsertPropertyForAddress(userId, address.id, address);
-  const withProperty = await ensureAddressPinMatchesPlace(userId, address.id);
+  const withProperty = await getOwnedAddress(userId, address.id);
   return serializeAddress(withProperty);
 };
 
