@@ -33,6 +33,7 @@ import adminTraderVerificationRoutes from './modules/admin/admin-trader-verifica
 import adminTradersRoutes from './modules/admin/admin-traders/admin-traders.routes';
 import adminTraderDetailsRoutes from './modules/admin/admin-trader-details/admin-trader-details.routes';
 import adminJobsRoutes from './modules/admin/admin-jobs/admin-jobs.routes';
+import adminDashboardRoutes from './modules/admin/admin-dashboard/admin-dashboard.routes';
 import adminCustomerDetailsRoutes from './modules/admin/admin-customer-details/admin-customer-details.routes';
 import homePublicRoutes from './modules/cms/home-public.routes';
 import adminOffersRoutes from './modules/admin/admin-offers/admin-offers.routes';
@@ -150,6 +151,7 @@ app.use('/admin', adminCustomerDetailsRoutes);
 app.use('/admin', adminTradersRoutes);
 app.use('/admin', adminTraderDetailsRoutes);
 app.use('/admin', adminJobsRoutes);
+app.use('/admin', adminDashboardRoutes);
 app.use('/admin', adminDocumentRulesRoutes);
 app.use('/admin', adminTraderVerificationRoutes);
 app.use('/admin', adminOffersRoutes);

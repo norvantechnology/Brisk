@@ -1746,7 +1746,7 @@ src/modules/admin/
   admin-document-rules/     # ✅ SHIPPED — entity + category document rules
   admin-trader-verification/ # ✅ SHIPPED — verification queue approve/reject
   admin-reports/            # pending
-  admin-dashboard/          # pending
+  admin-dashboard/          # ✅ SHIPPED — dashboard stats, activity trend, audit logs
   admin-traders/            # pending — full directory (verification is separate)
   admin-jobs/               # pending
   admin-offers/             # pending
