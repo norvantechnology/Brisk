@@ -632,8 +632,15 @@ export const markPaymentRequestPaid = async (
 
 type PaidPaymentRequest = NonNullable<Awaited<ReturnType<typeof markPaymentRequestPaid>>>;
 
-export const emitPaymentRequestPaidEvent = (result: PaidPaymentRequest, paidAt: Date) =>
-  emitPaymentRequestPaid({
+export const emitPaymentRequestPaidEvent = (result: PaidPaymentRequest, paidAt: Date) => {
+  if (result.jobStatus === JobStatus.COMPLETED) {
+    void import('../jobs/jobs.my-job.service')
+      .then(({ awardCustomerJobLoyaltyPoints }) =>
+        awardCustomerJobLoyaltyPoints(result.request.customerId, result.request.jobId)
+      )
+      .catch(() => undefined);
+  }
+  return emitPaymentRequestPaid({
     paymentRequestId: result.request.id,
     type: result.request.type,
     jobId: result.request.jobId,
@@ -646,6 +653,7 @@ export const emitPaymentRequestPaidEvent = (result: PaidPaymentRequest, paidAt: 
     traderUserId: result.request.trader.userId,
     at: paidAt.toISOString(),
   });
+};
 
 /** Idempotent PAID transition (confirm API + Stripe webhook). Returns false if already finalized. */
 export const finalizePaymentRequest = async (

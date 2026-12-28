@@ -3331,6 +3331,10 @@ export const submitJobCompletion = async (
     fresh = await assertMyJob(trader.id, jobId);
   }
 
+  if (fresh.status === JobStatus.COMPLETED) {
+    creditCompletionLoyaltyPoints(job.customerId, job.id);
+  }
+
   notifyCustomerWorkCompleted(
     job,
     trader.businessName || trader.user.fullName || 'Your trader'
@@ -5956,6 +5960,13 @@ export const cancelPaymentRequest = async (
   };
 };
 
+/** Credits the customer's BRP points once a job is COMPLETED (idempotent). */
+const creditCompletionLoyaltyPoints = (customerId: string, jobId: string) => {
+  void import('../../jobs/jobs.my-job.service')
+    .then(({ awardCustomerJobLoyaltyPoints }) => awardCustomerJobLoyaltyPoints(customerId, jobId))
+    .catch(() => undefined);
+};
+
 /** Customer inbox: trader finished work / uploaded work proof. */
 const notifyCustomerWorkCompleted = (
   job: { id: string; customerId: string; title: string; jobRef?: string | null },
@@ -6054,6 +6065,9 @@ const ensureFullJobPayoutRequestForFinishedJob = async (
     return pr;
   });
 
+  if (!hasRemainingCustomerBalance) {
+    creditCompletionLoyaltyPoints(job.customerId, job.id);
+  }
   await notifyBriskPaymentRequest(trader.id, paymentRequest, job);
   return { paymentRequest, created: true, hasRemainingCustomerBalance };
 };
@@ -6211,6 +6225,10 @@ export const requestPayment = async (userId: string, jobId: string) => {
     }
     return pr;
   });
+
+  if (!hasRemainingCustomerBalance) {
+    creditCompletionLoyaltyPoints(job.customerId, job.id);
+  }
 
   // Notify Brisk admin that the trader has submitted a payment request.
   await notifyBriskPaymentRequest(trader.id, paymentRequest, job);

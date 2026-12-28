@@ -1498,30 +1498,31 @@ export const confirmJobCompletion = async (customerId: string, jobId: string) =>
     payload: { ...data, traderId: job.trader.id },
   }).catch(() => undefined);
 
-  // Credit dynamic loyalty points to customer for completed job
-  void awardCustomerJobLoyaltyPoints(customerId, jobId);
-
   return getJobProgress(customerId, jobId);
 };
 
+/** Credits BRP points once per job after it reaches COMPLETED. Never throws. */
 export const awardCustomerJobLoyaltyPoints = async (customerId: string, jobId: string) => {
   try {
+    const jobTag = `[job:${jobId}]`;
     // Prevent duplicate points award for the same completed job
     const existingTx = await prisma.loyaltyTransaction.findFirst({
-      where: { reason: { contains: `[job:${jobId}]` } },
+      where: { reason: { contains: jobTag } },
     });
     if (existingTx) return;
 
     const job = await prisma.job.findUnique({
       where: { id: jobId },
-      include: {
-        booking: { include: { invoice: true } },
-      },
+      select: { ...customerJobAmountSelect, id: true, title: true },
     });
-    if (!job) return;
+    if (!job || job.status !== JobStatus.COMPLETED) return;
 
-    const currencyCode = (job.booking?.invoice?.currencyCode || 'EUR').toUpperCase();
-    const jobTotal = money(job.booking?.invoice?.totalAmount ?? job.serviceCharge ?? 0);
+    const pricing = resolveCustomerJobAmount(job);
+    const currencyCode = (pricing.currencyCode || 'EUR').toUpperCase();
+    const jobTotal =
+      pricing.totalPaid > 0
+        ? round2(pricing.totalPaid - pricing.refunded)
+        : money(job.booking?.invoice?.totalAmount ?? job.serviceCharge ?? 0);
     if (jobTotal <= 0) return;
 
     const pointsPerUnit =
@@ -1532,26 +1533,35 @@ export const awardCustomerJobLoyaltyPoints = async (customerId: string, jobId: s
     const pointsEarned = Math.round(jobTotal * pointsPerUnit);
     if (pointsEarned <= 0) return;
 
-    let account = await prisma.loyaltyAccount.findUnique({ where: { userId: customerId } });
-    if (!account) {
-      account = await prisma.loyaltyAccount.create({
-        data: { userId: customerId, pointsBalance: 0 },
-      });
-    }
+    const account = await prisma.loyaltyAccount.upsert({
+      where: { userId: customerId },
+      update: {},
+      create: { userId: customerId, pointsBalance: 0 },
+    });
 
-    await prisma.$transaction([
-      prisma.loyaltyAccount.update({
+    const awarded = await prisma.$transaction(async (tx) => {
+      // Lock the account row so concurrent completion hooks cannot award twice.
+      await tx.$queryRaw`SELECT id FROM loyalty_accounts WHERE id = ${account.id}::uuid FOR UPDATE`;
+      const alreadyAwarded = await tx.loyaltyTransaction.findFirst({
+        where: { loyaltyAccountId: account.id, reason: { contains: jobTag } },
+        select: { id: true },
+      });
+      if (alreadyAwarded) return false;
+
+      await tx.loyaltyAccount.update({
         where: { id: account.id },
         data: { pointsBalance: { increment: pointsEarned } },
-      }),
-      prisma.loyaltyTransaction.create({
+      });
+      await tx.loyaltyTransaction.create({
         data: {
           loyaltyAccountId: account.id,
           pointsChange: pointsEarned,
-          reason: `Earned ${pointsEarned} BRISK loyalty points for completed job "${job.title}" [job:${job.id}]`,
+          reason: `Earned ${pointsEarned} BRISK loyalty points for completed job "${job.title}" ${jobTag}`,
         },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!awarded) return;
 
     await pushUserNotification([customerId], {
       type: 'LOYALTY_POINTS_EARNED',
