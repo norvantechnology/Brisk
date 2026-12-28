@@ -1513,16 +1513,37 @@ export const awardCustomerJobLoyaltyPoints = async (customerId: string, jobId: s
 
     const job = await prisma.job.findUnique({
       where: { id: jobId },
-      select: { ...customerJobAmountSelect, id: true, title: true },
+      select: { id: true, title: true, status: true },
     });
     if (!job || job.status !== JobStatus.COMPLETED) return;
 
-    const pricing = resolveCustomerJobAmount(job);
-    const currencyCode = (pricing.currencyCode || 'EUR').toUpperCase();
-    const jobTotal =
-      pricing.totalPaid > 0
-        ? round2(pricing.totalPaid - pricing.refunded)
-        : money(job.booking?.invoice?.totalAmount ?? job.serviceCharge ?? 0);
+    // Every paid invoice of the job (upfront, remaining balance, milestones), counted once.
+    const paidInvoices = await prisma.invoice.findMany({
+      where: {
+        status: InvoiceStatus.PAID,
+        OR: [{ booking: { jobId } }, { paymentRequest: { jobId } }],
+      },
+      select: {
+        totalAmount: true,
+        currencyCode: true,
+        payments: {
+          select: { refunds: { where: { status: 'COMPLETED' }, select: { refundAmount: true } } },
+        },
+      },
+    });
+    const currencyCode = (paidInvoices[0]?.currencyCode || 'EUR').toUpperCase();
+    const jobTotal = round2(
+      paidInvoices.reduce(
+        (sum, invoice) =>
+          sum +
+          money(invoice.totalAmount) -
+          invoice.payments.reduce(
+            (r, p) => r + p.refunds.reduce((s, refund) => s + money(refund.refundAmount), 0),
+            0
+          ),
+        0
+      )
+    );
     if (jobTotal <= 0) return;
 
     const pointsPerUnit =
