@@ -25,6 +25,7 @@ import {
   getCertifiedCategoryIds,
   requestJob,
 } from './trader-my-jobs.service';
+import { traderConfirmationPendingJobWhere } from '../../jobs/job-trader-accept';
 import {
   asBriskCurrency,
   convertAmountSync,
@@ -2154,17 +2155,7 @@ export const listJobsQueue = async (
     : {};
 
   const acceptedQuoteJobWhere: Prisma.JobWhereInput = {
-    OR: [
-      {
-        status: { in: [JobStatus.PUBLISHED, JobStatus.QUOTED] },
-        OR: [{ traderId: null }, { traderId: trader.id }],
-      },
-      {
-        status: { in: [JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED] },
-        traderId: null,
-      },
-    ],
-    ...searchWhere,
+    AND: [traderConfirmationPendingJobWhere(trader.id), searchWhere],
   };
 
   const jobSelect = {

@@ -737,6 +737,8 @@ model Job {
   offerId       String?   @map("offer_id") @db.Uuid
   claimId       String?   @unique @map("claim_id") @db.Uuid
   traderId      String?   @map("trader_id") @db.Uuid
+  /// Set when the trader taps View & Accept. Offer jobs already have traderId before this.
+  traderAcceptedAt DateTime? @map("trader_accepted_at")
   title         String
   description   String    @db.Text
   addressId     String?   @map("address_id") @db.Uuid

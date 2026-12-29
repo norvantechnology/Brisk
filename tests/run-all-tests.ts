@@ -7,6 +7,8 @@ import { runDurationLabelTests } from './unit/duration-label.test';
 import { runServiceAddressPinTests } from './unit/service-address-pin.test';
 import { runOfferJobIdTests } from './unit/offer-job-ids.test';
 import { runTraderPricedOfferTests } from './unit/trader-priced-offer.test';
+import { runTraderAcceptFlowTests } from './unit/trader-accept-flow.test';
+import { runOfferJobPaidTotalTests } from './unit/offer-job-paid-total.test';
 
 async function main() {
   const startTime = Date.now();
@@ -87,6 +89,22 @@ async function main() {
     passed += traderPriceCount;
   } catch (err: any) {
     console.error('❌ Trader Priced Offer Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const traderAcceptCount = runTraderAcceptFlowTests();
+    passed += traderAcceptCount;
+  } catch (err: any) {
+    console.error('❌ Trader Accept Flow Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const offerPaidCount = runOfferJobPaidTotalTests();
+    passed += offerPaidCount;
+  } catch (err: any) {
+    console.error('❌ Offer Job Paid Total Test Failed:', err.message);
     failed += 1;
   }
 

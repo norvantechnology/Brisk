@@ -84,6 +84,11 @@ import {
   isSiteVisitFeeSettled,
   resolveIsTraderVatRegistered,
 } from '../../jobs/job-payment-state';
+import {
+  jobAwaitsTraderConfirmation,
+  traderConfirmationPendingJobWhere,
+  traderHasConfirmedJob,
+} from '../../jobs/job-trader-accept';
 import { resolvePricingRuleForJob } from '../../admin/admin-pricing/pricing-resolver.service';
 import { buildQaFormAnswerList } from '../../jobs/jobs.qa-form';
 import type { MyJobReviewInput, MyJobsListQuery } from './trader-my-jobs.validation';
@@ -261,6 +266,15 @@ const tabStatusWhere = (tab: MyJobsTab, traderId: string): Prisma.JobWhereInput 
         { status: JobStatus.SCHEDULED, booking: { traderId, invoice: { status: InvoiceStatus.PAID } } },
       ],
       AND: [
+        // Paid jobs stay off Active until the trader taps View & Accept.
+        {
+          NOT: {
+            AND: [
+              traderConfirmationPendingJobWhere(traderId),
+              { quotes: { some: { traderId, status: QuoteStatus.ACCEPTED } } },
+            ],
+          },
+        },
         // Keep CONFIRMED site-visit jobs in Jobs Queue until site visit is completed.
         {
           NOT: {
@@ -858,6 +872,7 @@ const buildActions = async (job: MyJobRow, traderId: string) => {
     booking?.traderId === traderId &&
     !bookingArrived &&
     !bookingFinished &&
+    traderHasConfirmedJob(job) &&
     (job.status === JobStatus.ACCEPTED ||
       job.status === JobStatus.SCHEDULED ||
       job.status === JobStatus.IN_PROGRESS);
@@ -1153,6 +1168,8 @@ const computePaymentBreakdown = (
       opts?.isTraderVatRegistered !== undefined
         ? opts.isTraderVatRegistered
         : resolveIsTraderVatRegistered(job.trader ?? job.booking?.trader),
+    // Offer jobs: customer paid the discounted invoice. Normal jobs have discount 0.
+    traderOfferDiscount: money(job.booking?.invoice?.traderOfferDiscount),
     pricingRule: opts?.pricingRule ?? undefined,
     currencyCode: opts?.currencyCode,
   });
@@ -2866,6 +2883,11 @@ export const getProcessJobDetail = async (userId: string, jobId: string) => {
   ) {
     throw new BadRequestError('Job is not in an active process state.');
   }
+  const trader = await getTraderContext(userId);
+  const job = await assertMyJob(trader.id, jobId);
+  if (jobAwaitsTraderConfirmation(job, trader.id)) {
+    throw new BadRequestError('Accept this job before starting work.');
+  }
   return detail;
 };
 
@@ -2884,6 +2906,9 @@ export const arriveAtJob = async (userId: string, jobId: string) => {
   }
   if (job.booking.finishedAt) {
     throw new ConflictError('Job already finished.');
+  }
+  if (jobAwaitsTraderConfirmation(job, trader.id)) {
+    throw new BadRequestError('Accept this job before marking arrival.');
   }
   const invoice = job.booking.invoice;
   const isInvoiceUnpaid = invoice && invoice.status !== InvoiceStatus.PAID;
@@ -4327,6 +4352,7 @@ export const acceptJob = async (
       where: { id: jobId },
       data: {
         traderId: trader.id,
+        traderAcceptedAt: new Date(),
         status: job.scheduledDate ? JobStatus.SCHEDULED : JobStatus.ACCEPTED,
         serviceCharge: quoteAmount!,
       },
@@ -4942,13 +4968,16 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
   if (job.traderId && job.traderId !== traderId) {
     throw new ConflictError('Job is already assigned to another trader.');
   }
-  const canClaimPaidUnassigned =
+  if (traderHasConfirmedJob(job) && job.traderId === traderId) {
+    return { job, alreadyAssigned: true };
+  }
+  const canClaimPaidWaiting =
     (job.status === JobStatus.PAYMENT_PENDING ||
       job.status === JobStatus.SCHEDULED ||
       job.status === JobStatus.ACCEPTED) &&
-    !job.traderId;
+    jobAwaitsTraderConfirmation(job, traderId);
   const quote = job.quotes[0];
-  if (!quote || (!OPEN_FOR_QUOTES.includes(job.status) && !canClaimPaidUnassigned)) {
+  if (!quote || (!OPEN_FOR_QUOTES.includes(job.status) && !canClaimPaidWaiting)) {
     throw new NotFoundError('This job is no longer waiting for your confirmation.', {
       code: 'NO_ACCEPTED_QUOTE',
     });
@@ -4968,11 +4997,18 @@ const assignAcceptedQuote = async (traderId: string, jobId: string) => {
               in: [...OPEN_FOR_QUOTES, JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED],
             },
           },
-          { traderId: quote.traderId, status: { in: OPEN_FOR_QUOTES } },
+          {
+            traderId: quote.traderId,
+            traderAcceptedAt: null,
+            status: {
+              in: [...OPEN_FOR_QUOTES, JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED],
+            },
+          },
         ],
       },
       data: {
         traderId: quote.traderId,
+        traderAcceptedAt: new Date(),
         status:
           job.status === JobStatus.PAYMENT_PENDING
             ? JobStatus.PAYMENT_PENDING
@@ -6423,15 +6459,7 @@ const awaitingTraderConfirmationWhere = (traderId: string): Prisma.QuoteWhereInp
           },
         },
       },
-      {
-        OR: [
-          { status: { in: OPEN_FOR_QUOTES }, OR: [{ traderId: null }, { traderId }] },
-          {
-            traderId: null,
-            status: { in: [JobStatus.PAYMENT_PENDING, JobStatus.SCHEDULED, JobStatus.ACCEPTED] },
-          },
-        ],
-      },
+      traderConfirmationPendingJobWhere(traderId),
       // Do not surface View & Accept while the booking invoice is still unpaid.
       {
         booking: {
@@ -6457,9 +6485,14 @@ export const notifyTraderAcceptJobAfterPayment = async (jobId: string): Promise<
     select: {
       id: true,
       traderId: true,
+      offerId: true,
+      status: true,
+      traderAcceptedAt: true,
       booking: {
         select: {
           traderId: true,
+          arrivedAt: true,
+          finishedAt: true,
           invoice: { select: { status: true, totalAmount: true } },
         },
       },
@@ -6474,7 +6507,7 @@ export const notifyTraderAcceptJobAfterPayment = async (jobId: string): Promise<
       },
     },
   });
-  if (!job || job.traderId) return;
+  if (!job || traderHasConfirmedJob(job)) return;
   if (!isBookingUpfrontInvoiceCleared(job.booking?.invoice)) return;
 
   const quote = job.quotes[0];
