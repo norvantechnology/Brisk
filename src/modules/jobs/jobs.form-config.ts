@@ -452,13 +452,13 @@ export const buildNextJobPrefill = (input: {
   const fc = input.formConfig;
   const siteVisit = fc.siteVisitFee;
   return {
-    claimId: str(input.claimId),
-    appliedTraderOfferId: str(input.offerId),
-    offerId: str(input.offerId),
-    traderId: str(input.traderId),
-    categoryId: str(input.categoryId),
+    claimId: input.claimId || null,
+    appliedTraderOfferId: input.offerId || null,
+    offerId: input.offerId || null,
+    traderId: input.traderId || null,
+    categoryId: input.categoryId || null,
     categoryIds: input.categoryIds ?? [],
-    subcategoryId: str(input.subcategoryId),
+    subcategoryId: input.subcategoryId || null,
     subcategoryIds: input.subcategoryIds ?? [],
     ctaAction: str(input.ctaAction),
     offerApplied: Boolean(input.offerApplied ?? true),

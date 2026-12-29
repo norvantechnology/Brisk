@@ -4804,10 +4804,10 @@ export const getJobFormConfig = async (
 
   return {
     entryPoint,
-    categoryId: str(categoryId),
-    subcategoryId: str(subcategoryId),
-    traderId: str(traderId),
-    offerId: str(offerMeta?.id),
+    categoryId: categoryId || null,
+    subcategoryId: subcategoryId || null,
+    traderId: traderId || null,
+    offerId: offerMeta?.id || null,
     offerApplied,
     category: category
       ? { id: category.id, name: str(category.name) }
@@ -5070,13 +5070,13 @@ export const getSimpleJobFormConfig = async (
 
 
   return {
-    categoryId: str(categoryId),
+    categoryId: categoryId || null,
     categoryName: str(category?.name),
-    subcategoryId: str(subcategoryId),
+    subcategoryId: subcategoryId || null,
     subcategoryName: str(subcategoryFlags?.name),
-    traderId: str(traderId),
+    traderId: traderId || null,
     offerApplied,
-    offerId: str(offerId),
+    offerId: offerId || null,
     offerDiscount: str(offerDiscount),
     siteVisitEnabled,
     siteVisitFee,

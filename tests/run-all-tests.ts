@@ -5,6 +5,7 @@ import { runPromoEligibilityTests } from './unit/promo-eligibility.test';
 import { runMaterialDeleteLockTests } from './unit/material-delete-lock.test';
 import { runDurationLabelTests } from './unit/duration-label.test';
 import { runServiceAddressPinTests } from './unit/service-address-pin.test';
+import { runOfferJobIdTests } from './unit/offer-job-ids.test';
 
 async function main() {
   const startTime = Date.now();
@@ -69,6 +70,14 @@ async function main() {
     passed += pinCount;
   } catch (err: any) {
     console.error('❌ Service Address Pin Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const offerIdCount = runOfferJobIdTests();
+    passed += offerIdCount;
+  } catch (err: any) {
+    console.error('❌ Offer Job ID Test Failed:', err.message);
     failed += 1;
   }
 

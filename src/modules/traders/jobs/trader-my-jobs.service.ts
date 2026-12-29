@@ -2597,7 +2597,7 @@ export const getJobOutcomeDetail = async (
   if (expected === 'COMPLETED' && !completedLike) {
     throw new BadRequestError(
       awaitingCustomerPayment
-        ? 'Job stays on Active until the customer pays. Use GET /traders/jobs/mine/{id} (flowStatus AWAITING_PAYMENT).'
+        ? 'This job stays on Active until the customer pays.'
         : 'Job is not completed.',
       awaitingCustomerPayment
         ? {

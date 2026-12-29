@@ -3,6 +3,16 @@ import { z } from 'zod';
 
 const uuid = z.string().uuid();
 
+/** Offer prefill sends missing IDs as "" — treat that as not provided. */
+const emptyIdToNull = (value: unknown) =>
+  value === '' || value === 'null' || value === 'undefined' ? null : value;
+
+const optionalUuid = z.preprocess(emptyIdToNull, uuid.nullable().optional());
+const optionalQueryUuid = z.preprocess(
+  (value) => (emptyIdToNull(value) === null ? undefined : value),
+  uuid.optional()
+);
+
 /** Accept true/false, "true"/"false", 1/0 — mobile often sends strings. */
 const coerceOptionalBool = z.preprocess((v) => {
   if (v === undefined || v === null || v === '') return undefined;
@@ -58,10 +68,10 @@ const refineBudget = (
 
 export const jobFormConfigSchema = z.object({
   query: z.object({
-    categoryId: uuid.optional(),
-    subcategoryId: uuid.optional(),
-    offerId: uuid.optional(),
-    traderId: uuid.optional(),
+    categoryId: optionalQueryUuid,
+    subcategoryId: optionalQueryUuid,
+    offerId: optionalQueryUuid,
+    traderId: optionalQueryUuid,
     entryPoint: z
       .enum(['OFFER', 'HOME_CATEGORY', 'HOME_SUBCATEGORY', 'DIRECT', 'TRADER_PROFILE'])
       .optional(),
@@ -72,7 +82,7 @@ export const createJobSchema = z.object({
   body: z
     .object({
       categoryId: uuid,
-      subcategoryId: uuid.nullable().optional(),
+      subcategoryId: optionalUuid,
       title: z.string().trim().min(1).optional(),
       description: z.string().trim().optional().default(''),
       name: z.string().trim().optional(),
@@ -94,10 +104,10 @@ export const createJobSchema = z.object({
       additionalName: z.string().trim().nullable().optional(),
       photoUrls: z.array(z.string().url()).optional(),
       qaFormAnswers: z.record(z.unknown()).optional(),
-      offerId: uuid.nullable().optional(),
-      appliedTraderOfferId: uuid.nullable().optional(),
-      claimId: uuid.nullable().optional(),
-      traderId: uuid.nullable().optional(),
+      offerId: optionalUuid,
+      appliedTraderOfferId: optionalUuid,
+      claimId: optionalUuid,
+      traderId: optionalUuid,
       serviceCharge: z.coerce.number().nonnegative().optional(),
       ...budgetFields,
     })
@@ -133,7 +143,7 @@ export const updateJobSchema = z.object({
   body: z
     .object({
       categoryId: uuid.optional(),
-      subcategoryId: uuid.nullable().optional(),
+      subcategoryId: optionalUuid,
       title: z.string().trim().min(1).optional(),
       description: z.string().trim().min(1).optional(),
       scheduledDate: z.coerce.date().nullable().optional(),
@@ -152,7 +162,7 @@ export const updateJobSchema = z.object({
       photoUrls: z.array(z.string().url()).optional(),
       qaFormAnswers: z.record(z.unknown()).nullable().optional(),
       serviceCharge: z.coerce.number().nonnegative().nullable().optional(),
-      traderId: uuid.nullable().optional(),
+      traderId: optionalUuid,
       ...budgetFields,
     })
     .superRefine(refineBudget),
