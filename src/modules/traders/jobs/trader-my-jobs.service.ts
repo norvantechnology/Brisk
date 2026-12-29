@@ -2639,6 +2639,7 @@ export const getJobOutcomeDetail = async (
     expected === 'COMPLETED'
       ? (job.booking?.finishedAt ?? job.updatedAt)
       : job.updatedAt;
+  const customerPhotos = job.photos.filter((p) => p.kind === JobPhotoKind.CUSTOMER);
   const proofPhotos = job.photos.filter((p) => p.kind === JobPhotoKind.PROOF);
   const review = serializeCustomerJobReview(job.booking?.ratingReview);
   const invoice = job.booking?.invoice ?? null;
@@ -2786,6 +2787,9 @@ export const getJobOutcomeDetail = async (
     review,
     /** Trader → customer review (null until submitted). */
     myReview,
+    /** Images the customer attached when creating the job. */
+    customerPhotos: customerPhotos.map((p) => p.photoUrl),
+    /** Trader work-proof images uploaded on Job Progress submit. */
     completionPhotos: proofPhotos.map((p) => p.photoUrl),
     netPayout,
     totalAmount,

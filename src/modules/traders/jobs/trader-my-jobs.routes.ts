@@ -647,6 +647,9 @@ router.get('/mine/:id/process', validate(myJobIdParamSchema), controller.getProc
  *       Do **not** call this endpoint yet — use `GET /traders/jobs/mine/{id}` instead.
  *
  *       Includes `previousPayments` — full installment list (same shape as part-payment-history).
+ *       Image fields:
+ *       - `customerPhotos` — images the customer attached when creating the job (`[]` if none)
+ *       - `completionPhotos` — trader work-proof images from Job Progress submit (`[]` if none)
  *       Rating fields:
  *       - `review` / `ratingStatus` / `hasReview` = **customer → trader** (what the customer rated you)
  *       - `canReview` = true when you can still rate the customer (`POST .../review`)
@@ -700,6 +703,16 @@ router.get('/mine/:id/process', validate(myJobIdParamSchema), controller.getProc
  *                           statusLabel: { type: string, example: 'Paid • Jul 10, 2026' }
  *                           transactionId: { type: string, example: TXN-A1B2C3 }
  *                     previousPaymentsTotal: { type: integer, example: 5 }
+ *                     customerPhotos:
+ *                       type: array
+ *                       description: Images the customer attached when creating the job
+ *                       items: { type: string }
+ *                       example: ['https://api.brisk.ie/uploads/files/job_photo/customer/photo-1.jpg']
+ *                     completionPhotos:
+ *                       type: array
+ *                       description: Trader work-proof images
+ *                       items: { type: string }
+ *                       example: ['https://api.brisk.ie/uploads/files/job_proof/trader/proof-1.jpg']
  *       400:
  *         description: |
  *           Not paid yet — `code=JOB_AWAITING_CUSTOMER_PAYMENT` when work finished and payment
