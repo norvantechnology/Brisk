@@ -32,6 +32,7 @@ import {
   resolveIncomingDurationLabel,
   resolveStoredDurationLabel,
   resolveQuoteTypeForCreate,
+  customerEntersJobPrice,
   resolveSiteVisitFee,
   resolveSiteVisitIntent,
   resolveTimeSlotConfig,
@@ -3626,7 +3627,15 @@ export const publishJob = async (
     );
   }
 
-  if (existing.offerId && traderId && (serviceChargeRaw == null || Number.isNaN(serviceChargeRaw))) {
+  // Customer-priced offer jobs still need a price before payment.
+  // Trader-priced jobs publish with no customer price; the trader quotes later.
+  if (
+    existing.offerId &&
+    traderId &&
+    !isSiteVisit &&
+    customerEntersJobPrice(existing.subcategory) &&
+    (serviceChargeRaw == null || Number.isNaN(serviceChargeRaw))
+  ) {
     throw new BadRequestError('Service charge is required for Direct Trader offer jobs.');
   }
 

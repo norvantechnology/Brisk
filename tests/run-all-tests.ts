@@ -6,6 +6,7 @@ import { runMaterialDeleteLockTests } from './unit/material-delete-lock.test';
 import { runDurationLabelTests } from './unit/duration-label.test';
 import { runServiceAddressPinTests } from './unit/service-address-pin.test';
 import { runOfferJobIdTests } from './unit/offer-job-ids.test';
+import { runTraderPricedOfferTests } from './unit/trader-priced-offer.test';
 
 async function main() {
   const startTime = Date.now();
@@ -78,6 +79,14 @@ async function main() {
     passed += offerIdCount;
   } catch (err: any) {
     console.error('❌ Offer Job ID Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const traderPriceCount = runTraderPricedOfferTests();
+    passed += traderPriceCount;
+  } catch (err: any) {
+    console.error('❌ Trader Priced Offer Test Failed:', err.message);
     failed += 1;
   }
 

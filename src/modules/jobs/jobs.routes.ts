@@ -1199,7 +1199,8 @@ router.put(
  *       **Requirements:**
  *       - One of the address options above
  *       - Site Visit (`quoteType=ONSITE`): **traderId required**; charges `siteVisitFee`
- *       - Direct Trader SERVICE path: `serviceCharge` or `maxBudget` if not site visit
+ *       - Direct Trader SERVICE path: `serviceCharge` or `maxBudget` when the customer enters the price
+ *       - Trader-priced subcategory (`priceEnteredBy=TRADER`): publish with address only; trader quotes later
  *
  *       **Status:** pay path → `PAYMENT_PENDING` + unpaid invoice. Job → `SCHEDULED`
  *       only on payment confirm. No-pay path → `PUBLISHED`.

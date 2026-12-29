@@ -22,6 +22,18 @@ export type JobFormEntryPoint =
 export const str = (value: string | null | undefined): string =>
   value == null ? '' : String(value);
 
+/**
+ * Customer types the job price only when the subcategory says so.
+ * Missing subcategory keeps the old default: customer enters the price.
+ */
+export const customerEntersJobPrice = (
+  subcategory?: { priceEnabled?: boolean | null; priceEnteredBy?: string | null } | null
+) => {
+  const priceEnabled = subcategory?.priceEnabled ?? true;
+  const priceEnteredBy = subcategory?.priceEnteredBy ?? SubcategoryPriceEnteredBy.CUSTOMER;
+  return priceEnabled && priceEnteredBy === SubcategoryPriceEnteredBy.CUSTOMER;
+};
+
 /** Default Job Duration / Size options for Post Job (formConfig.durationOptions). */
 export const JOB_DURATION_OPTIONS = [
   { key: '1_HOUR', label: '1 Hours' },
@@ -272,8 +284,7 @@ export const buildJobFormConfig = (input: {
     | SubcategoryPriceEnteredBy
     | 'CUSTOMER'
     | 'TRADER';
-  const customerEntersPrice =
-    priceEnabled && priceEnteredBy === SubcategoryPriceEnteredBy.CUSTOMER;
+  const customerEntersPrice = customerEntersJobPrice(sub);
   const siteVisitEnabled = Boolean(sub?.siteVisitEnabled);
   const offerApplied = input.offerApplied;
   const entryPoint: JobFormEntryPoint =
@@ -283,6 +294,10 @@ export const buildJobFormConfig = (input: {
   const siteVisitFeeFormatted = formatFee(siteVisitFeeAmount, currencyCode);
 
   const showBudgetForRemote = customerEntersPrice;
+  // Offer jobs pay after location only when the customer enters the price,
+  // or when a site-visit fee is charged. Trader-priced jobs wait for a quote.
+  const payAfterLocation =
+    (siteVisitEnabled && siteVisitFeeAmount > 0) || (offerApplied && customerEntersPrice);
 
   const { fixedTimeSlotLabel, timeSlotConfig } = resolveTimeSlotConfig(sub?.name);
 
@@ -316,8 +331,7 @@ export const buildJobFormConfig = (input: {
     },
   ];
 
-  const nextAfterLocation =
-    offerApplied ? 'SITE_VISIT_PAY_FEE' : 'WAITING_FOR_QUOTES';
+  const nextAfterLocation = payAfterLocation ? 'SITE_VISIT_PAY_FEE' : 'WAITING_FOR_QUOTES';
 
   const offerBanner =
     offerApplied && input.offerBanner
@@ -350,7 +364,7 @@ export const buildJobFormConfig = (input: {
         showMaxBudget: showBudgetForRemote,
         showBudgetRange: showBudgetForRemote,
         showSiteVisitFee: false,
-        nextAfterLocation: offerApplied ? 'SITE_VISIT_PAY_FEE' : 'WAITING_FOR_QUOTES',
+        nextAfterLocation: payAfterLocation ? 'SITE_VISIT_PAY_FEE' : 'WAITING_FOR_QUOTES',
       },
       ONSITE: {
         showMinBudget: false,
@@ -392,7 +406,7 @@ export const buildJobFormConfig = (input: {
      * When user selects Site Visit / ONSITE, use visibilityByQuoteType.ONSITE.nextAfterLocation
      * and the ONSITE flow (SITE_VISIT_PAY_FEE) — do not use this list alone when siteVisitEnabled.
      */
-    flowSteps: offerApplied
+    flowSteps: payAfterLocation
       ? [
           { key: 'POST_NEW_JOB' },
           { key: 'CHOOSE_LOCATION' },

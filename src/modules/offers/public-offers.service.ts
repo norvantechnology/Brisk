@@ -74,10 +74,7 @@ const buildOfferJobNavigation = (
     offerBanner,
   });
 
-  const afterLocation =
-    jobFormConfig.showSiteVisitFee || offer.traderId
-      ? 'SITE_VISIT_PAY_FEE'
-      : 'WAITING_FOR_QUOTES';
+  const afterLocation = jobFormConfig.nextAfterLocation;
 
   return {
     jobFormConfig,

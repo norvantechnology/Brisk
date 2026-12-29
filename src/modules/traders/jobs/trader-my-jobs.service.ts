@@ -6643,6 +6643,8 @@ const buildIncomingSheetFromDirectJob = async (
       ? job.maxBudget
       : 0
   );
+  // Trader-priced jobs have no customer price yet. The trader quotes first.
+  const readyToAccept = amount > 0;
 
   return {
     id: job.id,
@@ -6662,7 +6664,8 @@ const buildIncomingSheetFromDirectJob = async (
       profileImage: job.customer.profilePhotoUrl,
       isVerifiedCustomer: Boolean(job.customer.mobileVerified || job.customer.emailVerified),
     },
-    actions: { canAccept: true, canDecline: true },
+    actions: { canAccept: readyToAccept, canDecline: true, canSubmitQuote: !readyToAccept },
+    primaryAction: readyToAccept ? 'CONFIRM_JOB' : 'SUBMIT_QUOTE',
     assignmentStatus: 'CUSTOMER_ACCEPTED' as const,
     isSiteVisit: job.siteVisitRequested || job.quoteType === JobQuoteType.ONSITE,
     areaName: job.city || job.address?.city || job.postcode || null,
@@ -6763,6 +6766,21 @@ export const getIncomingLatest = async (userId: string, originQuery?: OriginQuer
 /** View & Accept → job assigned to this trader and moves to My Jobs ACTIVE. */
 export const acceptIncomingJob = async (userId: string, jobId: string) => {
   const trader = await getTraderContext(userId);
+  const acceptedQuote = await prisma.quote.count({
+    where: { jobId, traderId: trader.id, status: QuoteStatus.ACCEPTED },
+  });
+  if (!acceptedQuote) {
+    const directJob = await prisma.job.findFirst({
+      where: { id: jobId, traderId: trader.id, status: JobStatus.PUBLISHED },
+      select: { serviceCharge: true, maxBudget: true, siteVisitFee: true },
+    });
+    const directAmount = money(
+      directJob?.serviceCharge ?? directJob?.maxBudget ?? directJob?.siteVisitFee ?? 0
+    );
+    if (directJob && directAmount <= 0) {
+      throw new BadRequestError('Submit a quotation before accepting this job.');
+    }
+  }
   await assignAcceptedQuote(trader.id, jobId);
   return getMyJobDetail(userId, jobId);
 };
