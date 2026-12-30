@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-trader-verification.controller';
 import {
@@ -12,6 +13,9 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(
+  adminScopedModulePermissionMiddleware(['/trader-verification'], 'TRADERS_VIEW', 'TRADERS_MANAGE')
+);
 
 /**
  * @swagger

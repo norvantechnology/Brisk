@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as surveyAdminController from './admin-surveys.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import {
   surveyConsumerFilterSchema,
   surveyTraderFilterSchema,
@@ -14,6 +15,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminModulePermissionMiddleware('CMS_VIEW', 'CMS_MANAGE'));
 
 /**
  * @swagger

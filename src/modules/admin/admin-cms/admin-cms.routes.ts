@@ -3,6 +3,7 @@ import * as cmsAdminController from './admin-cms.controller';
 import * as pageSectionsAdminController from './page-sections.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import {
   listCmsPagesSchema,
   listCmsSocialLinksSchema,
@@ -55,6 +56,7 @@ const router = Router();
 
 // Apply Admin Auth Middleware across all CMS admin routes
 router.use(adminAuthMiddleware);
+router.use(adminModulePermissionMiddleware('CMS_VIEW', 'CMS_MANAGE'));
 
 // ==========================================
 // CMS DASHBOARD

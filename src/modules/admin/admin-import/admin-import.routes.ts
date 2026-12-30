@@ -1,11 +1,20 @@
 import { Router } from 'express';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import {
+  adminResolvedPermissionMiddleware,
+  resolveImportAdminPermission,
+} from '../../../middlewares/admin-module-permission.middleware';
 import { uploadMiddleware } from '../../uploads/uploads.middleware';
 import * as controller from './admin-import.controller';
 
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(
+  adminResolvedPermissionMiddleware(resolveImportAdminPermission, (req) =>
+    String(req.path || '').includes('/import')
+  )
+);
 
 /**
  * @swagger

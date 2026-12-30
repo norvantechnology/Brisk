@@ -3,6 +3,10 @@ import * as customerAdminController from './admin-customers.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
 import {
+  adminScopedResolvedPermissionMiddleware,
+  resolveCustomersAdminPermission,
+} from '../../../middlewares/admin-module-permission.middleware';
+import {
   createCustomerSchema,
   updateCustomerSchema,
   customerFilterSchema,
@@ -22,6 +26,9 @@ const router = Router();
 
 // Apply Admin Auth Middleware across all Customers admin routes
 router.use(adminAuthMiddleware);
+router.use(
+  adminScopedResolvedPermissionMiddleware(['/customers', '/customer-payments'], resolveCustomersAdminPermission)
+);
 
 // ==========================================
 // CUSTOMER DIRECTORY ROUTES

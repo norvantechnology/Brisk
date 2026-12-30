@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import {
+  adminScopedResolvedPermissionMiddleware,
+  resolveTraderDetailsAdminPermission,
+} from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-trader-details.controller';
 import { adminTraderSiteVisitsSchema } from '../../site-visits/site-visits.validation';
@@ -22,6 +26,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminScopedResolvedPermissionMiddleware(['/traders'], resolveTraderDetailsAdminPermission));
 
 /**
  * @swagger

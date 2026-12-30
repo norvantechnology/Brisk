@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import * as controller from './admin-website.controller';
 import {
   listSectionsQuerySchema,
@@ -27,6 +28,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminModulePermissionMiddleware('CMS_VIEW', 'CMS_MANAGE'));
 
 /**
  * @swagger

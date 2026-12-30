@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as controller from './admin-property-suppliers.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import {
   idParamSchema,
   supplierCountyParamSchema,
@@ -17,6 +18,13 @@ const router = Router();
 
 // Apply admin authentication middleware to all routes
 router.use(adminAuthMiddleware);
+router.use(
+  adminScopedModulePermissionMiddleware(
+    ['/property-suppliers', '/property-supplier-categories'],
+    'SETTINGS_VIEW',
+    'SETTINGS_MANAGE'
+  )
+);
 
 // ============================================================================
 // PROPERTY SUPPLIER CATEGORIES

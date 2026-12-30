@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import {
+  adminResolvedPermissionMiddleware,
+  resolveAdminNotificationPermission,
+} from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-notifications.controller';
 import {
@@ -11,6 +15,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminResolvedPermissionMiddleware(resolveAdminNotificationPermission));
 
 /**
  * @swagger

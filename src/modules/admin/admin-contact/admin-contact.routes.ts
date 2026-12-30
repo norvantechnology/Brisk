@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as adminContactController from './admin-contact.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import {
   contactFilterSchema,
   updateContactSubmissionSchema,
@@ -11,6 +12,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminModulePermissionMiddleware('CMS_VIEW', 'CMS_MANAGE'));
 
 /**
  * @swagger

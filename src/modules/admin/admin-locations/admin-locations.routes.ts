@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import * as controller from '../../locations/locations.controller';
 import {
   adminCountriesQuerySchema,
@@ -13,6 +14,7 @@ import {
 const router = Router();
 
 router.use(adminAuthMiddleware);
+router.use(adminScopedModulePermissionMiddleware(['/locations'], 'SETTINGS_VIEW', 'SETTINGS_MANAGE'));
 
 /**
  * @swagger

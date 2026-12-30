@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { adminModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import * as homeAdminController from './home-admin.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import {
@@ -15,6 +16,8 @@ import { idParamSchema, listCmsTestimonialsSchema, testimonialStatusSchema } fro
 
 /** Admin homepage CMS — see home-admin.swagger.ts for full API docs. */
 const router = Router();
+
+router.use(adminModulePermissionMiddleware('CMS_VIEW', 'CMS_MANAGE'));
 
 const bindSection =
   (sectionRoute: string) =>

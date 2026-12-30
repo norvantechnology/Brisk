@@ -1,10 +1,14 @@
 import { Router } from 'express';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-dashboard.controller';
 import { dashboardAuditQuerySchema, dashboardTrendQuerySchema } from './admin-dashboard.validation';
 
 const router = Router();
+
+router.use(adminAuthMiddleware);
+router.use(adminScopedModulePermissionMiddleware(['/dashboard', '/audit-logs'], 'DASHBOARD_VIEW'));
 
 /**
  * @swagger
@@ -52,7 +56,7 @@ const router = Router();
  *                 revenueByCurrency:
  *                   - { currencyCode: EUR, amount: 5400.5, transactions: 64 }
  */
-router.get('/dashboard/stats', adminAuthMiddleware, controller.getStats);
+router.get('/dashboard/stats', controller.getStats);
 
 /**
  * @swagger
@@ -81,7 +85,7 @@ router.get('/dashboard/stats', adminAuthMiddleware, controller.getStats);
  *                 series:
  *                   - { month: '2026-12', label: Dec 2026, transactionAmount: 1200, transactionCount: 14, jobPostings: 22 }
  */
-router.get('/dashboard/activity-trend', adminAuthMiddleware, validate(dashboardTrendQuerySchema), controller.getActivityTrend);
+router.get('/dashboard/activity-trend', validate(dashboardTrendQuerySchema), controller.getActivityTrend);
 
 /**
  * @swagger
@@ -104,6 +108,6 @@ router.get('/dashboard/activity-trend', adminAuthMiddleware, validate(dashboardT
  *               data:
  *                 - { id: job-89d85512-3ff7-4fc7-a44a-2e594130d71c, eventType: JOB_POSTED, title: Job Posting Published, description: 'Jane posted "Leak repair" (JOB-1EA2).', actorType: CUSTOMER, actorId: 1b2c3d4e-0000-4000-8000-000000000001, actorLabel: Jane, subjectType: Job, subjectId: 89d85512-3ff7-4fc7-a44a-2e594130d71c, createdAt: '2026-12-28T09:00:00.000Z' }
  */
-router.get('/audit-logs', adminAuthMiddleware, validate(dashboardAuditQuerySchema), controller.getAuditLogs);
+router.get('/audit-logs', validate(dashboardAuditQuerySchema), controller.getAuditLogs);
 
 export default router;

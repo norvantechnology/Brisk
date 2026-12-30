@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { adminAuthMiddleware, adminPermissionMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-payment-reports.controller';
 import {
@@ -11,6 +12,9 @@ import {
 
 const router = Router();
 router.use(adminAuthMiddleware);
+router.use(
+  adminScopedModulePermissionMiddleware(['/payments', '/reports/payments'], 'PAYMENTS_VIEW', 'PAYMENTS_MANAGE')
+);
 
 /**
  * @swagger

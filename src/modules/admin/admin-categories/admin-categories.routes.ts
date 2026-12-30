@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as categoryAdminController from './admin-categories.controller';
 import { validate } from '../../../middlewares/validate.middleware';
 import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -16,6 +17,13 @@ const router = Router();
 
 // Apply Admin Auth Middleware across all Category/Sub-Category admin routes
 router.use(adminAuthMiddleware);
+router.use(
+  adminScopedModulePermissionMiddleware(
+    ['/categories', '/sub-categories', '/subcategories'],
+    'SETTINGS_VIEW',
+    'SETTINGS_MANAGE'
+  )
+);
 
 // ==========================================
 // CATEGORY MASTER ROUTES
