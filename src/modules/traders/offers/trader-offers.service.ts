@@ -11,6 +11,28 @@ import {
   type OfferWriteInput,
 } from '../../offers/offers.mutations';
 import { findOfferPage } from '../../admin/admin-offers/admin-offers.service';
+import { groupTraderOfferClaims } from './trader-offers.claims';
+
+const attachClaims = async <T extends { id: string }>(offers: T[]) => {
+  const offerIds = offers.map((offer) => offer.id);
+  const claims = offerIds.length
+    ? await prisma.offerClaim.findMany({
+        where: { offerId: { in: offerIds } },
+        orderBy: { claimedAt: 'desc' },
+        select: {
+          id: true,
+          offerId: true,
+          claimedAt: true,
+          user: { select: { id: true, email: true, profilePhotoUrl: true } },
+        },
+      })
+    : [];
+  const claimsByOfferId = groupTraderOfferClaims(offerIds, claims);
+  return offers.map((offer) => ({
+    ...offer,
+    claims: claimsByOfferId.get(offer.id) ?? [],
+  }));
+};
 
 const requireTrader = async (userId: string) => {
   const trader = await prisma.trader.findUnique({
@@ -48,7 +70,7 @@ export const listMyOffers = async (userId: string, query: Record<string, unknown
 
   return {
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    offers: offers.map(serializeOffer),
+    offers: await attachClaims(offers.map(serializeOffer)),
   };
 };
 
@@ -61,7 +83,8 @@ export const getMyOffer = async (userId: string, id: string) => {
   if (!offer) {
     throw new NotFoundError('Offer not found.');
   }
-  return serializeOffer(offer);
+  const [serialized] = await attachClaims([serializeOffer(offer)]);
+  return serialized;
 };
 
 export const createMyOffer = async (userId: string, body: OfferWriteInput) => {

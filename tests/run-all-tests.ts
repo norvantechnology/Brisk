@@ -11,6 +11,7 @@ import { runTraderAcceptFlowTests } from './unit/trader-accept-flow.test';
 import { runOfferJobPaidTotalTests } from './unit/offer-job-paid-total.test';
 import { runAdminRbacTests } from './unit/admin-rbac.test';
 import { runAdminPaymentReportTests } from './unit/admin-payment-reports.test';
+import { runTraderOfferClaimsTests } from './unit/trader-offer-claims.test';
 
 async function main() {
   const startTime = Date.now();
@@ -123,6 +124,14 @@ async function main() {
     passed += paymentReportCount;
   } catch (err: any) {
     console.error('❌ Admin Payment Report Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const traderOfferClaimsCount = runTraderOfferClaimsTests();
+    passed += traderOfferClaimsCount;
+  } catch (err: any) {
+    console.error('❌ Trader Offer Claims Test Failed:', err.message);
     failed += 1;
   }
 

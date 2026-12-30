@@ -21,6 +21,9 @@ const router = Router();
  *       - bearerAuth: []
  *     description: |
  *       Returns offers this trader authored (`offerType=TRADER`). Default order: `createdAt` desc.
+ *       Each offer includes `claims[]` for the View Offer Details popup.
+ *       `claims[].id`, `claims[].claimedAt`, `claims[].customer.id`, `claims[].customer.email`, `claims[].customer.profilePhotoUrl`.
+ *       If an offer has no claims, `claims` is `[]`.
  *
  *       Example: `GET /traders/offers?page=1&limit=10&search=PEST&status=ACTIVE&categoryId=e076d231-b0da-46cb-b60d-8aa9fbb8ce26&discountType=PERCENTAGE&dateRange=custom&from=2026-09-01&to=2026-09-30&sortBy=validUntil&sortOrder=asc`
  *     parameters:
@@ -140,6 +143,13 @@ const router = Router();
  *                     priceEnabled: true
  *                     siteVisitFee: 0
  *                     priceEnteredBy: TRADER
+ *                     claims:
+ *                       - id: bf0ba20f-6875-46e6-b928-ac9478573774
+ *                         claimedAt: '2026-12-30T07:28:20.646Z'
+ *                         customer:
+ *                           id: 3033aa30-eb21-403e-bf38-276bbbbc9b08
+ *                           email: customer@example.com
+ *                           profilePhotoUrl: 'https://api.brisk.ie/uploads/profile/customer.jpg'
  *       400:
  *         $ref: '#/components/responses/TraderListValidationError'
  *       401:
@@ -268,7 +278,7 @@ router.post('/', validate(createOfferSchema), controller.createMyOffer);
  *         description: Offer UUID.
  *     responses:
  *       200:
- *         description: Offer detail.
+ *         description: Offer detail, including `claims[]` for the View Offer Details popup. Empty claims return `[]`.
  *       404:
  *         description: Not found or not owned by this trader.
  *   patch:
