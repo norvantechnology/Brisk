@@ -10,6 +10,7 @@ import { runTraderPricedOfferTests } from './unit/trader-priced-offer.test';
 import { runTraderAcceptFlowTests } from './unit/trader-accept-flow.test';
 import { runOfferJobPaidTotalTests } from './unit/offer-job-paid-total.test';
 import { runAdminRbacTests } from './unit/admin-rbac.test';
+import { runAdminPaymentReportTests } from './unit/admin-payment-reports.test';
 
 async function main() {
   const startTime = Date.now();
@@ -114,6 +115,14 @@ async function main() {
     passed += adminRbacCount;
   } catch (err: any) {
     console.error('❌ Admin RBAC Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const paymentReportCount = await runAdminPaymentReportTests();
+    passed += paymentReportCount;
+  } catch (err: any) {
+    console.error('❌ Admin Payment Report Test Failed:', err.message);
     failed += 1;
   }
 

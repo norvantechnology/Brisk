@@ -28,7 +28,7 @@ const router = Router();
  *       - `activeCustomers`: customers with status ACTIVE
  *       - `totalJobs` / `activeServiceJobs`: same counts as `GET /admin/jobs/stats`
  *       - `pendingVerification`: same count as `GET /admin/traders/stats`
- *       - `totalRevenue`: completed payments converted to the base currency (`revenueByCurrency` has the raw totals)
+ *       - `totalRevenue`: sum of COMPLETED customer payment amounts, converted to the base currency. Refunds are not subtracted. `revenueByCurrency` has the raw totals. This is gross payments received, not platform commission.
  *       - `monthlyGrowth`: revenue growth % this month vs last month
  *       - `totalTransactions`: number of completed payments
  *     tags: ['Admin / Dashboard']
