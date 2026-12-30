@@ -7,6 +7,8 @@ import { AdminLoginResponse, AdminUserProfile, AdminAuthTokens } from './admin-a
 import type { UpdateAdminProfileInput } from './admin-auth.validation';
 import { ActorType, AdminRole, AdminStatus, Prisma } from '@prisma/client';
 import { buildTokenExpiry } from '../../../utils/token-expiry';
+import { resolveAdminAccess } from '../admin-system-users/admin-rbac.access';
+import { ensureAdminRbac } from '../admin-system-users/admin-rbac.seed';
 
 /**
  * Generate Access and Refresh JWT tokens for Admin
@@ -31,6 +33,11 @@ const generateTokens = (adminId: string, email: string, role: string): AdminAuth
  * Authenticate Admin User with Email & Password
  */
 export const loginAdmin = async (email: string, password: string): Promise<AdminLoginResponse> => {
+  try {
+    await ensureAdminRbac();
+  } catch {
+    // Login should still work if RBAC tables are not migrated yet.
+  }
   const normalizedEmail = email.trim().toLowerCase();
   // Allow admin@brisk.com and admin@brisk.ie interchangeably
   const lookupEmails = [normalizedEmail];
@@ -120,9 +127,10 @@ export const loginAdmin = async (email: string, password: string): Promise<Admin
   });
 
   const tokens = generateTokens(admin.id, admin.email, admin.role);
+  const profile = await getAdminProfile(updatedAdmin.id);
 
   return {
-    admin: updatedAdmin,
+    admin: profile,
     tokens,
   };
 };
@@ -175,6 +183,11 @@ const ADMIN_PROFILE_SELECT = {
 } as const;
 
 export const getAdminProfile = async (adminId: string): Promise<AdminUserProfile> => {
+  try {
+    await ensureAdminRbac();
+  } catch {
+    // Profile should still load if RBAC tables are not migrated yet.
+  }
   const admin = await prisma.adminUser.findUnique({
     where: { id: adminId },
     select: ADMIN_PROFILE_SELECT,
@@ -184,7 +197,23 @@ export const getAdminProfile = async (adminId: string): Promise<AdminUserProfile
     throw new NotFoundError('Admin user profile not found.');
   }
 
-  return admin;
+  const access = await resolveAdminAccess(admin.id);
+  return {
+    ...admin,
+    role: access?.role ?? admin.role,
+    permissions: access?.permissions ?? admin.permissions ?? [],
+    extraPermissions: access?.extraPermissions ?? admin.permissions ?? [],
+    staffRole: access?.staffRole
+      ? {
+          id: access.staffRole.id,
+          name: access.staffRole.name,
+          slug: access.staffRole.slug,
+          isSystem: access.staffRole.isSystem,
+          isSuperAdmin: access.staffRole.isSuperAdmin,
+        }
+      : null,
+    roles: access?.roles ?? [],
+  };
 };
 
 /**
@@ -219,7 +248,7 @@ export const updateAdminProfile = async (
   const changed = (Object.keys(data) as Array<keyof typeof admin>).filter(
     (key) => (data as Record<string, unknown>)[key] !== admin[key]
   );
-  if (!changed.length) return admin;
+  if (!changed.length) return getAdminProfile(adminId);
 
   const updated = await prisma.adminUser.update({
     where: { id: adminId },
@@ -237,7 +266,7 @@ export const updateAdminProfile = async (
     },
   });
 
-  return updated;
+  return getAdminProfile(adminId);
 };
 
 /**

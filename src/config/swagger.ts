@@ -48,13 +48,15 @@ const options: swaggerJSDoc.Options = {
         '- **Publish body:** addressId (saved) OR location/address object (map search — backend creates address) OR {} if job already has address',
         '- **Customer / Jobs:** /jobs. **Customer / Checkout:** /invoices, /payments, /bookings. **Realtime:** GET /realtime + Socket.IO /socket.io',
         '- **Admin Customer Address Security:** Customer addresses and properties are masked by default (`XXXXX`, `isMasked: true`). Only authorized admins with permission `VIEW_CUSTOMER_FULL_ADDRESS` or `SUPER_ADMIN` can unmask via `?unmask=true` or POST `/reveal` endpoints. Every unmask/reveal creates a recorded entry in `audit_logs`, trackable via GET `/admin/customers/address-audit-logs`.',
+        '- **Admin System Users:** GET /admin/auth/me · /admin/system-users · /admin/roles · /admin/permissions',
         '',
         'Each endpoint documents **parameter purpose**, **when to use**, and **examples** in the description.',
       ].join('\n'),
     },
     servers,
     tags: [
-      { name: 'Admin / Auth', description: 'Admin login & session' },
+      { name: 'Admin / Auth', description: 'Admin login & session. After login use GET /admin/auth/me for role and permissions.' },
+      { name: 'Admin / System Users', description: 'Admin Panel users, roles, and permissions. Auth: admin Bearer.' },
       {
         name: 'Admin / Notifications',
         description:

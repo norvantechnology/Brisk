@@ -7,6 +7,14 @@ export interface AdminAuthTokens {
   refreshTokenExpiresAt: string | null;
 }
 
+export interface AdminStaffRoleSummary {
+  id: string;
+  name: string;
+  slug: string;
+  isSystem: boolean;
+  isSuperAdmin: boolean;
+}
+
 export interface AdminUserProfile {
   id: string;
   fullName: string;
@@ -17,6 +25,9 @@ export interface AdminUserProfile {
   status: AdminStatus;
   profilePhotoUrl?: string | null;
   permissions: string[];
+  extraPermissions: string[];
+  staffRole: AdminStaffRoleSummary | null;
+  roles: AdminStaffRoleSummary[];
   joinedAt: Date;
   lastLoginAt?: Date | null;
 }

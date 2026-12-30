@@ -23,7 +23,7 @@ const router = Router();
  *       `currentMonth` / `previousMonth` are the amounts added in this and last UTC month;
  *       `changePercent` compares those two.
  *
- *       - `totalSystemUsers`: all customers and traders
+ *       - `totalSystemUsers`: all customers and traders in the `users` table. All statuses are included. Admin Panel accounts are not included.
  *       - `verifiedTraders`: traders with verificationStatus VERIFIED
  *       - `activeCustomers`: customers with status ACTIVE
  *       - `totalJobs` / `activeServiceJobs`: same counts as `GET /admin/jobs/stats`

@@ -112,4 +112,7 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
       logger.info(`ℹ️ Admin (${admin.email}) already exists. Skipping.`);
     }
   }
+
+  const { seedAdminRbac } = await import('../../modules/admin/admin-system-users/admin-rbac.seed');
+  await seedAdminRbac(prisma);
 }

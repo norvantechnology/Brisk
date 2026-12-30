@@ -9,6 +9,7 @@ import { startDocumentExpiryReminderScheduler } from './services/document-expiry
 import { startContentScheduler } from './modules/admin/admin-website/content-scheduler.service';
 import { startPlatformSettingsSync } from './modules/settings/platform-settings.service';
 import { seedAdmin } from './database/seeders/admin.seed';
+import { seedAdminRbac } from './modules/admin/admin-system-users/admin-rbac.seed';
 import { seedPropertyModule } from './database/seeders/property.seed';
 import { seedPropertySuppliers } from './database/seeders/property-suppliers.seed';
 import 'dotenv/config';
@@ -19,6 +20,11 @@ const startServer = async () => {
     await seedAdmin(prisma);
   } catch (err) {
     logger.warn('Initial admin seed check skipped/failed', { err });
+  }
+  try {
+    await seedAdminRbac(prisma);
+  } catch (err) {
+    logger.warn('Initial admin RBAC seed check skipped/failed', { err });
   }
   try {
     await seedPropertyModule(prisma);

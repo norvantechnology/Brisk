@@ -36,7 +36,7 @@ const router = Router();
  *                 example: Password1!
  *     responses:
  *       200:
- *         description: Admin logged in successfully.
+ *         description: Admin logged in successfully. `data.admin` includes `role`, `roles`, `staffRole`, resolved `permissions`, and `extraPermissions`.
  *       400:
  *         description: Invalid input payload format.
  *       401:
@@ -74,13 +74,33 @@ router.post('/refresh', validate(adminRefreshSchema), adminAuthController.refres
  * @swagger
  * /admin/auth/me:
  *   get:
- *     summary: Retrieve currently authenticated Admin User profile details
+ *     summary: Retrieve currently authenticated Admin user, role, and permissions
  *     tags: ['Admin / Auth']
  *     security:
  *       - bearerAuth: []
+ *     description: |
+ *       Use this after Admin Panel login. Do not use `GET /auth/me` for Admin Panel.
+ *       SUPER_ADMIN receives all permission keys. Other users receive role permissions plus extraPermissions.
  *     responses:
  *       200:
- *         description: Admin profile retrieved successfully.
+ *         description: Admin profile retrieved successfully, including `role`, `roles`, and resolved `permissions`.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: Admin profile retrieved successfully.
+ *               data:
+ *                 admin:
+ *                   id: afea3952-2e23-4d03-ba6c-89f74ecadd62
+ *                   fullName: System Super Admin
+ *                   email: admin@brisk.ie
+ *                   role: SUPER_ADMIN
+ *                   status: ACTIVE
+ *                   staffRole: { id: 1a2b3c4d-0000-4000-8000-000000000010, name: Super Admin, slug: SUPER_ADMIN, isSystem: true, isSuperAdmin: true }
+ *                   roles:
+ *                     - { id: 1a2b3c4d-0000-4000-8000-000000000010, name: Super Admin, slug: SUPER_ADMIN, isSystem: true, isSuperAdmin: true }
+ *                   permissions: [SYSTEM_USERS_MANAGE, ROLES_MANAGE, PERMISSIONS_MANAGE]
+ *                   extraPermissions: []
  *       401:
  *         description: Missing or invalid Bearer JWT token.
  */

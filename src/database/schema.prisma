@@ -332,8 +332,58 @@ model AdminUser {
   updatedExchangeRates       ExchangeRate[]            @relation("ExchangeRateUpdatedBy")
   updatedPlatformSettings    PlatformSetting[]         @relation("PlatformSettingUpdatedBy")
   notifications              AdminNotification[]
+  staffRoleId                String?                  @map("staff_role_id") @db.Uuid
+  staffRole                  AdminStaffRole?          @relation(fields: [staffRoleId], references: [id], onDelete: SetNull)
 
+  @@index([staffRoleId])
   @@map("admin_users")
+}
+
+/// Admin Panel permission catalog. `key` is the stable code used by APIs and the frontend.
+model AdminPermission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  name        String
+  description String?
+  module      String
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  roles AdminStaffRolePermission[]
+
+  @@index([module])
+  @@map("admin_permissions")
+}
+
+/// Admin Panel role. System roles SUPER_ADMIN and ADMIN cannot be deleted.
+model AdminStaffRole {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String   @unique
+  description  String?
+  isSystem     Boolean  @default(false) @map("is_system")
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  status       String   @default("active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  permissions AdminStaffRolePermission[]
+  users       AdminUser[]
+
+  @@map("admin_roles")
+}
+
+model AdminStaffRolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       AdminStaffRole  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("admin_role_permissions")
 }
 
 /// Admin-overridden platform settings. Keys/defaults live in code (platform-settings.registry.ts); no row = default.

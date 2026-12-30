@@ -4,6 +4,7 @@ import { env } from '../config/env';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors';
 import { prisma } from '../config/database';
 import { AdminRole, AdminStatus } from '@prisma/client';
+import { resolveAdminAccess } from '../modules/admin/admin-system-users/admin-rbac.access';
 
 export interface AuthenticatedAdminRequest extends Request {
   adminUser?: {
@@ -54,12 +55,14 @@ export const adminAuthMiddleware = async (
       throw new UnauthorizedError('Admin account is inactive or session no longer valid.');
     }
 
+    const access = await resolveAdminAccess(admin.id);
+
     req.adminUser = {
       id: admin.id,
       email: admin.email,
       fullName: admin.fullName,
-      role: admin.role,
-      permissions: admin.permissions ?? [],
+      role: access?.role ?? admin.role,
+      permissions: access?.permissions ?? admin.permissions ?? [],
     };
 
     next();
