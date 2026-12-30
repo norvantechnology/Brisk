@@ -12,6 +12,7 @@ import { runOfferJobPaidTotalTests } from './unit/offer-job-paid-total.test';
 import { runAdminRbacTests } from './unit/admin-rbac.test';
 import { runAdminPaymentReportTests } from './unit/admin-payment-reports.test';
 import { runTraderOfferClaimsTests } from './unit/trader-offer-claims.test';
+import { runOfferRevenueTests } from './unit/offer-revenue.test';
 
 async function main() {
   const startTime = Date.now();
@@ -132,6 +133,14 @@ async function main() {
     passed += traderOfferClaimsCount;
   } catch (err: any) {
     console.error('❌ Trader Offer Claims Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const offerRevenueCount = runOfferRevenueTests();
+    passed += offerRevenueCount;
+  } catch (err: any) {
+    console.error('❌ Offer Revenue Test Failed:', err.message);
     failed += 1;
   }
 

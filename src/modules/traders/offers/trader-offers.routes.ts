@@ -24,6 +24,8 @@ const router = Router();
  *       Each offer includes `claims[]` for the View Offer Details popup.
  *       `claims[].id`, `claims[].claimedAt`, `claims[].customer.id`, `claims[].customer.email`, `claims[].customer.profilePhotoUrl`.
  *       If an offer has no claims, `claims` is `[]`.
+ *       `revenueGenerated` is the total discount given on paid jobs that used this offer.
+ *       Example: €10 off used by 5 customers = `50`. Percentage and capped discounts use the actual invoice discount.
  *
  *       Example: `GET /traders/offers?page=1&limit=10&search=PEST&status=ACTIVE&categoryId=e076d231-b0da-46cb-b60d-8aa9fbb8ce26&discountType=PERCENTAGE&dateRange=custom&from=2026-09-01&to=2026-09-30&sortBy=validUntil&sortOrder=asc`
  *     parameters:
@@ -278,7 +280,7 @@ router.post('/', validate(createOfferSchema), controller.createMyOffer);
  *         description: Offer UUID.
  *     responses:
  *       200:
- *         description: Offer detail, including `claims[]` for the View Offer Details popup. Empty claims return `[]`.
+ *         description: Offer detail, including `claims[]` for the View Offer Details popup. Empty claims return `[]`. `revenueGenerated` is the total discount given on paid jobs that used this offer.
  *       404:
  *         description: Not found or not owned by this trader.
  *   patch:

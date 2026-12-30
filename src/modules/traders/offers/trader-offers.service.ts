@@ -11,6 +11,7 @@ import {
   type OfferWriteInput,
 } from '../../offers/offers.mutations';
 import { findOfferPage } from '../../admin/admin-offers/admin-offers.service';
+import { attachOfferRevenue } from '../../offers/offer-revenue';
 import { groupTraderOfferClaims } from './trader-offers.claims';
 
 const attachClaims = async <T extends { id: string }>(offers: T[]) => {
@@ -70,7 +71,7 @@ export const listMyOffers = async (userId: string, query: Record<string, unknown
 
   return {
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    offers: await attachClaims(offers.map(serializeOffer)),
+    offers: await attachClaims(await attachOfferRevenue(offers.map(serializeOffer))),
   };
 };
 
@@ -83,7 +84,7 @@ export const getMyOffer = async (userId: string, id: string) => {
   if (!offer) {
     throw new NotFoundError('Offer not found.');
   }
-  const [serialized] = await attachClaims([serializeOffer(offer)]);
+  const [serialized] = await attachClaims(await attachOfferRevenue([serializeOffer(offer)]));
   return serialized;
 };
 

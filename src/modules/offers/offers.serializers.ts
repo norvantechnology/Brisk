@@ -7,6 +7,7 @@ import {
 } from '../../services/currency.service';
 import { resolveSiteVisitFee } from '../jobs/jobs.form-config';
 import { publicTraderRating } from '../../utils/trader-rating';
+import { attachOfferRevenue } from './offer-revenue';
 
 const offerSubcategorySiteVisitFee = (
   sub?: { siteVisitEnabled?: boolean; siteVisitFee?: { toString(): string } | number | null } | null
@@ -310,5 +311,8 @@ export const enrichOffersWithCurrency = async (
 
 export const serializeOfferWithMeta = async (offer: OfferRecord) => {
   await getCurrencyMeta(offer.currencyCode ?? 'EUR');
-  return serializeOffer({ ...offer, currencyCode: offer.currencyCode ?? 'EUR' });
+  const [serialized] = await attachOfferRevenue([
+    serializeOffer({ ...offer, currencyCode: offer.currencyCode ?? 'EUR' }),
+  ]);
+  return serialized;
 };

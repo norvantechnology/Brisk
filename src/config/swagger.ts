@@ -250,7 +250,7 @@ const options: swaggerJSDoc.Options = {
       },
       {
         name: 'Trader / Offers',
-        description: 'Trader-authored offers CRUD under /traders/offers. List and detail include claims[] for the View Offer Details popup. Auth: trader Bearer token.',
+        description: 'Trader-authored offers CRUD under /traders/offers. List and detail include claims[] for the View Offer Details popup. revenueGenerated is the total discount given on paid jobs that used the offer. Auth: trader Bearer token.',
       },
       { name: 'Mobile / Categories', description: 'Service categories & sub-categories for Customer/Trader apps. No pagination. Each query param documents purpose (featured, categoryId, includeSubcategories) and job-post flags (siteVisitEnabled, priceEnabled, qaFormSchema).' },
       {

@@ -3,6 +3,7 @@ import { prisma } from '../../../config/database';
 import { NotFoundError } from '../../../utils/errors';
 import { buildListOrderBy, pageIdsByComputedKey, resolveSortDir, type SortDir } from '../../../utils/list-sort';
 import { offerInclude, serializeOffer } from '../../offers/offers.serializers';
+import { attachOfferRevenue, sumOfferRevenue } from '../../offers/offer-revenue';
 import { buildOfferWhere, normalizeOfferListFilters } from '../../offers/offers.query';
 import {
   createOfferRecord,
@@ -33,7 +34,7 @@ export const getOfferStats = async () => {
     prisma.offer.count({ where: { status: OfferStatus.DISABLED } }),
     prisma.offerClaim.count(),
     prisma.offerClaim.count({ where: { status: OfferClaimStatus.USED } }),
-    prisma.offer.aggregate({ _sum: { revenueGenerated: true } }),
+    prisma.offer.findMany({ select: { id: true, offerType: true } }),
   ]);
 
   const conversion = claims > 0 ? Number(((used / claims) * 100).toFixed(2)) : 0;
@@ -48,7 +49,7 @@ export const getOfferStats = async () => {
     totalClaims: claims,
     usedClaims: used,
     unusedClaims: Math.max(claims - used, 0),
-    revenueGenerated: Number(revenue._sum.revenueGenerated ?? 0),
+    revenueGenerated: await sumOfferRevenue(revenue),
     avgConversionPercent: conversion,
   };
 };
@@ -93,6 +94,25 @@ export const findOfferPage = async (
   take: number,
   fallbackSortOrder: SortDir = 'desc'
 ) => {
+  if (sortBy === 'revenueGenerated') {
+    const candidates = await prisma.offer.findMany({
+      where,
+      select: { id: true, createdAt: true, offerType: true },
+    });
+    const withRevenue = await attachOfferRevenue(
+      candidates.map((offer) => ({ ...offer, revenueGenerated: 0 }))
+    );
+    const ids = pageIdsByComputedKey(
+      withRevenue,
+      (row) => row.revenueGenerated,
+      resolveSortDir(sortOrder),
+      skip,
+      take
+    );
+    const rows = await prisma.offer.findMany({ where: { id: { in: ids } }, include: offerInclude });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.map((id) => byId.get(id)!).filter(Boolean);
+  }
   const computedKey = sortBy ? COMPUTED_OFFER_SORTS[sortBy] : undefined;
   if (computedKey) {
     const candidates = await prisma.offer.findMany({
@@ -133,7 +153,7 @@ export const listOffers = async (filters: Record<string, unknown>) => {
 
   return {
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    offers: offers.map(serializeOffer),
+    offers: await attachOfferRevenue(offers.map(serializeOffer)),
   };
 };
 
@@ -192,16 +212,16 @@ export const getOfferAnalytics = async () => {
     },
   });
 
-  const breakdown = offers.map((offer) => {
+  const serializedOffers = await attachOfferRevenue(offers.map(serializeOffer));
+  const breakdown = serializedOffers.map((serialized, index) => {
+    const offer = offers[index];
     const used = offer.claims.filter((claim) => claim.status === OfferClaimStatus.USED).length;
     const claims = offer.claims.length;
-    const serialized = serializeOffer(offer);
     return {
       ...serialized,
       usedCount: used,
       unusedCount: Math.max(claims - used, 0),
-      discountGiven:
-        serialized.discountType === 'FLAT' ? Number((used * serialized.discountValue).toFixed(2)) : used,
+      discountGiven: serialized.revenueGenerated,
     };
   });
 

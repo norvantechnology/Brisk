@@ -27,6 +27,7 @@ import type {
   JobPayoutBalanceStatus,
 } from './admin-trader-details.validation';
 import { serializeOffer } from '../../offers/offers.serializers';
+import { attachOfferRevenue, sumOfferRevenue } from '../../offers/offer-revenue';
 import {
   assertDocumentRuleExists,
   getDocumentRequirementsForTrader,
@@ -1580,7 +1581,7 @@ export const getTraderOffersStats = async (traderId: string) => {
   await assertTraderExists(traderId);
   const now = new Date();
 
-  const [total, active, expired, disabled, claims, revenue] = await Promise.all([
+  const [total, active, expired, disabled, claims, revenue, traderOffers] = await Promise.all([
     prisma.offer.count({ where: { traderId, offerType: OfferType.TRADER } }),
     prisma.offer.count({
       where: {
@@ -1605,8 +1606,12 @@ export const getTraderOffersStats = async (traderId: string) => {
     }),
     prisma.offerClaim.count({ where: { offer: { traderId } } }),
     prisma.offer.aggregate({
-      _sum: { revenueGenerated: true, claimsCount: true, viewsCount: true },
+      _sum: { claimsCount: true, viewsCount: true },
       where: { traderId, offerType: OfferType.TRADER },
+    }),
+    prisma.offer.findMany({
+      where: { traderId, offerType: OfferType.TRADER },
+      select: { id: true, offerType: true },
     }),
   ]);
 
@@ -1617,7 +1622,7 @@ export const getTraderOffersStats = async (traderId: string) => {
     disabledOffers: disabled,
     totalClaims: claims,
     totalViews: Number(revenue._sum.viewsCount ?? 0),
-    revenueGenerated: money(revenue._sum.revenueGenerated),
+    revenueGenerated: money(await sumOfferRevenue(traderOffers)),
   };
 };
 
@@ -1675,6 +1680,6 @@ export const listTraderOffers = async (
 
   return {
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 0 },
-    offers: rows.map(serializeOffer),
+    offers: await attachOfferRevenue(rows.map(serializeOffer)),
   };
 };
