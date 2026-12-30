@@ -15,18 +15,11 @@ export const getOrCreateAccount = async (userId: string) => {
   });
 
   if (existing) {
-    // If account has 0 or negative points, auto-grant 500 points for testing
-    if (existing.pointsBalance <= 0) {
-      return prisma.loyaltyAccount.update({
-        where: { id: existing.id },
-        data: { pointsBalance: 500 },
-      });
-    }
     return existing;
   }
 
   return prisma.loyaltyAccount.create({
-    data: { userId, pointsBalance: 500 },
+    data: { userId, pointsBalance: 0 },
   });
 };
 

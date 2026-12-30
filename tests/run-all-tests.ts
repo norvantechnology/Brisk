@@ -13,6 +13,7 @@ import { runAdminRbacTests } from './unit/admin-rbac.test';
 import { runAdminPaymentReportTests } from './unit/admin-payment-reports.test';
 import { runTraderOfferClaimsTests } from './unit/trader-offer-claims.test';
 import { runOfferRevenueTests } from './unit/offer-revenue.test';
+import { runLoyaltyDefaultBalanceTests } from './unit/loyalty-default-balance.test';
 
 async function main() {
   const startTime = Date.now();
@@ -141,6 +142,14 @@ async function main() {
     passed += offerRevenueCount;
   } catch (err: any) {
     console.error('❌ Offer Revenue Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const loyaltyDefaultCount = runLoyaltyDefaultBalanceTests();
+    passed += loyaltyDefaultCount;
+  } catch (err: any) {
+    console.error('❌ Loyalty Default Balance Test Failed:', err.message);
     failed += 1;
   }
 

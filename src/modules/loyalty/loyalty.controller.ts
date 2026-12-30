@@ -1,6 +1,8 @@
 import { Response, NextFunction } from 'express';
 import { sendResponse } from '../../utils/apiResponse';
 import { AuthenticatedRequest } from '../../middlewares/auth.middleware';
+import { env } from '../../config/env';
+import { ForbiddenError } from '../../utils/errors';
 import * as loyaltyService from './loyalty.service';
 
 export const getAccount = async (
@@ -84,6 +86,9 @@ export const addTestPoints = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (env.NODE_ENV === 'production') {
+      throw new ForbiddenError('Test loyalty points cannot be added in production.');
+    }
     const points = typeof req.body?.points === 'number' ? req.body.points : 500;
     const account = await loyaltyService.addTestPoints(req.user!.id, points);
     sendResponse({

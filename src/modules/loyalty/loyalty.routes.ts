@@ -21,6 +21,7 @@ const loyaltyUsers = [authMiddleware, roleMiddleware(['CUSTOMER', 'TRADER'])];
  *       - bearerAuth: []
  *     description: |
  *       **Mobile screen:** Offers → Loyalty tab header ("Your BRISK points balance").
+ *       New customer accounts start at `0`. Points are added when jobs are completed.
  *     responses:
  *       200:
  *         description: "pointsBalance and accountId"
@@ -171,7 +172,7 @@ router.get('/redemptions', ...loyaltyUsers, controller.listRedemptions);
  * @swagger
  * /loyalty/test-add-points:
  *   post:
- *     summary: Add test BRP points to user balance (Development & testing)
+ *     summary: Add test BRP points to user balance (Development & testing only; blocked in production)
  *     tags: ['Loyalty']
  *     security:
  *       - bearerAuth: []
