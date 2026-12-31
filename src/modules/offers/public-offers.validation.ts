@@ -22,10 +22,22 @@ export const publicOfferFilterSchema = z.object({
     categoryId: idQuery,
     subcategory_id: idQuery,
     subcategoryId: idQuery,
+    lat: z.string().optional(),
+    lng: z.string().optional(),
+    latitude: z.string().optional(),
+    longitude: z.string().optional(),
   }),
 });
 
 export const offerIdParamSchema = z.object({
+  query: z
+    .object({
+      lat: z.string().optional(),
+      lng: z.string().optional(),
+      latitude: z.string().optional(),
+      longitude: z.string().optional(),
+    })
+    .optional(),
   params: z.object({
     id: z.string().trim().min(1, 'Offer identifier or promo code is required'),
   }),

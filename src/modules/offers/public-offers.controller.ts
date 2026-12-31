@@ -54,7 +54,11 @@ export const getTraderOffer = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const offer = await publicOffersService.getPublicOffer(req.params.id, req.user?.id);
+    const offer = await publicOffersService.getPublicOffer(
+      req.params.id,
+      req.user?.id,
+      req.query as Record<string, unknown>
+    );
     sendResponse({
       res,
       statusCode: 200,
@@ -77,7 +81,8 @@ export const claimTraderOffer = async (
       req.user!.id,
       req.params.id,
       OfferType.TRADER,
-      bodyCode
+      bodyCode,
+      req.query as Record<string, unknown>
     );
     sendResponse({
       res,
@@ -104,7 +109,8 @@ export const acceptTraderOffer = async (
       req.user!.id,
       req.params.id,
       OfferType.TRADER,
-      bodyCode
+      bodyCode,
+      req.query as Record<string, unknown>
     );
     sendResponse({
       res,

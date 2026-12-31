@@ -98,7 +98,11 @@ const router = Router();
  *       **Claim Now button:** navigate only to Offer Detail (GET /trader-offers/{id}).
  *       Do **not** call claim/accept API from the list CTA.
  *
- *       Returns active, currently valid offers with offerType=TRADER.
+ *       Returns active, currently valid offers with offerType=TRADER only when the customer
+ *       is inside that trader's service radius. Customer origin is query `lat`/`lng`
+ *       (aliases `latitude`/`longitude`) or the customer's default/saved address coordinates.
+ *       If no customer coordinates are available, `data.offers` is empty and `data.locationRequired` is true.
+ *       Traders without a service center are hidden.
  *       Each card includes discountType for the type icon, claimed, and trader info:
  *       fullName, displayName (businessName or person name), avgRating, reviewsCount, topRated, isVerified,
  *       yearsExperience, experienceLabel (e.g. 10+ Yrs), city, location,
@@ -117,6 +121,14 @@ const router = Router();
  *       - $ref: '#/components/parameters/OfferSearch'
  *       - $ref: '#/components/parameters/OfferPage'
  *       - $ref: '#/components/parameters/OfferLimit'
+ *       - in: query
+ *         name: lat
+ *         schema: { type: number }
+ *         description: Customer latitude. Alias `latitude`. Must be sent with `lng`.
+ *       - in: query
+ *         name: lng
+ *         schema: { type: number }
+ *         description: Customer longitude. Alias `longitude`. Must be sent with `lat`.
  *     responses:
  *       200:
  *         description: Paginated trader offers in `data.offers` plus `data.meta`.

@@ -5,6 +5,7 @@ import {
   JobPhotoKind,
   OfferClaimStatus,
   OfferStatus,
+  OfferType,
   Prisma,
   QuoteStatus,
   BookingStatus,
@@ -42,6 +43,11 @@ import { resolveCategoryIconUrl, resolveSubcategoryIconUrl } from '../categories
 import { publicTraderRating } from '../../utils/trader-rating';
 import { jobAddressMatchesSaved, jobServiceAddress } from '../../utils/job-service-address';
 import { getPlatformSetting } from '../settings/platform-settings.service';
+import {
+  assertJobLocationInsideTraderOfferRadius,
+  isCustomerInsideTraderRadius,
+  resolveCustomerOfferOrigin,
+} from '../offers/offer-location';
 import { resolvePricingRuleForJob } from '../admin/admin-pricing/pricing-resolver.service';
 import type {
   CreateJobInput,
@@ -1232,7 +1238,18 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
   } | null = null;
 
   if (offerId) {
-    const offer = await prisma.offer.findUnique({ where: { id: offerId } });
+    const offer = await prisma.offer.findUnique({
+      where: { id: offerId },
+      include: {
+        trader: {
+          select: {
+            serviceRadiusKm: true,
+            serviceCenterLat: true,
+            serviceCenterLng: true,
+          },
+        },
+      },
+    });
     if (!offer) throw new NotFoundError('Offer not found.');
     if (offer.status !== OfferStatus.ACTIVE) {
       throw new BadRequestError('This offer is not active.');
@@ -1240,6 +1257,12 @@ export const createJob = async (customerId: string, input: CreateJobInput) => {
     const now = new Date();
     if (offer.validFrom > now || offer.validUntil < now) {
       throw new BadRequestError('This offer is not currently valid.');
+    }
+    if (offer.offerType === OfferType.TRADER) {
+      const origin = await resolveCustomerOfferOrigin(customerId);
+      if (origin && !isCustomerInsideTraderRadius(origin, offer.trader)) {
+        throw new BadRequestError('This trader offer is not available in your location.');
+      }
     }
     resolvedOffer = offer;
     traderId = offer.traderId ?? traderId;
@@ -3329,6 +3352,11 @@ export const setJobLocation = async (
   }
 
   const address = await resolveJobAddressForPublish(customerId, existing, input);
+  await assertJobLocationInsideTraderOfferRadius({
+    offerId: existing.offerId,
+    latitude: address.latitude,
+    longitude: address.longitude,
+  });
 
   const job = await prisma.job.update({
     where: { id: jobId },
@@ -3522,6 +3550,11 @@ export const publishJob = async (
 
   // addressId OR inline address/location (map search) OR address already on job.
   const address = await resolveJobAddressForPublish(customerId, existing, input);
+  await assertJobLocationInsideTraderOfferRadius({
+    offerId: existing.offerId,
+    latitude: address.latitude,
+    longitude: address.longitude,
+  });
 
   // Unpaid checkout: allow back → change address → publish again (same invoiceId).
   if (existing.status === JobStatus.PAYMENT_PENDING && existing.booking?.invoice?.id) {

@@ -15,6 +15,7 @@ import { runAdminPaymentReportTests } from './unit/admin-payment-reports.test';
 import { runTraderOfferClaimsTests } from './unit/trader-offer-claims.test';
 import { runOfferRevenueTests } from './unit/offer-revenue.test';
 import { runLoyaltyDefaultBalanceTests } from './unit/loyalty-default-balance.test';
+import { runOfferLocationTests } from './unit/offer-location.test';
 
 async function main() {
   const startTime = Date.now();
@@ -159,6 +160,14 @@ async function main() {
     passed += loyaltyDefaultCount;
   } catch (err: any) {
     console.error('❌ Loyalty Default Balance Test Failed:', err.message);
+    failed += 1;
+  }
+
+  try {
+    const offerLocationCount = runOfferLocationTests();
+    passed += offerLocationCount;
+  } catch (err: any) {
+    console.error('❌ Trader Offer Location Test Failed:', err.message);
     failed += 1;
   }
 

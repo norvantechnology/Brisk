@@ -6,6 +6,11 @@ import { buildOfferWhere, normalizeOfferListFilters } from './offers.query';
 import { isPromoRedeemable, livePromoWhere } from './promo-eligibility';
 import { resolveUserCurrency } from '../../services/currency.service';
 import { buildJobFormConfig, buildOfferAppliedBanner, buildNextJobPrefill } from '../jobs/jobs.form-config';
+import {
+  assertCustomerCanAccessTraderOffer,
+  isCustomerInsideTraderRadius,
+  resolveCustomerOfferOrigin,
+} from './offer-location';
 
 const publicInclude = {
   ...offerInclude,
@@ -327,16 +332,27 @@ export const listPublicOffers = async (
     }
   }
 
-  const [total, rawOffers] = await Promise.all([
-    prisma.offer.count({ where }),
-    prisma.offer.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: { createdAt: 'desc' },
-      include: publicInclude,
-    }),
-  ]);
+  const customerOrigin =
+    kind === OfferType.TRADER ? await resolveCustomerOfferOrigin(userId, query) : null;
+
+  const matchingOffers = await prisma.offer.findMany({
+    where,
+    ...(kind === OfferType.TRADER ? {} : { skip, take: limit }),
+    orderBy: { createdAt: 'desc' },
+    include: publicInclude,
+  });
+
+  const visibleTraderOffers =
+    kind === OfferType.TRADER
+      ? customerOrigin
+        ? matchingOffers.filter((offer) => isCustomerInsideTraderRadius(customerOrigin, offer.trader))
+        : []
+      : matchingOffers;
+
+  const total =
+    kind === OfferType.TRADER ? visibleTraderOffers.length : await prisma.offer.count({ where });
+  const rawOffers =
+    kind === OfferType.TRADER ? visibleTraderOffers.slice(skip, skip + limit) : visibleTraderOffers;
 
   const offers =
     kind === OfferType.PLATFORM && userId && (usedOfferIds.size > 0 || usedPromoCodes.size > 0)
@@ -408,6 +424,7 @@ export const listPublicOffers = async (
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     pointsBalance: kind === OfferType.PLATFORM ? pointsBalance : undefined,
     preferredCurrency: viewerCurrency ?? undefined,
+    locationRequired: kind === OfferType.TRADER ? !customerOrigin : undefined,
     offers: serializedOffers,
   };
 };
@@ -438,6 +455,13 @@ export const listApplicableOffersForCategory = async (
   });
   if (!offers.length) return [];
 
+  const customerOrigin = userId ? await resolveCustomerOfferOrigin(userId) : null;
+  const locationVisibleOffers = offers.filter((offer) => {
+    if (offer.offerType !== OfferType.TRADER) return true;
+    return isCustomerInsideTraderRadius(customerOrigin, offer.trader);
+  });
+  if (!locationVisibleOffers.length) return [];
+
   const blockedIds = new Set<string>();
   if (userId) {
     const { usedOfferIds, usedPromoCodes } = await getUsedOffersAndPromoCodesForUser(userId);
@@ -454,7 +478,7 @@ export const listApplicableOffersForCategory = async (
 
   const viewerCurrency = userId ? await resolveUserCurrency(userId) : null;
   return Promise.all(
-    offers
+    locationVisibleOffers
       .filter((offer) => !blockedIds.has(offer.id))
       .map(async (offer) => {
         const data = await enrichOfferWithCurrency(
@@ -536,11 +560,21 @@ export const resolveOfferByIdOrCode = async (rawIdOrCode: string) => {
   return null;
 };
 
-export const getPublicOffer = async (idOrCode: string, userId?: string) => {
+export const getPublicOffer = async (
+  idOrCode: string,
+  userId?: string,
+  query: Record<string, unknown> = {}
+) => {
   const offer = await resolveOfferByIdOrCode(idOrCode);
   if (!offer) {
     throw new NotFoundError('Offer not found.');
   }
+  await assertCustomerCanAccessTraderOffer({
+    userId,
+    offerType: offer.offerType,
+    trader: offer.trader,
+    query,
+  });
   const id = offer.id;
 
   const claimFlags = userId ? await resolveClaimFlags(userId, id) : {
@@ -638,7 +672,8 @@ export const claimOffer = async (
   userId: string,
   offerIdOrCode: string,
   expectedType?: OfferType,
-  bodyCode?: string
+  bodyCode?: string,
+  query: Record<string, unknown> = {}
 ) => {
   const target = (bodyCode?.trim() || offerIdOrCode).trim();
   const offer = await resolveOfferByIdOrCode(target);
@@ -660,6 +695,13 @@ export const claimOffer = async (
   if (status !== OfferStatus.ACTIVE || offer.validFrom.getTime() > Date.now()) {
     throw new BadRequestError('This offer is not currently active or has expired.');
   }
+
+  await assertCustomerCanAccessTraderOffer({
+    userId,
+    offerType: offer.offerType,
+    trader: offer.trader,
+    query,
+  });
 
   const existing = await prisma.offerClaim.findUnique({
     where: { offerId_userId: { offerId, userId } },
