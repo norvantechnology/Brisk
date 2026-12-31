@@ -35,7 +35,7 @@ router.use(adminAuthMiddleware);
  *     summary: List Admin Panel system users
  *     tags: ['Admin / System Users']
  *     security: [{ bearerAuth: [] }]
- *     description: Requires `SYSTEM_USERS_VIEW`. SUPER_ADMIN always allowed.
+ *     description: Requires `SYSTEM_USERS_VIEW`. SUPER_ADMIN always allowed. Always excludes Super Admin records and the currently logged-in Admin's own record.
  *     parameters:
  *       - { in: query, name: page, schema: { type: integer, default: 1 } }
  *       - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }

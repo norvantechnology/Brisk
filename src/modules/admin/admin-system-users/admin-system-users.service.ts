@@ -242,42 +242,51 @@ const assertCanChangeSuperAdmin = async (
   }
 };
 
-export const listSystemUsers = async (filters: {
-  page?: number | string;
-  limit?: number | string;
-  search?: string;
-  status?: AdminStatus;
-  roleId?: string;
-  role?: string;
-  sortBy?: string;
-  sortOrder?: string;
-}) => {
+export const listSystemUsers = async (
+  filters: {
+    page?: number | string;
+    limit?: number | string;
+    search?: string;
+    status?: AdminStatus;
+    roleId?: string;
+    role?: string;
+    sortBy?: string;
+    sortOrder?: string;
+  },
+  actor?: Pick<Actor, 'id'>
+) => {
   await ensureAdminRbac();
   const page = Math.max(1, Number(filters.page) || 1);
   const limit = Math.max(1, Math.min(100, Number(filters.limit) || 20));
-  const where: Prisma.AdminUserWhereInput = {};
+  const andFilters: Prisma.AdminUserWhereInput[] = [
+    // Never include Super Admin records in GET /admin/system-users
+    { role: { not: AdminRole.SUPER_ADMIN } },
+    { OR: [{ staffRoleId: null }, { staffRole: { isSuperAdmin: false } }] },
+    // Exclude the currently logged-in Admin's own record
+    ...(actor?.id ? [{ id: { not: actor.id } }] : []),
+  ];
+  const where: Prisma.AdminUserWhereInput = { AND: andFilters };
 
   if (filters.status) where.status = filters.status;
   if (filters.roleId) where.staffRoleId = filters.roleId;
   if (filters.role?.trim()) {
     const slug = filters.role.trim().toUpperCase();
-    where.OR = [
-      { staffRole: { slug } },
-      ...(slug === AdminRole.ADMIN || slug === AdminRole.SUPER_ADMIN ? [{ role: slug as AdminRole }] : []),
-    ];
+    andFilters.push({
+      OR: [
+        { staffRole: { slug } },
+        ...(slug === AdminRole.ADMIN || slug === AdminRole.SUPER_ADMIN ? [{ role: slug as AdminRole }] : []),
+      ],
+    });
   }
   if (filters.search?.trim()) {
     const search = filters.search.trim();
-    where.AND = [
-      ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
-      {
-        OR: [
-          { fullName: { contains: search, mode: 'insensitive' } },
-          { email: { contains: search, mode: 'insensitive' } },
-          { mobileNumber: { contains: search, mode: 'insensitive' } },
-        ],
-      },
-    ];
+    andFilters.push({
+      OR: [
+        { fullName: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } },
+        { mobileNumber: { contains: search, mode: 'insensitive' } },
+      ],
+    });
   }
 
   const [total, rows] = await Promise.all([

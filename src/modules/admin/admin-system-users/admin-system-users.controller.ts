@@ -5,7 +5,7 @@ import * as service from './admin-system-users.service';
 
 export const listSystemUsers = async (req: AuthenticatedAdminRequest, res: Response, next: NextFunction) => {
   try {
-    const data = await service.listSystemUsers(req.query as Record<string, unknown>);
+    const data = await service.listSystemUsers(req.query as Record<string, unknown>, req.adminUser);
     sendResponse({ res, statusCode: 200, message: 'System users retrieved successfully.', data });
   } catch (error) {
     next(error);

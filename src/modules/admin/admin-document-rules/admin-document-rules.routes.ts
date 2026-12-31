@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { adminAuthMiddleware } from '../../../middlewares/admin-auth.middleware';
+import { adminAuthMiddleware, adminPermissionMiddleware } from '../../../middlewares/admin-auth.middleware';
 import { adminScopedModulePermissionMiddleware } from '../../../middlewares/admin-module-permission.middleware';
 import { validate } from '../../../middlewares/validate.middleware';
 import * as controller from './admin-document-rules.controller';
@@ -261,16 +261,19 @@ router.delete(
  */
 router.get(
   '/categories/:categoryId/document-rules',
+  adminPermissionMiddleware('TRADERS_VIEW'),
   validate(categoryDocumentRuleListSchema),
   controller.getCategoryRules
 );
 router.post(
   '/categories/:categoryId/document-rules',
+  adminPermissionMiddleware('TRADERS_MANAGE'),
   validate(createCategoryDocumentRuleSchema),
   controller.postCategoryRule
 );
 router.put(
   '/categories/:categoryId/document-rules',
+  adminPermissionMiddleware('TRADERS_MANAGE'),
   validate(categoryDocumentRulesSchema),
   controller.putCategoryRules
 );
