@@ -19,14 +19,23 @@ export type JobPayoutBalanceStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
  * Brisk absorbs card processing and keeps only Platform Fee + Platform Fee VAT.
  * Trader remits their own VAT on their Revenue VAT3 return.
  */
-export const traderPayableFromPaidRequest = (r: {
-  serviceCharge: Prisma.Decimal | number;
-  materialsTotal: Prisma.Decimal | number;
-  siteVisitFee: Prisma.Decimal | number;
-  vatAmount?: Prisma.Decimal | number | null;
-  platformFeeVat?: Prisma.Decimal | number | null;
-}) => {
-  const net = money(r.serviceCharge) + money(r.materialsTotal) + money(r.siteVisitFee);
+export const traderPayableFromPaidRequest = (
+  r: {
+    type?: string | null;
+    serviceCharge: Prisma.Decimal | number;
+    materialsTotal: Prisma.Decimal | number;
+    siteVisitFee: Prisma.Decimal | number;
+    vatAmount?: Prisma.Decimal | number | null;
+    platformFeeVat?: Prisma.Decimal | number | null;
+  },
+  traderOfferDiscount = 0
+) => {
+  const isFullJob = !r.type || r.type === 'FULL_JOB';
+  const netService =
+    isFullJob && traderOfferDiscount > 0
+      ? Math.max(0, money(r.serviceCharge) - traderOfferDiscount)
+      : money(r.serviceCharge);
+  const net = netService + money(r.materialsTotal) + money(r.siteVisitFee);
   const traderVat = Math.max(0, money(r.vatAmount) - money(r.platformFeeVat));
   return round2(net + traderVat);
 };
@@ -76,6 +85,7 @@ export type JobPayoutSource = {
     status: QuoteStatus | string;
   }[] | null;
   paymentRequests?: {
+    type?: string | null;
     status: TraderPaymentRequestStatus | string;
     currencyCode: string;
     serviceCharge: Prisma.Decimal | number;
@@ -110,6 +120,9 @@ export const buildJobPayoutBalance = (job: JobPayoutSource) => {
   let totalPayable = 0;
   let currencyCode = 'EUR';
 
+  const upfront = job.booking?.invoice;
+  const upfrontOfferDiscount = money(upfront?.traderOfferDiscount);
+
   // 1. Paid payment requests (request status PAID, or invoice status PAID, or completed payment records)
   let paidRequestsTotal = 0;
   for (const r of job.paymentRequests || []) {
@@ -128,14 +141,15 @@ export const buildJobPayoutBalance = (job: JobPayoutSource) => {
       );
 
     if (isPaid) {
-      paidRequestsTotal = round2(paidRequestsTotal + traderPayableFromPaidRequest(r));
+      paidRequestsTotal = round2(
+        paidRequestsTotal + traderPayableFromPaidRequest(r, upfrontOfferDiscount)
+      );
       currencyCode = r.currencyCode || currencyCode;
     }
   }
 
   // 2. Upfront booking invoice (invoice status PAID or completed payment records)
   let upfrontPaidTotal = 0;
-  const upfront = job.booking?.invoice;
   const isUpfrontPaid =
     Boolean(upfront) &&
     !upfront?.paymentRequestId &&
@@ -165,7 +179,9 @@ export const buildJobPayoutBalance = (job: JobPayoutSource) => {
         r.status !== TraderPaymentRequestStatus.CANCELLED &&
         (r as any).status !== 'CANCELLED'
       ) {
-        pendingRequestsTotal = round2(pendingRequestsTotal + traderPayableFromPaidRequest(r));
+        pendingRequestsTotal = round2(
+          pendingRequestsTotal + traderPayableFromPaidRequest(r, upfrontOfferDiscount)
+        );
         currencyCode = r.currencyCode || currencyCode;
       }
     }
@@ -263,6 +279,7 @@ export const jobPayoutSelect = {
   },
   paymentRequests: {
     select: {
+      type: true,
       status: true,
       currencyCode: true,
       serviceCharge: true,
@@ -310,6 +327,7 @@ export const jobPayoutSelect = {
 export const jobPayoutListInclude = {
   paymentRequests: {
     select: {
+      type: true,
       status: true,
       currencyCode: true,
       serviceCharge: true,
