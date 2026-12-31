@@ -1,8 +1,10 @@
 export type TraderOfferClaimRow = {
   id: string;
   claimedAt: Date;
+  status?: string;
   user: {
     id: string;
+    fullName?: string | null;
     email: string;
     profilePhotoUrl: string | null;
   };
@@ -11,8 +13,10 @@ export type TraderOfferClaimRow = {
 export const serializeTraderOfferClaim = (claim: TraderOfferClaimRow) => ({
   id: claim.id,
   claimedAt: claim.claimedAt.toISOString(),
+  ...(claim.status ? { status: claim.status } : {}),
   customer: {
     id: claim.user.id,
+    fullName: claim.user.fullName ?? null,
     email: claim.user.email,
     profilePhotoUrl: claim.user.profilePhotoUrl ?? null,
   },

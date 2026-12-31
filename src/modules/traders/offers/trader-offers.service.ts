@@ -24,7 +24,8 @@ const attachClaims = async <T extends { id: string }>(offers: T[]) => {
           id: true,
           offerId: true,
           claimedAt: true,
-          user: { select: { id: true, email: true, profilePhotoUrl: true } },
+          status: true,
+          user: { select: { id: true, fullName: true, email: true, profilePhotoUrl: true } },
         },
       })
     : [];

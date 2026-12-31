@@ -4,6 +4,7 @@ import { NotFoundError } from '../../../utils/errors';
 import { buildListOrderBy, pageIdsByComputedKey, resolveSortDir, type SortDir } from '../../../utils/list-sort';
 import { offerInclude, serializeOffer } from '../../offers/offers.serializers';
 import { attachOfferRevenue, sumOfferRevenue } from '../../offers/offer-revenue';
+import { groupTraderOfferClaims } from '../../traders/offers/trader-offers.claims';
 import { buildOfferWhere, normalizeOfferListFilters } from '../../offers/offers.query';
 import {
   createOfferRecord,
@@ -157,7 +158,25 @@ export const listOffers = async (filters: Record<string, unknown>) => {
   };
 };
 
-export const getOfferById = async (id: string) => loadOffer(id);
+export const getOfferById = async (id: string) => {
+  const offer = await loadOffer(id);
+  const claims = await prisma.offerClaim.findMany({
+    where: { offerId: offer.id },
+    orderBy: { claimedAt: 'desc' },
+    select: {
+      id: true,
+      offerId: true,
+      claimedAt: true,
+      status: true,
+      user: { select: { id: true, fullName: true, email: true, profilePhotoUrl: true } },
+    },
+  });
+  const claimsByOfferId = groupTraderOfferClaims([offer.id], claims);
+  return {
+    ...offer,
+    claims: claimsByOfferId.get(offer.id) ?? [],
+  };
+};
 
 export const createPlatformOffer = async (
   adminId: string,
