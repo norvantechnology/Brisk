@@ -6,6 +6,7 @@ import * as controller from './loyalty.controller';
 import {
   redeemLoyaltyOfferBodySchema,
   loyaltyOfferIdParamSchema,
+  pointsHistoryQuerySchema,
 } from './loyalty.validation';
 
 const router = Router();
@@ -167,6 +168,54 @@ router.post(
  *         description: "pointsBalance and redemptions array"
  */
 router.get('/redemptions', ...loyaltyUsers, controller.listRedemptions);
+
+/**
+ * @swagger
+ * /loyalty/points/history:
+ *   get:
+ *     summary: Get BRP points transaction history (paginated)
+ *     tags: ['Loyalty']
+ *     security:
+ *       - bearerAuth: []
+ *     description: |
+ *       Returns the authenticated user's BRP points transactions ordered latest first (`createdAt DESC`).
+ *       `points` is always positive; `type` is strictly `EARNED` or `USED`.
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1, minimum: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10, minimum: 1, maximum: 100 }
+ *     responses:
+ *       200:
+ *         description: Points history fetched successfully.
+ *         content:
+ *           application/json:
+ *             example:
+ *               status: true
+ *               message: "Points history fetched successfully"
+ *               data:
+ *                 - id: "txn_001"
+ *                   jobId: "job_123"
+ *                   jobRef: "BRK-1042"
+ *                   jobTitle: "Boiler Repair Service"
+ *                   points: 50
+ *                   type: "EARNED"
+ *                   description: "Points earned on job completion"
+ *                   createdAt: "2027-01-01T10:30:00.000Z"
+ *               meta:
+ *                 total: 1
+ *                 page: 1
+ *                 limit: 10
+ *                 totalPages: 1
+ */
+router.get(
+  '/points/history',
+  ...loyaltyUsers,
+  validate(pointsHistoryQuerySchema),
+  controller.getPointsHistory
+);
 
 /**
  * @swagger

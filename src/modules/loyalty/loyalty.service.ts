@@ -201,3 +201,83 @@ export const listRedemptions = async (userId: string) => {
     })),
   };
 };
+
+const JOB_TAG_REGEX = /\[job:([0-9a-f-]{36})\]/i;
+const REDEEMED_OFFER_REGEX = /^Redeemed loyalty offer:\s*(.+)$/i;
+const COMPLETED_JOB_TITLE_REGEX = /for completed job "([^"]+)"/i;
+
+export const mapLoyaltyTransactionToHistoryItem = (
+  row: {
+    id: string;
+    pointsChange: number;
+    reason: string;
+    createdAt: Date;
+  },
+  jobById: Map<string, { id: string; jobRef: string | null; title: string }>
+) => {
+  const jobIdMatch = row.reason.match(JOB_TAG_REGEX);
+  const jobId = jobIdMatch ? jobIdMatch[1] : null;
+  const job = jobId ? jobById.get(jobId) : undefined;
+
+  const redeemedMatch = row.reason.match(REDEEMED_OFFER_REGEX);
+  const completedTitleMatch = row.reason.match(COMPLETED_JOB_TITLE_REGEX);
+  const jobTitle =
+    job?.title ??
+    (redeemedMatch ? redeemedMatch[1].trim() : null) ??
+    (completedTitleMatch ? completedTitleMatch[1].trim() : null);
+
+  const cleanedDescription = row.reason.replace(JOB_TAG_REGEX, '').trim();
+
+  return {
+    id: row.id,
+    jobId,
+    jobRef: job?.jobRef ?? null,
+    jobTitle,
+    points: Math.abs(row.pointsChange),
+    type: (row.pointsChange >= 0 ? 'EARNED' : 'USED') as 'EARNED' | 'USED',
+    description: cleanedDescription || null,
+    createdAt: row.createdAt.toISOString(),
+  };
+};
+
+export const getPointsHistory = async (userId: string, page: number = 1, limit: number = 10) => {
+  const account = await getOrCreateAccount(userId);
+  const where = { loyaltyAccountId: account.id };
+
+  const [total, rows] = await Promise.all([
+    prisma.loyaltyTransaction.count({ where }),
+    prisma.loyaltyTransaction.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
+
+  const jobIds = Array.from(
+    new Set(
+      rows
+        .map((r) => r.reason.match(JOB_TAG_REGEX)?.[1])
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const jobs = jobIds.length
+    ? await prisma.job.findMany({
+        where: { id: { in: jobIds } },
+        select: { id: true, jobRef: true, title: true },
+      })
+    : [];
+
+  const jobById = new Map(jobs.map((j) => [j.id, j]));
+
+  return {
+    items: rows.map((row) => mapLoyaltyTransactionToHistoryItem(row, jobById)),
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+    },
+  };
+};
