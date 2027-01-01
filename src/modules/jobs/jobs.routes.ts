@@ -425,6 +425,7 @@ router.get('/', ...customerOnly, validate(listJobsSchema), controller.listJobs);
  *         (final payment, installment or site visit fee — no customer accept step). Paying a request invoice marks the
  *         request PAID (final payment also moves the job to COMPLETED). null = nothing to pay.
  *       - `downloadUrl` — invoice PDF path once the trader finished the job, else null
+ *       - `hasUpdate` — boolean; `true` when the job has a new unseen update (e.g. new quote, status change, reschedule request, site visit update, payment request). Automatically resets to `false` when the customer opens Job Details (`GET /jobs/{id}`, `/details`, `/progress`, `/completed`, `/cancelled`).
  *     parameters:
  *       - in: query
  *         name: tab
@@ -470,6 +471,7 @@ router.get('/', ...customerOnly, validate(listJobsSchema), controller.listJobs);
  *                         isPartPayment: false
  *                         invoiceId: null
  *                         downloadUrl: null
+ *                         hasUpdate: true
  *                   meta: { total: 1, page: 1, limit: 20, totalPages: 1 }
  *               completed:
  *                 summary: tab=COMPLETED (unrated → Pending Rating)

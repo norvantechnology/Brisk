@@ -1665,6 +1665,49 @@ export const resolveCustomerJobAmount = (
   };
 };
 
+/**
+ * Records that the customer opened Job Details so `hasUpdate` resets to `false`.
+ * Uses raw SQL so Prisma's `@updatedAt` does NOT bump `jobs.updated_at`.
+ */
+export const markCustomerJobViewed = async (jobId: string): Promise<void> => {
+  await prisma.$executeRaw`
+    UPDATE "jobs"
+    SET "customer_last_viewed_at" = NOW()
+    WHERE "id" = ${jobId}::uuid
+  `;
+};
+
+/**
+ * Returns `true` when the job has any unseen update newer than `customerLastViewedAt`.
+ * Checks job, booking, quotes, site-visit requests, and payment requests timestamps.
+ */
+export const computeCustomerHasUpdate = (job: {
+  createdAt: Date;
+  updatedAt: Date;
+  customerLastViewedAt?: Date | null;
+  bookingUpdatedAt?: Date | null;
+  latestQuoteUpdatedAt?: Date | null;
+  latestSiteVisitUpdatedAt?: Date | null;
+  latestPaymentRequestUpdatedAt?: Date | null;
+}): boolean => {
+  const latestUpdateMs = Math.max(
+    job.updatedAt.getTime(),
+    job.bookingUpdatedAt ? job.bookingUpdatedAt.getTime() : 0,
+    job.latestQuoteUpdatedAt ? job.latestQuoteUpdatedAt.getTime() : 0,
+    job.latestSiteVisitUpdatedAt ? job.latestSiteVisitUpdatedAt.getTime() : 0,
+    job.latestPaymentRequestUpdatedAt ? job.latestPaymentRequestUpdatedAt.getTime() : 0
+  );
+
+  if (job.customerLastViewedAt) {
+    return latestUpdateMs > job.customerLastViewedAt.getTime();
+  }
+
+  const hasRelatedActivity = Boolean(
+    job.latestQuoteUpdatedAt || job.latestSiteVisitUpdatedAt || job.latestPaymentRequestUpdatedAt
+  );
+  return hasRelatedActivity || latestUpdateMs - job.createdAt.getTime() > 2000;
+};
+
 /** Customer My Jobs tabs — card rows (title, status, date, provider, amount, invoice link). */
 export const listMyJobsByTab = async (
   customerId: string,
@@ -1687,6 +1730,7 @@ export const listMyJobsByTab = async (
         timeSlot: true,
         createdAt: true,
         updatedAt: true,
+        customerLastViewedAt: true,
         quoteType: true,
         siteVisitRequested: true,
         siteVisitFee: true,
@@ -1696,6 +1740,7 @@ export const listMyJobsByTab = async (
         booking: {
           select: {
             ...customerJobAmountSelect.booking.select,
+            updatedAt: true,
             arrivedAt: true,
             ratingReview: { select: { id: true } },
           },
@@ -1713,6 +1758,33 @@ export const listMyJobsByTab = async (
       },
     }),
   ]);
+
+  const jobIds = jobs.map((j) => j.id);
+  const [quoteMaxRows, visitMaxRows, payReqMaxRows] = jobIds.length
+    ? await Promise.all([
+        prisma.quote.groupBy({
+          by: ['jobId'],
+          where: { jobId: { in: jobIds } },
+          _max: { updatedAt: true },
+        }),
+        prisma.traderSiteVisitRequest.groupBy({
+          by: ['jobId'],
+          where: { jobId: { in: jobIds } },
+          _max: { updatedAt: true },
+        }),
+        prisma.traderPaymentRequest.groupBy({
+          by: ['jobId'],
+          where: { jobId: { in: jobIds } },
+          _max: { updatedAt: true },
+        }),
+      ])
+    : [[], [], []];
+
+  const latestQuoteByJob = new Map(quoteMaxRows.map((r) => [r.jobId, r._max.updatedAt]));
+  const latestVisitByJob = new Map(
+    visitMaxRows.filter((r) => r.jobId != null).map((r) => [r.jobId as string, r._max.updatedAt])
+  );
+  const latestPayReqByJob = new Map(payReqMaxRows.map((r) => [r.jobId, r._max.updatedAt]));
 
   const currencyCodes = new Set<string>(['EUR']);
   const userCurrency = await resolveUserCurrency(customerId);
@@ -1864,6 +1936,15 @@ export const listMyJobsByTab = async (
       quoteAmount: job.quotes[0] ? money(job.quotes[0].quotedAmount) : null,
       invoiceId,
       downloadUrl: finished && job.traderId ? `/jobs/${job.id}/invoice/download` : null,
+      hasUpdate: computeCustomerHasUpdate({
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        customerLastViewedAt: job.customerLastViewedAt,
+        bookingUpdatedAt: job.booking?.updatedAt ?? null,
+        latestQuoteUpdatedAt: latestQuoteByJob.get(job.id) ?? null,
+        latestSiteVisitUpdatedAt: latestVisitByJob.get(job.id) ?? null,
+        latestPaymentRequestUpdatedAt: latestPayReqByJob.get(job.id) ?? null,
+      }),
     };
   });
 
@@ -1880,6 +1961,7 @@ export const listMyJobsByTab = async (
 
 export const getJob = async (customerId: string, jobId: string) => {
   const job = await getOwnedJob(customerId, jobId);
+  await markCustomerJobViewed(jobId);
   const serialized = serializeJob(job);
   const pendingPartial = await prisma.traderPaymentRequest.findFirst({
     where: {
@@ -3032,7 +3114,11 @@ export const getJobOutcomeDetail = async (
   customerId: string,
   jobId: string,
   expected: 'COMPLETED' | 'CANCELLED'
-) => (await buildCustomerJobView(customerId, jobId, expected)).view;
+) => {
+  const { view } = await buildCustomerJobView(customerId, jobId, expected);
+  await markCustomerJobViewed(jobId);
+  return view;
+};
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -3065,6 +3151,7 @@ export const getCustomerPaymentSummary = async (customerId: string, jobId: strin
 /** Compact Job Details screen (any status) — only the fields the screen renders. */
 export const getJobDetailsSummary = async (customerId: string, jobId: string) => {
   const { job, view } = await buildCustomerJobView(customerId, jobId);
+  await markCustomerJobViewed(jobId);
   const dateAt = view.scheduledDate;
 
   return {

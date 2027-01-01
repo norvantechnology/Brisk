@@ -824,6 +824,8 @@ model Job {
   archivedAt    DateTime? @map("archived_at")
   /// When the customer first published (left DRAFT). Use on trader UI for “job posted”.
   publishedAt   DateTime? @map("published_at")
+  /// Last time the customer opened Job Details (used to compute My Jobs `hasUpdate` badge).
+  customerLastViewedAt DateTime? @map("customer_last_viewed_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

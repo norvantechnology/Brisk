@@ -51,6 +51,7 @@ import {
   computeTraderOfferDiscount,
   formatAddressLine,
   formatDisplayDay,
+  markCustomerJobViewed,
   money,
   resolveCustomerJobAmount,
   resolveJobType,
@@ -857,6 +858,7 @@ export const getJobProgress = async (customerId: string, jobId: string) => {
     },
   });
   if (!job) throw new NotFoundError('Job not found.');
+  await markCustomerJobViewed(job.id);
 
   const [acceptedQuote, lastInvoicePayment, lastPaidRequest] = await Promise.all([
     prisma.quote.findFirst({
